@@ -1,12 +1,10 @@
 import { RecordChip } from '@/object-record/components/RecordChip';
 import { useChipFieldDisplay } from '@/object-record/record-field/ui/meta-types/hooks/useChipFieldDisplay';
 import { isDefined } from 'twenty-shared/utils';
-import { ChipSize } from 'twenty-ui/components';
-import { useIsMobile } from 'twenty-ui/utilities';
 
 export const ChipFieldDisplay = () => {
   const {
-    recordValue,
+    recordStore: recordValue,
     objectNameSingular,
     labelIdentifierLink,
     disableChipClick,
@@ -14,11 +12,6 @@ export const ChipFieldDisplay = () => {
     triggerEvent,
     onRecordChipClick,
   } = useChipFieldDisplay();
-
-  const isMobile = useIsMobile();
-
-  // TODO: reimplement scrolled horizontally here.
-  const isLabelIdentifierCompact = isMobile;
 
   if (!isDefined(recordValue)) {
     return null;
@@ -29,9 +22,8 @@ export const ChipFieldDisplay = () => {
       maxWidth={maxWidth}
       objectNameSingular={objectNameSingular}
       record={recordValue}
-      size={ChipSize.Small}
+      size="sm"
       to={labelIdentifierLink}
-      isLabelHidden={isLabelIdentifierCompact}
       forceDisableClick={disableChipClick}
       triggerEvent={triggerEvent}
       onClick={onRecordChipClick}

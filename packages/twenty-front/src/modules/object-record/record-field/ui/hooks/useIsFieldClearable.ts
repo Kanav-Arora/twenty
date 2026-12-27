@@ -1,6 +1,7 @@
 import { useContext } from 'react';
+import { isDefined } from 'twenty-shared/utils';
 
-import { FieldContext } from '../contexts/FieldContext';
+import { FieldContext } from '@/object-record/record-field/ui/contexts/FieldContext';
 
 // TODO: have a better clearable settings in metadata ?
 // We might want to define what's clearable in the metadata
@@ -9,7 +10,8 @@ import { FieldContext } from '../contexts/FieldContext';
 export const useIsFieldClearable = (): boolean => {
   const { clearable, isLabelIdentifier } = useContext(FieldContext);
 
-  const fieldCanBeCleared = !isLabelIdentifier && clearable !== false;
+  const fieldCanBeCleared =
+    !isLabelIdentifier && (!isDefined(clearable) || clearable);
 
   return fieldCanBeCleared;
 };

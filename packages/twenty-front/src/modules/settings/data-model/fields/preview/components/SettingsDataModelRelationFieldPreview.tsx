@@ -1,8 +1,9 @@
-import { useTheme } from '@emotion/react';
-import styled from '@emotion/styled';
+import { FieldFocusStaticFocusedProvider } from '@/object-record/record-field/ui/contexts/FieldFocusContextProvider';
+import { SettingsDataModelFieldPreviewLabel } from '@/settings/data-model/fields/preview/components/SettingsDataModelFieldPreviewLabel';
+import { styled } from '@linaria/react';
 
 import { useObjectMetadataItem } from '@/object-metadata/hooks/useObjectMetadataItem';
-import { CoreObjectNameSingular } from '@/object-metadata/types/CoreObjectNameSingular';
+import { StandardObjectNameSingular } from 'twenty-shared/types';
 import { type FieldMetadataItem } from '@/object-metadata/types/FieldMetadataItem';
 import { type FieldMetadataItemRelation } from '@/object-metadata/types/FieldMetadataItemRelation';
 import { FieldDisplay } from '@/object-record/record-field/ui/components/FieldDisplay';
@@ -10,7 +11,8 @@ import { FieldContext } from '@/object-record/record-field/ui/contexts/FieldCont
 import { RecordFieldComponentInstanceContext } from '@/object-record/record-field/ui/states/contexts/RecordFieldComponentInstanceContext';
 import { SettingsDataModelSetFieldValueEffect } from '@/settings/data-model/fields/preview/components/SettingsDataModelSetFieldValueEffect';
 import { useFieldPreviewValue } from '@/settings/data-model/fields/preview/hooks/useFieldPreviewValue';
-import { useIcons } from 'twenty-ui/display';
+import { useIcons } from 'twenty-ui/icon/provider';
+import { useTheme, themeCssVariables } from 'twenty-ui/theme';
 import { v4 } from 'uuid';
 import { FieldMetadataType } from '~/generated-metadata/graphql';
 
@@ -20,48 +22,35 @@ type SettingsDataModelRelationFieldPreviewProps = {
     'icon' | 'label' | 'type' | 'settings'
   >;
   relationTargetObjectNameSingular: string;
-  shrink?: boolean;
   withFieldLabel?: boolean;
 };
 
-const StyledFieldPreview = styled.div<{ shrink?: boolean }>`
+const StyledFieldPreview = styled.div`
   align-items: center;
-  background-color: ${({ theme }) => theme.background.primary};
-  border: 1px solid ${({ theme }) => theme.border.color.medium};
-  border-radius: ${({ theme }) => theme.border.radius.sm};
   display: flex;
-  gap: ${({ theme }) => theme.spacing(2)};
-  height: fit-content;
+  gap: ${themeCssVariables.spacing[2]};
   line-height: 24px;
   overflow: hidden;
-  padding: 0
-    ${({ shrink, theme }) => (shrink ? theme.spacing(1) : theme.spacing(2))};
   white-space: nowrap;
-  margin-top: ${({ theme }) => theme.spacing(2)};
-  padding-top: ${({ theme }) => theme.spacing(2)};
-  padding-bottom: ${({ theme }) => theme.spacing(2)};
 `;
 
 const StyledFieldLabel = styled.div`
   align-items: center;
-  color: ${({ theme }) => theme.font.color.tertiary};
+  color: ${themeCssVariables.font.color.tertiary};
   display: flex;
-  gap: ${({ theme }) => theme.spacing(1)};
+  gap: ${themeCssVariables.spacing[1]};
 `;
 
 export const SettingsDataModelRelationFieldPreview = ({
   fieldMetadataItem,
   relationTargetObjectNameSingular,
-  shrink,
   withFieldLabel = true,
 }: SettingsDataModelRelationFieldPreviewProps) => {
   const { objectMetadataItem: relationTargetObjectMetadataItem } =
     useObjectMetadataItem({
       objectNameSingular: relationTargetObjectNameSingular,
     });
-
   const theme = useTheme();
-
   const { getIcon } = useIcons();
   const FieldIcon = getIcon(fieldMetadataItem.icon);
 
@@ -72,12 +61,12 @@ export const SettingsDataModelRelationFieldPreview = ({
 
   const fieldName = v4();
 
-  const recordId = `${relationTargetObjectNameSingular}-${fieldName}-preview`;
+  const recordId = `${relationTargetObjectNameSingular}-${fieldName}-RELATION-preview`;
 
   const isRelation = fieldMetadataItem.type === FieldMetadataType.RELATION;
   const metadata = {
     fieldName,
-    objectMetadataNameSingular: CoreObjectNameSingular.Company,
+    objectMetadataNameSingular: StandardObjectNameSingular.Company,
     relationObjectMetadataNameSingular: relationTargetObjectNameSingular,
     options: [],
     settings: fieldMetadataItem.settings,
@@ -127,14 +116,16 @@ export const SettingsDataModelRelationFieldPreview = ({
           gqlFieldName={fieldName}
           value={fieldPreviewValue}
         />
-        <StyledFieldPreview shrink={shrink}>
+        <StyledFieldPreview>
           {!!withFieldLabel && (
             <StyledFieldLabel>
               <FieldIcon
                 size={theme.icon.size.md}
                 stroke={theme.icon.stroke.sm}
               />
-              {fieldMetadataItem.label}:
+              <SettingsDataModelFieldPreviewLabel
+                label={fieldMetadataItem.label}
+              />
             </StyledFieldLabel>
           )}
           <FieldContext.Provider
@@ -153,7 +144,9 @@ export const SettingsDataModelRelationFieldPreview = ({
               disableChipClick: true,
             }}
           >
-            <FieldDisplay />
+            <FieldFocusStaticFocusedProvider>
+              <FieldDisplay />
+            </FieldFocusStaticFocusedProvider>
           </FieldContext.Provider>
         </StyledFieldPreview>
       </RecordFieldComponentInstanceContext.Provider>

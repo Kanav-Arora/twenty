@@ -5,12 +5,13 @@ import {
 } from 'twenty-shared/utils';
 
 import { type FlatViewGroupMaps } from 'src/engine/metadata-modules/flat-view-group/types/flat-view-group-maps.type';
-import { type FlatViewGroup } from 'src/engine/metadata-modules/flat-view-group/types/flat-view-group.type';
+import { findActiveFlatEntityById } from 'src/engine/metadata-modules/overrides/utils/find-active-flat-entity-by-id.util';
 import { type DestroyViewGroupInput } from 'src/engine/metadata-modules/view-group/dtos/inputs/destroy-view-group.input';
 import {
   ViewGroupException,
   ViewGroupExceptionCode,
 } from 'src/engine/metadata-modules/view-group/exceptions/view-group.exception';
+import { type FlatViewGroup } from 'src/engine/metadata-modules/flat-view-group/types/flat-view-group.type';
 
 export const fromDestroyViewGroupInputToFlatViewGroupOrThrow = ({
   destroyViewGroupInput,
@@ -24,7 +25,11 @@ export const fromDestroyViewGroupInputToFlatViewGroupOrThrow = ({
     ['id'],
   );
 
-  const existingFlatViewGroupToDestroy = flatViewGroupMaps.byId[viewGroupId];
+  const existingFlatViewGroupToDestroy = findActiveFlatEntityById({
+    metadataName: 'viewGroup',
+    flatEntityId: viewGroupId,
+    flatEntityMaps: flatViewGroupMaps,
+  });
 
   if (!isDefined(existingFlatViewGroupToDestroy)) {
     throw new ViewGroupException(

@@ -1,76 +1,62 @@
-import { type ObjectMetadataItem } from '@/object-metadata/types/ObjectMetadataItem';
+import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
 
-import { AdvancedFilterCommandMenuContainer } from '@/object-record/advanced-filter/command-menu/components/AdvancedFilterCommandMenuContainer';
+import { AdvancedFilterSidePanelContainer } from '@/object-record/advanced-filter/side-panel/components/AdvancedFilterSidePanelContainer';
 import { currentRecordFilterGroupsComponentState } from '@/object-record/record-filter-group/states/currentRecordFilterGroupsComponentState';
 import { currentRecordFiltersComponentState } from '@/object-record/record-filter/states/currentRecordFiltersComponentState';
-import { useRecoilComponentCallbackState } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentCallbackState';
-import { getSnapshotValue } from '@/ui/utilities/state/utils/getSnapshotValue';
+import { mapRecordFiltersToPersistedRecordFilters } from '@/object-record/record-filter/utils/mapRecordFiltersToPersistedRecordFilters';
+import { useAtomComponentStateCallbackState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateCallbackState';
 
-import { type FindRecordsActionFilter } from '@/workflow/workflow-steps/workflow-actions/find-records-action/components/WorkflowEditActionFindRecords';
+import { SidePanelRecordFiltersDeletedFieldsWarning } from '@/side-panel/components/SidePanelRecordFiltersDeletedFieldsWarning';
+import { type FindRecordsActionFilter } from '@/workflow/workflow-steps/workflow-actions/find-records-action/types/FindRecordsActionFilter';
 import { WorkflowVariablePicker } from '@/workflow/workflow-variables/components/WorkflowVariablePicker';
 
-import { useRecoilCallback } from 'recoil';
-import { computeRecordGqlOperationFilter } from 'twenty-shared/utils';
+import { useStore } from 'jotai';
+import { useCallback } from 'react';
 
 export const WorkflowFindRecordsFilters = ({
   objectMetadataItem,
   onChange,
   readonly,
 }: {
-  objectMetadataItem: ObjectMetadataItem;
+  objectMetadataItem: EnrichedObjectMetadataItem;
   onChange: (filter: FindRecordsActionFilter) => void;
   readonly?: boolean;
 }) => {
-  const currentRecordFilterGroupsCallbackState =
-    useRecoilComponentCallbackState(currentRecordFilterGroupsComponentState);
+  const currentRecordFilterGroups = useAtomComponentStateCallbackState(
+    currentRecordFilterGroupsComponentState,
+  );
 
-  const currentRecordFiltersCallbackState = useRecoilComponentCallbackState(
+  const currentRecordFilters = useAtomComponentStateCallbackState(
     currentRecordFiltersComponentState,
   );
 
-  const onUpdate = useRecoilCallback(
-    ({ snapshot }) =>
-      () => {
-        const currentRecordFilterGroups = getSnapshotValue(
-          snapshot,
-          currentRecordFilterGroupsCallbackState,
-        );
+  const store = useStore();
 
-        const currentRecordFilters = getSnapshotValue(
-          snapshot,
-          currentRecordFiltersCallbackState,
-        );
+  const onUpdate = useCallback(() => {
+    const existingRecordFilterGroups = store.get(currentRecordFilterGroups);
 
-        const gqlOperationFilter = computeRecordGqlOperationFilter({
-          fields: objectMetadataItem.fields,
-          filterValueDependencies: {},
-          recordFilters: currentRecordFilters,
-          recordFilterGroups: currentRecordFilterGroups,
-        });
+    const existingRecordFilters = store.get(currentRecordFilters);
 
-        const newFilter = {
-          recordFilterGroups: currentRecordFilterGroups,
-          recordFilters: currentRecordFilters,
-          gqlOperationFilter,
-        } as FindRecordsActionFilter;
+    const newFilter = {
+      recordFilterGroups: existingRecordFilterGroups,
+      recordFilters: mapRecordFiltersToPersistedRecordFilters(
+        existingRecordFilters,
+      ),
+    } satisfies FindRecordsActionFilter;
 
-        onChange(newFilter);
-      },
-    [
-      currentRecordFilterGroupsCallbackState,
-      currentRecordFiltersCallbackState,
-      objectMetadataItem.fields,
-      onChange,
-    ],
-  );
+    onChange(newFilter);
+  }, [currentRecordFilterGroups, currentRecordFilters, onChange, store]);
 
   return (
-    <AdvancedFilterCommandMenuContainer
-      objectMetadataItem={objectMetadataItem}
-      onUpdate={readonly ? undefined : onUpdate}
-      VariablePicker={WorkflowVariablePicker}
-      readonly={readonly}
-      isWorkflowFindRecords={true}
-    />
+    <>
+      {!readonly && <SidePanelRecordFiltersDeletedFieldsWarning />}
+      <AdvancedFilterSidePanelContainer
+        objectMetadataItem={objectMetadataItem}
+        onUpdate={readonly ? undefined : onUpdate}
+        VariablePicker={WorkflowVariablePicker}
+        readonly={readonly}
+        isWorkflowFindRecords={true}
+      />
+    </>
   );
 };

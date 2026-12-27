@@ -1,15 +1,13 @@
 import { Field, ObjectType, registerEnumType } from '@nestjs/graphql';
 
-import { IDField } from '@ptc-org/nestjs-query-graphql';
-
 import { UUIDScalarType } from 'src/engine/api/graphql/workspace-schema-builder/graphql-types/scalars';
-import { ViewSortDirection } from 'src/engine/metadata-modules/view-sort/enums/view-sort-direction';
+import { ViewSortDirection } from 'twenty-shared/types';
 
 registerEnumType(ViewSortDirection, { name: 'ViewSortDirection' });
 
-@ObjectType('CoreViewSort')
+@ObjectType('ViewSort')
 export class ViewSortDTO {
-  @IDField(() => UUIDScalarType)
+  @Field(() => UUIDScalarType)
   id: string;
 
   @Field(() => UUIDScalarType, { nullable: false })
@@ -20,6 +18,12 @@ export class ViewSortDTO {
     defaultValue: ViewSortDirection.ASC,
   })
   direction: ViewSortDirection;
+
+  @Field(() => String, { nullable: true })
+  subFieldName?: string | null;
+
+  @Field(() => UUIDScalarType, { nullable: true })
+  relationTargetFieldMetadataId?: string | null;
 
   @Field(() => UUIDScalarType, { nullable: false })
   viewId: string;
@@ -33,6 +37,6 @@ export class ViewSortDTO {
   @Field()
   updatedAt: Date;
 
-  @Field(() => Date, { nullable: true })
-  deletedAt?: Date | null;
+  @Field(() => Boolean, { nullable: false })
+  isActive: boolean;
 }

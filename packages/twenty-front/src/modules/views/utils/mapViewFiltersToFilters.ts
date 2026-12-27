@@ -2,52 +2,51 @@ import { type RecordFilter } from '@/object-record/record-filter/types/RecordFil
 
 import { type FieldMetadataItem } from '@/object-metadata/types/FieldMetadataItem';
 
-import { isSystemSearchVectorField } from '@/object-record/utils/isSystemSearchVectorField';
+import { getRecordFilterTypeAndLabelFromFieldMetadata } from '@/object-record/record-filter/utils/getRecordFilterTypeAndLabelFromFieldMetadata';
 import { type CompositeFieldSubFieldName } from '@/settings/data-model/types/CompositeFieldSubFieldName';
-import { getFilterTypeFromFieldType, isDefined } from 'twenty-shared/utils';
-import { type CoreViewFilter } from '~/generated/graphql';
-import { type ViewFilter } from '../types/ViewFilter';
+import { convertViewFilterValueToString, isDefined } from 'twenty-shared/utils';
+import { type ViewFilter as GqlViewFilter } from '~/generated-metadata/graphql';
+import { type ViewFilter } from '@/views/types/ViewFilter';
 
 export const mapViewFiltersToFilters = (
-  viewFilters: ViewFilter[] | CoreViewFilter[],
-  availableFieldMetadataItems: FieldMetadataItem[],
+  viewFilters: ViewFilter[] | GqlViewFilter[],
+  fieldMetadataItems: FieldMetadataItem[],
 ): RecordFilter[] => {
   return viewFilters
     .map((viewFilter) => {
-      const availableFieldMetadataItem = availableFieldMetadataItems.find(
-        (fieldMetadataItem) =>
-          fieldMetadataItem.id === viewFilter.fieldMetadataId,
-      );
+      const recordFilterTypeAndLabel =
+        getRecordFilterTypeAndLabelFromFieldMetadata({
+          fieldMetadataId: viewFilter.fieldMetadataId,
+          relationTargetFieldMetadataId:
+            viewFilter.relationTargetFieldMetadataId,
+          fieldMetadataItems,
+        });
 
-      if (!isDefined(availableFieldMetadataItem)) {
-        // Todo: we we don't throw an error yet as we have race condition on view change
+      if (!isDefined(recordFilterTypeAndLabel)) {
+        // Todo: we don't throw an error yet as we have race condition on view change
         return undefined;
       }
 
-      const filterType = getFilterTypeFromFieldType(
-        availableFieldMetadataItem.type,
-      );
-
-      const label = isSystemSearchVectorField(availableFieldMetadataItem.name)
-        ? 'Search'
-        : availableFieldMetadataItem.label;
-
       const operand = viewFilter.operand;
+
+      const stringValue = convertViewFilterValueToString(viewFilter.value);
 
       return {
         id: viewFilter.id,
         fieldMetadataId: viewFilter.fieldMetadataId,
-        value: viewFilter.value,
+        value: stringValue,
         displayValue:
-          'displayValue' in viewFilter
+          'displayValue' in viewFilter && isDefined(viewFilter.displayValue)
             ? viewFilter.displayValue
-            : viewFilter.value,
+            : stringValue,
         operand,
-        recordFilterGroupId: viewFilter.viewFilterGroupId,
+        recordFilterGroupId: viewFilter.viewFilterGroupId ?? undefined,
         positionInRecordFilterGroup: viewFilter.positionInViewFilterGroup,
-        label,
-        type: filterType,
+        label: recordFilterTypeAndLabel.label,
+        type: recordFilterTypeAndLabel.type,
         subFieldName: viewFilter.subFieldName as CompositeFieldSubFieldName,
+        relationTargetFieldMetadataId:
+          viewFilter.relationTargetFieldMetadataId ?? null,
       } satisfies RecordFilter;
     })
     .filter(isDefined);

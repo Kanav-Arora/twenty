@@ -1,12 +1,10 @@
-import { generateActivityTargetMorphFieldKeys } from '@/activities/utils/generateActivityTargetMorphFieldKeys';
-import { CoreObjectNameSingular } from '@/object-metadata/types/CoreObjectNameSingular';
-import { type ObjectMetadataItem } from '@/object-metadata/types/ObjectMetadataItem';
+import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
 import { generateDepthRecordGqlFieldsFromObject } from '@/object-record/graphql/record-gql-fields/utils/generateDepthRecordGqlFieldsFromObject';
 import { type RecordGqlOperationSignatureFactory } from '@/object-record/graphql/types/RecordGqlOperationSignatureFactory';
 
 type FindOneRecordForShowPageOperationSignatureFactory = {
-  objectMetadataItem: ObjectMetadataItem;
-  objectMetadataItems: ObjectMetadataItem[];
+  objectMetadataItem: EnrichedObjectMetadataItem;
+  objectMetadataItems: EnrichedObjectMetadataItem[];
 };
 
 export const buildFindOneRecordForShowPageOperationSignature: RecordGqlOperationSignatureFactory<
@@ -15,8 +13,8 @@ export const buildFindOneRecordForShowPageOperationSignature: RecordGqlOperation
   objectMetadataItem,
   objectMetadataItems,
 }: {
-  objectMetadataItem: ObjectMetadataItem;
-  objectMetadataItems: ObjectMetadataItem[];
+  objectMetadataItem: EnrichedObjectMetadataItem;
+  objectMetadataItems: EnrichedObjectMetadataItem[];
 }) => ({
   objectNameSingular: objectMetadataItem.nameSingular,
   variables: {},
@@ -26,31 +24,5 @@ export const buildFindOneRecordForShowPageOperationSignature: RecordGqlOperation
       objectMetadataItems,
       depth: 1,
     }),
-    ...(objectMetadataItem.nameSingular === CoreObjectNameSingular.Task
-      ? {
-          taskTargets: {
-            id: true,
-            __typename: true,
-            createdAt: true,
-            updatedAt: true,
-            note: true,
-            noteId: true,
-            ...generateActivityTargetMorphFieldKeys(objectMetadataItems),
-          },
-        }
-      : {}),
-    ...(objectMetadataItem.nameSingular === CoreObjectNameSingular.Note
-      ? {
-          noteTargets: {
-            id: true,
-            __typename: true,
-            createdAt: true,
-            updatedAt: true,
-            task: true,
-            taskId: true,
-            ...generateActivityTargetMorphFieldKeys(objectMetadataItems),
-          },
-        }
-      : {}),
   },
 });

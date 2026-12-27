@@ -1,122 +1,97 @@
+import { twoFactorAuthenticationProvisioningUriComponentState } from '@/auth/states/twoFactorAuthenticationProvisioningUriComponentState';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
 import { TwoFactorAuthenticationSetupEffect } from '@/auth/components/TwoFactorAuthenticationProvisionEffect';
-import { qrCodeState } from '@/auth/states/qrCode';
 import {
   SignInUpStep,
   signInUpStepState,
 } from '@/auth/states/signInUpStepState';
+import {
+  StyledTwoFactorInstructions,
+  StyledTwoFactorMainContent,
+} from '@/auth/sign-in-up/components/internal/SignInUpTwoFactorAuthenticationStyles';
+import { ONBOARDING_CONTENT_BLOCK_WIDTH } from '@/onboarding/constants/OnboardingContentBlockWidth';
 import { extractSecretFromOtpUri } from '@/settings/two-factor-authentication/utils/extractSecretFromOtpUri';
-import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
-import { useTheme } from '@emotion/react';
-import styled from '@emotion/styled';
+import { styled } from '@linaria/react';
 import { Trans, useLingui } from '@lingui/react/macro';
-import QRCode from 'react-qr-code';
-import { useRecoilValue, useSetRecoilState } from 'recoil';
-import { IconCopy } from 'twenty-ui/display';
-import { Loader } from 'twenty-ui/feedback';
-import { MainButton } from 'twenty-ui/input';
+import { isNonEmptyString } from '@sniptt/guards';
+import { isDefined } from 'twenty-shared/utils';
+import QRCodeModule from 'react-qr-code';
+import { useSetAtomState } from '@/ui/utilities/state/jotai/hooks/useSetAtomState';
+import { MainButton } from 'twenty-ui/components/input';
+import { IconCopy } from 'twenty-ui/icon';
+import { Loader } from 'twenty-ui/primitives/feedback';
+import { Button } from 'twenty-ui/primitives/input';
+import { themeCssVariables } from 'twenty-ui/theme';
+import { resolveCjsModuleDefaultExport } from '~/utils/resolveCjsModuleDefaultExport';
+import { useCopyToClipboard } from '~/hooks/useCopyToClipboard';
 
-const StyledMainContentContainer = styled.div`
-  margin-bottom: ${({ theme }) => theme.spacing(8)};
-  margin-top: ${({ theme }) => theme.spacing(4)};
-  text-align: center;
-`;
-
-const StyledTextContainer = styled.div`
-  align-items: center;
-  margin-bottom: ${({ theme }) => theme.spacing(4)};
-  color: ${({ theme }) => theme.font.color.tertiary};
-
-  max-width: 280px;
-  text-align: center;
-  font-size: ${({ theme }) => theme.font.size.sm};
-
-  & > a {
-    color: ${({ theme }) => theme.font.color.tertiary};
-    text-decoration: none;
-
-    &:hover {
-      text-decoration: underline;
-    }
-  }
-`;
+const QRCode = resolveCjsModuleDefaultExport(QRCodeModule);
 
 const StyledForm = styled.div`
   align-items: center;
   display: flex;
   flex-direction: column;
-  width: 100%;
-`;
-
-const StyledCopySetupKeyLink = styled.button`
-  background: none;
-  border: none;
-  color: ${({ theme }) => theme.font.color.secondary};
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing(1)};
-  font-size: ${({ theme }) => theme.font.size.sm};
-  margin-top: ${({ theme }) => theme.spacing(2)};
-  padding: 0;
-  text-decoration: underline;
-
-  &:hover {
-    color: ${({ theme }) => theme.font.color.primary};
-  }
+  max-width: 100%;
+  width: ${ONBOARDING_CONTENT_BLOCK_WIDTH}px;
 `;
 
 export const SignInUpTwoFactorAuthenticationProvision = () => {
   const { t } = useLingui();
-  const theme = useTheme();
-  const { enqueueSuccessSnackBar } = useSnackBar();
-  const qrCode = useRecoilValue(qrCodeState);
-  const setSignInUpStep = useSetRecoilState(signInUpStepState);
+  const { copyToClipboard } = useCopyToClipboard();
+  const twoFactorAuthenticationProvisioningUri = useAtomComponentStateValue(
+    twoFactorAuthenticationProvisioningUriComponentState,
+  );
+  const setSignInUpStep = useSetAtomState(signInUpStepState);
 
   const handleClick = () => {
     setSignInUpStep(SignInUpStep.TwoFactorAuthenticationVerification);
   };
 
   const handleCopySetupKey = async () => {
-    if (!qrCode) return;
+    if (!isNonEmptyString(twoFactorAuthenticationProvisioningUri)) {
+      return;
+    }
 
-    const secret = extractSecretFromOtpUri(qrCode);
-    if (secret !== null) {
-      await navigator.clipboard.writeText(secret);
-      enqueueSuccessSnackBar({
-        message: t`Setup key copied to clipboard`,
-        options: {
-          icon: <IconCopy size={theme.icon.size.md} />,
-          duration: 2000,
-        },
-      });
+    const secret = extractSecretFromOtpUri(
+      twoFactorAuthenticationProvisioningUri,
+    );
+    if (isDefined(secret)) {
+      await copyToClipboard(secret, t`Setup key copied to clipboard`);
     }
   };
 
   return (
     <>
-      <TwoFactorAuthenticationSetupEffect />
+      {!isDefined(twoFactorAuthenticationProvisioningUri) && (
+        <TwoFactorAuthenticationSetupEffect />
+      )}
       <StyledForm>
-        <StyledTextContainer>
+        <StyledTwoFactorInstructions>
           <Trans>
             Use authenticator apps and browser extensions like 1Password, Authy,
             Microsoft Authenticator to generate one-time passwords
           </Trans>
-        </StyledTextContainer>
-        <StyledMainContentContainer>
-          {!qrCode ? <Loader /> : <QRCode value={qrCode} />}
-          {qrCode && (
-            <StyledCopySetupKeyLink onClick={handleCopySetupKey}>
-              <IconCopy size={theme.icon.size.sm} />
-              <Trans>Copy Setup Key</Trans>
-            </StyledCopySetupKeyLink>
+        </StyledTwoFactorInstructions>
+        <StyledTwoFactorMainContent>
+          {!twoFactorAuthenticationProvisioningUri ? (
+            <Loader />
+          ) : (
+            <QRCode value={twoFactorAuthenticationProvisioningUri} />
           )}
-        </StyledMainContentContainer>
-        <MainButton
-          title={t`Next`}
-          onClick={handleClick}
-          variant="primary"
-          fullWidth
-        />
+          {twoFactorAuthenticationProvisioningUri && (
+            <div style={{ marginTop: themeCssVariables.spacing[2] }}>
+              <Button
+                variant="link"
+                size="sm"
+                startIcon={<IconCopy />}
+                onClick={handleCopySetupKey}
+              >
+                <Trans>Copy Setup Key</Trans>
+              </Button>
+            </div>
+          )}
+        </StyledTwoFactorMainContent>
+        <MainButton onClick={handleClick} fullWidth>{t`Next`}</MainButton>
       </StyledForm>
     </>
   );

@@ -5,19 +5,18 @@ import {
   type ImportedStructuredRow,
   type SpreadsheetImportField,
 } from '@/spreadsheet-import/types';
-import { FieldMetadataType } from '~/generated-metadata/graphql';
-import { RelationType } from '~/generated/graphql';
+import { FieldMetadataType, RelationType } from '~/generated-metadata/graphql';
 
 describe('buildRecordFromImportedStructuredRow', () => {
   const fields: FieldMetadataItem[] = [
     {
       id: '3',
+      universalIdentifier: '3',
       name: 'booleanField',
       label: 'Boolean Field',
       type: FieldMetadataType.BOOLEAN,
       isNullable: true,
       isActive: true,
-      isCustom: false,
       isSystem: false,
       createdAt: '2023-01-01',
       updatedAt: '2023-01-01',
@@ -26,12 +25,12 @@ describe('buildRecordFromImportedStructuredRow', () => {
     },
     {
       id: '4',
+      universalIdentifier: '4',
       name: 'numberField',
       label: 'Number Field',
       type: FieldMetadataType.NUMBER,
       isNullable: true,
       isActive: true,
-      isCustom: false,
       isSystem: false,
       createdAt: '2023-01-01',
       updatedAt: '2023-01-01',
@@ -40,12 +39,12 @@ describe('buildRecordFromImportedStructuredRow', () => {
     },
     {
       id: '5',
+      universalIdentifier: '5',
       name: 'multiSelectField',
       label: 'Multi-Select Field',
       type: FieldMetadataType.MULTI_SELECT,
       isNullable: true,
       isActive: true,
-      isCustom: false,
       isSystem: false,
       createdAt: '2023-01-01',
       updatedAt: '2023-01-01',
@@ -77,12 +76,12 @@ describe('buildRecordFromImportedStructuredRow', () => {
     },
     {
       id: '6',
+      universalIdentifier: '6',
       name: 'relationField',
       label: 'Relation Field',
       type: FieldMetadataType.RELATION,
       isNullable: true,
       isActive: true,
-      isCustom: false,
       isSystem: false,
       createdAt: '2023-01-01',
       updatedAt: '2023-01-01',
@@ -94,12 +93,12 @@ describe('buildRecordFromImportedStructuredRow', () => {
     },
     {
       id: '7',
+      universalIdentifier: '7',
       name: 'fullNameField',
       label: 'Full Name Field',
       type: FieldMetadataType.FULL_NAME,
       isNullable: true,
       isActive: true,
-      isCustom: false,
       isSystem: false,
       createdAt: '2023-01-01',
       updatedAt: '2023-01-01',
@@ -108,12 +107,12 @@ describe('buildRecordFromImportedStructuredRow', () => {
     },
     {
       id: '8',
+      universalIdentifier: '8',
       name: 'currencyField',
       label: 'Currency Field',
       type: FieldMetadataType.CURRENCY,
       isNullable: true,
       isActive: true,
-      isCustom: false,
       isSystem: false,
       createdAt: '2023-01-01',
       updatedAt: '2023-01-01',
@@ -122,12 +121,12 @@ describe('buildRecordFromImportedStructuredRow', () => {
     },
     {
       id: '9',
+      universalIdentifier: '9',
       name: 'addressField',
       label: 'Address Field',
       type: FieldMetadataType.ADDRESS,
       isNullable: true,
       isActive: true,
-      isCustom: false,
       isSystem: false,
       createdAt: '2023-01-01',
       updatedAt: '2023-01-01',
@@ -136,12 +135,12 @@ describe('buildRecordFromImportedStructuredRow', () => {
     },
     {
       id: '10',
+      universalIdentifier: '10',
       name: 'selectField',
       label: 'Select Field',
       type: FieldMetadataType.SELECT,
       isNullable: true,
       isActive: true,
-      isCustom: false,
       isSystem: false,
       createdAt: '2023-01-01',
       updatedAt: '2023-01-01',
@@ -166,12 +165,12 @@ describe('buildRecordFromImportedStructuredRow', () => {
     },
     {
       id: '11',
+      universalIdentifier: '11',
       name: 'arrayField',
       label: 'Array Field',
       type: FieldMetadataType.ARRAY,
       isNullable: true,
       isActive: true,
-      isCustom: false,
       isSystem: false,
       createdAt: '2023-01-01',
       updatedAt: '2023-01-01',
@@ -180,12 +179,12 @@ describe('buildRecordFromImportedStructuredRow', () => {
     },
     {
       id: '12',
+      universalIdentifier: '12',
       name: 'jsonField',
       label: 'JSON Field',
       type: FieldMetadataType.RAW_JSON,
       isNullable: true,
       isActive: true,
-      isCustom: false,
       isSystem: false,
       createdAt: '2023-01-01',
       updatedAt: '2023-01-01',
@@ -194,12 +193,12 @@ describe('buildRecordFromImportedStructuredRow', () => {
     },
     {
       id: '13',
+      universalIdentifier: '13',
       name: 'phoneField',
       label: 'Phone Field',
       type: FieldMetadataType.PHONES,
       isNullable: true,
       isActive: true,
-      isCustom: false,
       isSystem: false,
       createdAt: '2023-01-01',
       updatedAt: '2023-01-01',
@@ -208,12 +207,12 @@ describe('buildRecordFromImportedStructuredRow', () => {
     },
     {
       id: '14',
+      universalIdentifier: '14',
       name: 'linksField',
       label: 'Links Field',
       type: FieldMetadataType.LINKS,
       isNullable: true,
       isActive: true,
-      isCustom: false,
       isSystem: false,
       createdAt: '2023-01-01',
       updatedAt: '2023-01-01',
@@ -222,12 +221,12 @@ describe('buildRecordFromImportedStructuredRow', () => {
     },
     {
       id: '15',
+      universalIdentifier: '15',
       name: 'createdBy',
       label: 'Created by',
       type: FieldMetadataType.ACTOR,
       isNullable: true,
       isActive: true,
-      isCustom: false,
       isSystem: false,
       createdAt: '2023-01-01',
       updatedAt: '2023-01-01',
@@ -236,12 +235,12 @@ describe('buildRecordFromImportedStructuredRow', () => {
     },
     {
       id: '16',
+      universalIdentifier: '16',
       name: 'richTextField',
       label: 'Rich Text Field',
-      type: FieldMetadataType.RICH_TEXT_V2,
+      type: FieldMetadataType.RICH_TEXT,
       isNullable: true,
       isActive: true,
-      isCustom: false,
       isSystem: false,
       createdAt: '2023-01-01',
       updatedAt: '2023-01-01',
@@ -250,12 +249,12 @@ describe('buildRecordFromImportedStructuredRow', () => {
     },
     {
       id: '17',
+      universalIdentifier: '17',
       name: 'dateField',
       label: 'Date Field',
       type: FieldMetadataType.DATE,
       isNullable: true,
       isActive: true,
-      isCustom: false,
       isSystem: false,
       createdAt: '2023-01-01',
       updatedAt: '2023-01-01',
@@ -264,12 +263,12 @@ describe('buildRecordFromImportedStructuredRow', () => {
     },
     {
       id: '18',
+      universalIdentifier: '18',
       name: 'dateTimeField',
       label: 'Date Time Field',
       type: FieldMetadataType.DATE_TIME,
       isNullable: true,
       isActive: true,
-      isCustom: false,
       isSystem: false,
       createdAt: '2023-01-01',
       updatedAt: '2023-01-01',
@@ -278,12 +277,12 @@ describe('buildRecordFromImportedStructuredRow', () => {
     },
     {
       id: '19',
+      universalIdentifier: '19',
       name: 'ratingField',
       label: 'Rating Field',
       type: FieldMetadataType.RATING,
       isNullable: true,
       isActive: true,
-      isCustom: false,
       isSystem: false,
       createdAt: '2023-01-01',
       updatedAt: '2023-01-01',
@@ -292,12 +291,12 @@ describe('buildRecordFromImportedStructuredRow', () => {
     },
     {
       id: '20',
+      universalIdentifier: '20',
       name: 'emailField',
       label: 'Email Field',
       type: FieldMetadataType.EMAILS,
       isNullable: true,
       isActive: true,
-      isCustom: false,
       isSystem: false,
       createdAt: '2023-01-01',
       updatedAt: '2023-01-01',
@@ -320,6 +319,7 @@ describe('buildRecordFromImportedStructuredRow', () => {
       ratingField: '4',
       'BlockNote (richTextField)': 'Rich content in blocknote format',
       'Markdown (richTextField)': 'Content in markdown format',
+      'TipTap (richTextField)': 'Rich content in tiptap format',
       'First Name (fullNameField)': 'John',
       'Last Name (fullNameField)': 'Doe',
       'Amount (currencyField)': '75',
@@ -428,9 +428,10 @@ describe('buildRecordFromImportedStructuredRow', () => {
       richTextField: {
         blocknote: 'Rich content in blocknote format',
         markdown: 'Content in markdown format',
+        tiptap: 'Rich content in tiptap format',
       },
       dateField: '2023-12-25',
-      dateTimeField: '2023-12-25T10:30:00Z',
+      dateTimeField: '2023-12-25T10:30:00.000Z',
       ratingField: '4',
     });
   });
@@ -457,6 +458,113 @@ describe('buildRecordFromImportedStructuredRow', () => {
       },
     });
   });
+
+  it('should keep the other phone sub-fields when the calling code is missing', () => {
+    const importedStructuredRow: ImportedStructuredRow = {
+      'Primary Phone Number (phoneField)': '0612345678',
+      'Primary Phone Country Code (phoneField)': 'FR',
+      'Additional Phones (phoneField)':
+        '[{"number": "0698765432", "callingCode": "+33", "countryCode": "FR"}]',
+    };
+
+    const result = buildRecordFromImportedStructuredRow({
+      importedStructuredRow,
+      fieldMetadataItems: fields,
+      spreadsheetImportFields: [],
+    });
+
+    expect(result).toEqual({
+      phoneField: {
+        primaryPhoneNumber: '+33612345678',
+        primaryPhoneCountryCode: 'FR',
+        primaryPhoneCallingCode: '+33',
+        additionalPhones: [
+          {
+            number: '0698765432',
+            callingCode: '+33',
+            countryCode: 'FR',
+          },
+        ],
+      },
+      createdBy: {
+        source: 'IMPORT',
+        context: {},
+      },
+    });
+  });
+
+  it('should keep phone and email categories', () => {
+    const importedStructuredRow: ImportedStructuredRow = {
+      'Primary Phone Number (phoneField)': '+33612345678',
+      'Primary Phone Calling Code (phoneField)': '+33',
+      'Primary Phone Category (phoneField)': 'MOBILE',
+      'Additional Phones (phoneField)':
+        '[{"number": "698765432", "callingCode": "+33", "countryCode": "FR", "category": "WORK"}]',
+      'Primary Email (emailField)': 'Tim@Twenty.com',
+      'Email Categories (emailField)': '{"Tim@Twenty.com": "WORK"}',
+    };
+
+    const result = buildRecordFromImportedStructuredRow({
+      importedStructuredRow,
+      fieldMetadataItems: fields,
+      spreadsheetImportFields: [],
+    });
+
+    expect(result.phoneField).toEqual({
+      primaryPhoneNumber: '+33612345678',
+      primaryPhoneCallingCode: '+33',
+      primaryPhoneCategory: 'MOBILE',
+      additionalPhones: [
+        {
+          number: '698765432',
+          callingCode: '+33',
+          countryCode: 'FR',
+          category: 'WORK',
+        },
+      ],
+    });
+    expect(result.emailField).toEqual({
+      primaryEmail: 'tim@twenty.com',
+      categories: { 'tim@twenty.com': 'WORK' },
+    });
+  });
+
+  it.each([
+    ['an ISO date-only value', '2023-12-25', '2023-12-25'],
+    ['a US-style date without time', '12/25/2023', '2023-12-25'],
+    [
+      'a timezone-bearing value on its UTC day',
+      '2023-12-25T00:30:00Z',
+      '2023-12-25',
+    ],
+    [
+      'a timezone-bearing value with a late UTC time',
+      '2023-12-25T23:30:00Z',
+      '2023-12-25',
+    ],
+    [
+      'an offset-bearing value on its UTC day',
+      '2023-12-25T00:30:00-08:00',
+      '2023-12-25',
+    ],
+    ['an ISO date-time without a zone', '2023-12-25T10:30:00', '2023-12-25'],
+    [
+      'an impossible date normalized rather than rejected',
+      '2023-02-30',
+      '2023-03-02',
+    ],
+  ])(
+    'keeps the calendar day when importing %s into a DATE field',
+    (_label, importedDate, expectedDate) => {
+      const result = buildRecordFromImportedStructuredRow({
+        importedStructuredRow: { dateField: importedDate },
+        fieldMetadataItems: fields,
+        spreadsheetImportFields: [],
+      });
+
+      expect(result.dateField).toBe(expectedDate);
+    },
+  );
 
   it('should successfully build a record from imported structured row with relation composite subfield', () => {
     const importedStructuredRow: ImportedStructuredRow = {
@@ -491,6 +599,94 @@ describe('buildRecordFromImportedStructuredRow', () => {
           where: {
             emailField: {
               primaryEmail: 'john.doe@example.com',
+            },
+          },
+        },
+      },
+      createdBy: {
+        source: 'IMPORT',
+        context: {},
+      },
+    });
+  });
+
+  it('should lowercase relation email composite subfield', () => {
+    const importedStructuredRow: ImportedStructuredRow = {
+      'emailField (relationField)': 'John.Doe@Example.COM',
+    };
+
+    const spreadsheetImportFields = [
+      {
+        fieldMetadataItemId: '6',
+        isNestedField: false,
+        isRelationConnectField: true,
+        label: 'Relation Field / Email Field',
+        key: 'emailField (relationField)',
+        fieldMetadataType: FieldMetadataType.RELATION,
+        uniqueFieldMetadataItem: {
+          name: 'emailField',
+          type: FieldMetadataType.EMAILS,
+        },
+        compositeSubFieldKey: 'primaryEmail',
+      },
+    ] as SpreadsheetImportField[];
+
+    const result = buildRecordFromImportedStructuredRow({
+      importedStructuredRow,
+      fieldMetadataItems: fields,
+      spreadsheetImportFields,
+    });
+
+    expect(result).toEqual({
+      relationField: {
+        connect: {
+          where: {
+            emailField: {
+              primaryEmail: 'john.doe@example.com',
+            },
+          },
+        },
+      },
+      createdBy: {
+        source: 'IMPORT',
+        context: {},
+      },
+    });
+  });
+
+  it('should normalize relation links composite subfield', () => {
+    const importedStructuredRow: ImportedStructuredRow = {
+      'domainNameField (relationField)': 'HTTPS://Example.COM/path/',
+    };
+
+    const spreadsheetImportFields = [
+      {
+        fieldMetadataItemId: '6',
+        isNestedField: false,
+        isRelationConnectField: true,
+        label: 'Relation Field / Domain Name Field',
+        key: 'domainNameField (relationField)',
+        fieldMetadataType: FieldMetadataType.RELATION,
+        uniqueFieldMetadataItem: {
+          name: 'linksField',
+          type: FieldMetadataType.LINKS,
+        },
+        compositeSubFieldKey: 'primaryLinkUrl',
+      },
+    ] as SpreadsheetImportField[];
+
+    const result = buildRecordFromImportedStructuredRow({
+      importedStructuredRow,
+      fieldMetadataItems: fields,
+      spreadsheetImportFields,
+    });
+
+    expect(result).toEqual({
+      relationField: {
+        connect: {
+          where: {
+            linksField: {
+              primaryLinkUrl: 'https://example.com/path',
             },
           },
         },

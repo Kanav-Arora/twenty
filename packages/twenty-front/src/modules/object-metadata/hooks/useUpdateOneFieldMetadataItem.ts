@@ -1,26 +1,36 @@
-import { useMutation } from '@apollo/client';
-
+import { useMutation } from '@apollo/client/react';
 import {
-  type UpdateOneFieldMetadataItemMutation,
   type UpdateOneFieldMetadataItemMutationVariables,
+  UpdateOneFieldMetadataItemDocument,
 } from '~/generated-metadata/graphql';
 
-import { UPDATE_ONE_FIELD_METADATA_ITEM } from '../graphql/mutations';
-
-import { useRefreshObjectMetadataItems } from '@/object-metadata/hooks/useRefreshObjectMetadataItems';
-import { useRefreshCoreViewsByObjectMetadataId } from '@/views/hooks/useRefreshCoreViewsByObjectMetadataId';
+import { useMetadataErrorHandler } from '@/metadata-error-handler/hooks/useMetadataErrorHandler';
+import { useUpdateMetadataStoreDraft } from '@/metadata-store/hooks/useUpdateMetadataStoreDraft';
+import { type FlatFieldMetadataItem } from '@/metadata-store/types/FlatFieldMetadataItem';
+import { lastFieldMetadataItemUpdateState } from '@/object-metadata/states/lastFieldMetadataItemUpdateState';
+import { type MetadataRequestResult } from '@/object-metadata/types/MetadataRequestResult';
+import { useSetAtomState } from '@/ui/utilities/state/jotai/hooks/useSetAtomState';
+import { CombinedGraphQLErrors } from '@apollo/client/errors';
+import { CrudOperationType } from 'twenty-shared/types';
+import { isDefined } from 'twenty-shared/utils';
+import { useToast } from 'twenty-ui/components/feedback';
+import { v4 as uuidv4 } from 'uuid';
+import { useLingui } from '@lingui/react/macro';
 
 export const useUpdateOneFieldMetadataItem = () => {
-  const { refreshObjectMetadataItems } =
-    useRefreshObjectMetadataItems('network-only');
+  const { t } = useLingui();
+  const [updateOneFieldMetadataItemMutation] = useMutation(
+    UpdateOneFieldMetadataItemDocument,
+  );
 
-  const { refreshCoreViewsByObjectMetadataId } =
-    useRefreshCoreViewsByObjectMetadataId();
+  const { handleMetadataError } = useMetadataErrorHandler();
 
-  const [mutate] = useMutation<
-    UpdateOneFieldMetadataItemMutation,
-    UpdateOneFieldMetadataItemMutationVariables
-  >(UPDATE_ONE_FIELD_METADATA_ITEM);
+  const { enqueueToast } = useToast();
+  const { updateInDraft, applyChanges } = useUpdateMetadataStoreDraft();
+
+  const setLastFieldMetadataItemUpdate = useSetAtomState(
+    lastFieldMetadataItemUpdateState,
+  );
 
   const updateOneFieldMetadataItem = async ({
     objectMetadataId,
@@ -34,24 +44,68 @@ export const useUpdateOneFieldMetadataItem = () => {
       | 'description'
       | 'icon'
       | 'isActive'
+      | 'isUnique'
+      | 'isSearchable'
       | 'label'
       | 'name'
       | 'defaultValue'
       | 'options'
+      | 'settings'
       | 'isLabelSyncedWithName'
+      | 'translations'
     >;
-  }) => {
-    const result = await mutate({
-      variables: {
-        idToUpdate: fieldMetadataIdToUpdate,
-        updatePayload: updatePayload,
-      },
-    });
+  }): Promise<
+    MetadataRequestResult<
+      Awaited<ReturnType<typeof updateOneFieldMetadataItemMutation>>
+    >
+  > => {
+    try {
+      const response = await updateOneFieldMetadataItemMutation({
+        variables: {
+          idToUpdate: fieldMetadataIdToUpdate,
+          updatePayload: updatePayload,
+        },
+      });
 
-    await refreshObjectMetadataItems();
-    await refreshCoreViewsByObjectMetadataId(objectMetadataId);
+      const updatedField = response.data?.updateOneField;
 
-    return result;
+      if (isDefined(updatedField)) {
+        const { __typename, object, ...fieldData } = updatedField;
+
+        updateInDraft('fieldMetadataItems', [
+          {
+            ...fieldData,
+            objectMetadataId: object?.id ?? objectMetadataId,
+          } as FlatFieldMetadataItem,
+        ]);
+        applyChanges();
+      }
+
+      setLastFieldMetadataItemUpdate({
+        fieldMetadataItemId: fieldMetadataIdToUpdate,
+        objectMetadataId,
+        id: uuidv4(),
+      });
+
+      return {
+        status: 'successful',
+        response,
+      };
+    } catch (error) {
+      if (CombinedGraphQLErrors.is(error)) {
+        handleMetadataError(error, {
+          primaryMetadataName: 'fieldMetadata',
+          operationType: CrudOperationType.UPDATE,
+        });
+      } else {
+        enqueueToast({ status: 'error', children: t`An error occurred.` });
+      }
+
+      return {
+        status: 'failed',
+        error,
+      };
+    }
   };
 
   return {

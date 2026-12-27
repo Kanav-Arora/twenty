@@ -3,6 +3,7 @@ import { useRef } from 'react';
 
 import { useObjectPermissionsForObject } from '@/object-record/hooks/useObjectPermissionsForObject';
 import { hasRecordGroupsComponentSelector } from '@/object-record/record-group/states/selectors/hasRecordGroupsComponentSelector';
+import { isRecordGroupTabsDisplayedComponentSelector } from '@/object-record/record-group/states/selectors/isRecordGroupTabsDisplayedComponentSelector';
 import { recordIndexHasRecordsComponentSelector } from '@/object-record/record-index/states/selectors/recordIndexHasRecordsComponentSelector';
 import { RecordTableBodyEffectsWrapper } from '@/object-record/record-table/components/RecordTableBodyEffectsWrapper';
 import { RecordTableContent } from '@/object-record/record-table/components/RecordTableContent';
@@ -11,14 +12,22 @@ import { RecordTableScrollToFocusedCellEffect } from '@/object-record/record-tab
 import { RecordTableScrollToFocusedRowEffect } from '@/object-record/record-table/components/RecordTableScrollToFocusedRowEffect';
 import { RECORD_TABLE_CLICK_OUTSIDE_LISTENER_ID } from '@/object-record/record-table/constants/RecordTableClickOutsideListenerId';
 import { useRecordTableContextOrThrow } from '@/object-record/record-table/contexts/RecordTableContext';
-import { useResetTableRowSelection } from '@/object-record/record-table/hooks/internal/useResetTableRowSelection';
+import { useResetRecordSelection } from '@/object-record/record-selection/hooks/useResetRecordSelection';
+import { isRecordTableEmptyStateHiddenComponentState } from '@/object-record/record-table/states/isRecordTableEmptyStateHiddenComponentState';
 import { isRecordTableInitialLoadingComponentState } from '@/object-record/record-table/states/isRecordTableInitialLoadingComponentState';
 import { useClickOutsideListener } from '@/ui/utilities/pointer-event/hooks/useClickOutsideListener';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
+import { useAtomComponentSelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentSelectorValue';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
+import isEmpty from 'lodash.isempty';
+import { canAccessThroughAllRecordsOrRlsPermission } from 'twenty-shared/utils';
 
 export const RecordTable = () => {
-  const { recordTableId, objectNameSingular, objectMetadataItem } =
-    useRecordTableContextOrThrow();
+  const {
+    recordTableId,
+    objectNameSingular,
+    objectMetadataItem,
+    visibleRecordFields,
+  } = useRecordTableContextOrThrow();
 
   const objectPermissions = useObjectPermissionsForObject(
     objectMetadataItem.id,
@@ -30,22 +39,33 @@ export const RecordTable = () => {
     RECORD_TABLE_CLICK_OUTSIDE_LISTENER_ID,
   );
 
-  const isRecordTableInitialLoading = useRecoilComponentValue(
+  const isRecordTableInitialLoading = useAtomComponentStateValue(
     isRecordTableInitialLoadingComponentState,
     recordTableId,
   );
 
-  const recordTableHasRecords = useRecoilComponentValue(
+  const recordTableHasRecords = useAtomComponentSelectorValue(
     recordIndexHasRecordsComponentSelector,
     recordTableId,
   );
 
-  const hasRecordGroups = useRecoilComponentValue(
+  const isRecordTableEmptyStateHidden = useAtomComponentStateValue(
+    isRecordTableEmptyStateHiddenComponentState,
+    recordTableId,
+  );
+
+  const hasRecordGroups = useAtomComponentSelectorValue(
     hasRecordGroupsComponentSelector,
     recordTableId,
   );
 
-  const { resetTableRowSelection } = useResetTableRowSelection(recordTableId);
+  // The group tabs render inside the table body, so it stays mounted for them
+  const isRecordGroupTabsDisplayed = useAtomComponentSelectorValue(
+    isRecordGroupTabsDisplayedComponentSelector,
+    recordTableId,
+  );
+
+  const { resetRecordSelection } = useResetRecordSelection(recordTableId);
 
   const recordTableIsEmpty =
     !isRecordTableInitialLoading && !recordTableHasRecords;
@@ -55,7 +75,7 @@ export const RecordTable = () => {
   }
 
   const handleDragSelectionStart = () => {
-    resetTableRowSelection();
+    resetRecordSelection();
     toggleClickOutside(false);
   };
 
@@ -65,7 +85,10 @@ export const RecordTable = () => {
 
   return (
     <>
-      {objectPermissions.canReadObjectRecords && (
+      {canAccessThroughAllRecordsOrRlsPermission({
+        objectRecordsPermissions: objectPermissions,
+        operationType: 'read',
+      }) && (
         <>
           <RecordTableBodyEffectsWrapper
             hasRecordGroups={hasRecordGroups}
@@ -75,7 +98,11 @@ export const RecordTable = () => {
           <RecordTableScrollToFocusedRowEffect />
         </>
       )}
-      {recordTableIsEmpty && !hasRecordGroups ? (
+      {isRecordTableInitialLoading &&
+      isEmpty(visibleRecordFields) ? null : recordTableIsEmpty &&
+        !hasRecordGroups &&
+        !isRecordGroupTabsDisplayed &&
+        !isRecordTableEmptyStateHidden ? (
         <RecordTableEmpty tableBodyRef={tableBodyRef} />
       ) : (
         <RecordTableContent

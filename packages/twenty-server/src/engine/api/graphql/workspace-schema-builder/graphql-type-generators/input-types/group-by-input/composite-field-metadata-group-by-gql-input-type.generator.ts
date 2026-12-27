@@ -5,15 +5,17 @@ import {
   GraphQLInputFieldConfigMap,
   GraphQLInputObjectType,
 } from 'graphql';
-
-import { CompositeType } from 'src/engine/metadata-modules/field-metadata/interfaces/composite-type.interface';
+import { CompositeType } from 'twenty-shared/types';
+import {
+  pascalCase,
+  isCompositePropertySupportedInGroupBy,
+} from 'twenty-shared/utils';
 
 import { GqlInputTypeDefinitionKind } from 'src/engine/api/graphql/workspace-schema-builder/enums/gql-input-type-definition-kind.enum';
 import { TypeMapperService } from 'src/engine/api/graphql/workspace-schema-builder/services/type-mapper.service';
 import { GqlTypesStorage } from 'src/engine/api/graphql/workspace-schema-builder/storages/gql-types.storage';
 import { computeCompositeFieldInputTypeKey } from 'src/engine/api/graphql/workspace-schema-builder/utils/compute-stored-gql-type-key-utils/compute-composite-field-input-type-key.util';
 import { isMorphOrRelationFieldMetadataType } from 'src/engine/utils/is-morph-or-relation-field-metadata-type.util';
-import { pascalCase } from 'src/utils/pascal-case';
 
 @Injectable()
 export class CompositeFieldMetadataGroupByGqlInputTypeGenerator {
@@ -45,7 +47,6 @@ export class CompositeFieldMetadataGroupByGqlInputTypeGenerator {
     const fields: GraphQLInputFieldConfigMap = {};
 
     for (const property of compositeType.properties) {
-      // Relation fields are not supported in composite types
       if (isMorphOrRelationFieldMetadataType(property.type)) {
         this.logger.error(
           'Relation fields are not supported in composite types',
@@ -55,12 +56,11 @@ export class CompositeFieldMetadataGroupByGqlInputTypeGenerator {
         throw new Error('Relation fields are not supported in composite types');
       }
 
-      // Skip hidden fields
-      if (property.hidden === true) {
+      if (!isCompositePropertySupportedInGroupBy(property)) {
         continue;
       }
 
-      const type = this.typeMapperService.applyTypeOptions(GraphQLBoolean, {});
+      const type = GraphQLBoolean;
 
       fields[property.name] = {
         type,

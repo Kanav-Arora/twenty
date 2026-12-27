@@ -1,87 +1,106 @@
-import styled from '@emotion/styled';
+import { TabListRoot } from '@/ui/layout/tab-list/components/TabListRoot';
+import { Tabs } from 'twenty-ui/primitives/navigation';
+import { styled } from '@linaria/react';
+import { useRef } from 'react';
+import { themeCssVariables } from 'twenty-ui/theme';
 
 import { ShowPageContainer } from '@/ui/layout/page/components/ShowPageContainer';
-import { RightDrawerProvider } from '@/ui/layout/right-drawer/contexts/RightDrawerContext';
+import { SidePanelProvider } from '@/ui/layout/side-panel/contexts/SidePanelContext';
 import { TabList } from '@/ui/layout/tab-list/components/TabList';
 import { activeTabIdComponentState } from '@/ui/layout/tab-list/states/activeTabIdComponentState';
-import { TabListComponentInstanceContext } from '@/ui/layout/tab-list/states/contexts/TabListComponentInstanceContext';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
 
-import { useMergeRecordsSettings } from '@/object-record/record-merge/hooks/useMergeRecordsSettings';
+import { useMergeRecordsContainerTabs } from '@/object-record/record-merge/hooks/useMergeRecordsContainerTabs';
+import { useMergeRecordsSelectedRecords } from '@/object-record/record-merge/hooks/useMergeRecordsSelectedRecords';
 import { MergeRecordsTabId } from '@/object-record/record-merge/types/MergeRecordsTabId';
-import { useMergeRecordsContainerTabs } from '../hooks/useMergeRecordsContainerTabs';
+import { MergeRecordsContentScrollResetEffect } from '@/object-record/record-merge/components/MergeRecordsContentScrollResetEffect';
+import { SidePanelPageComponentInstanceContext } from '@/side-panel/states/contexts/SidePanelPageComponentInstanceContext';
+import { useAvailableComponentInstanceIdOrThrow } from '@/ui/utilities/state/component-state/hooks/useAvailableComponentInstanceIdOrThrow';
 import { MergePreviewTab } from './MergePreviewTab';
 import { MergeRecordTab } from './MergeRecordTab';
 import { MergeRecordsFooter } from './MergeRecordsFooter';
 import { MergeSettingsTab } from './MergeSettingsTab';
+import { useLingui } from '@lingui/react/macro';
 
 const StyledShowPageRightContainer = styled.div`
   display: flex;
   flex-direction: column;
-  justify-content: start;
-  width: 100%;
   height: 100%;
+  justify-content: start;
   overflow: auto;
+  width: 100%;
 `;
 
-const StyledTabList = styled(TabList)`
-  background-color: ${({ theme }) => theme.background.secondary};
-  padding-left: ${({ theme }) => theme.spacing(2)};
+const StyledTabListContainer = styled.div`
+  background-color: ${themeCssVariables.background.secondary};
+  padding-left: ${themeCssVariables.spacing[2]};
 `;
 
 const StyledContentContainer = styled.div`
-  flex: 1;
+  background: ${themeCssVariables.background.primary};
   overflow-y: auto;
-  background: ${({ theme }) => theme.background.primary};
-  padding-bottom: ${({ theme }) => theme.spacing(16)};
 `;
 
 type MergeRecordsContainerProps = {
-  componentInstanceId: string;
   objectNameSingular: string;
 };
 
 export const MergeRecordsContainer = ({
-  componentInstanceId,
   objectNameSingular,
 }: MergeRecordsContainerProps) => {
-  const { selectedRecords } = useMergeRecordsSettings();
-
-  const activeTabId = useRecoilComponentValue(
-    activeTabIdComponentState,
-    componentInstanceId,
-  );
+  const { t } = useLingui();
+  const { selectedRecords } = useMergeRecordsSelectedRecords();
 
   const { tabs } = useMergeRecordsContainerTabs(selectedRecords);
 
+  const instanceId = useAvailableComponentInstanceIdOrThrow(
+    SidePanelPageComponentInstanceContext,
+  );
+  const activeTabId = useAtomComponentStateValue(
+    activeTabIdComponentState,
+    instanceId,
+  );
+
+  const contentContainerRef = useRef<HTMLDivElement>(null);
+
   return (
-    <RightDrawerProvider value={{ isInRightDrawer: true }}>
+    <SidePanelProvider value={{ isInSidePanel: true }}>
       <ShowPageContainer>
         <StyledShowPageRightContainer>
-          <TabListComponentInstanceContext.Provider
-            value={{ instanceId: componentInstanceId }}
-          >
-            <StyledTabList
-              tabs={tabs}
-              behaveAsLinks={false}
-              componentInstanceId={componentInstanceId}
-            />
-          </TabListComponentInstanceContext.Provider>
-          <StyledContentContainer>
-            {activeTabId === MergeRecordsTabId.MERGE_PREVIEW && (
-              <MergePreviewTab objectNameSingular={objectNameSingular} />
-            )}
-            {activeTabId === MergeRecordsTabId.SETTINGS && <MergeSettingsTab />}
-            {selectedRecords.some((record) => record.id === activeTabId) && (
-              <MergeRecordTab
-                objectNameSingular={objectNameSingular}
-                recordId={activeTabId || ''}
+          <TabListRoot componentInstanceId={instanceId}>
+            <StyledTabListContainer>
+              <TabList
+                aria-label={t`Merge records`}
+                tabs={tabs}
+                behaveAsLinks={false}
+                componentInstanceId={instanceId}
               />
-            )}
-          </StyledContentContainer>
+            </StyledTabListContainer>
+            <MergeRecordsContentScrollResetEffect
+              activeTabId={activeTabId}
+              contentContainerRef={contentContainerRef}
+            />
+            <Tabs.Panel
+              value={activeTabId ?? ''}
+              render={<StyledContentContainer ref={contentContainerRef} />}
+            >
+              {activeTabId === MergeRecordsTabId.MERGE_PREVIEW && (
+                <MergePreviewTab objectNameSingular={objectNameSingular} />
+              )}
+              {activeTabId === MergeRecordsTabId.SETTINGS && (
+                <MergeSettingsTab />
+              )}
+              {selectedRecords.some((record) => record.id === activeTabId) && (
+                <MergeRecordTab
+                  objectNameSingular={objectNameSingular}
+                  recordId={activeTabId || ''}
+                />
+              )}
+            </Tabs.Panel>
+          </TabListRoot>
           <MergeRecordsFooter objectNameSingular={objectNameSingular} />
         </StyledShowPageRightContainer>
       </ShowPageContainer>
-    </RightDrawerProvider>
+    </SidePanelProvider>
   );
 };

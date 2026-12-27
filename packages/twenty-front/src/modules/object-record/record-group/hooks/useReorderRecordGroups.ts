@@ -1,15 +1,19 @@
+import { useStore } from 'jotai';
+
 import { useContextStoreObjectMetadataItemOrThrow } from '@/context-store/hooks/useContextStoreObjectMetadataItemOrThrow';
 import { useSetRecordGroups } from '@/object-record/record-group/hooks/useSetRecordGroups';
 import { recordGroupDefinitionFamilyState } from '@/object-record/record-group/states/recordGroupDefinitionFamilyState';
 import { visibleRecordGroupIdsComponentFamilySelector } from '@/object-record/record-group/states/selectors/visibleRecordGroupIdsComponentFamilySelector';
 import { type RecordGroupDefinition } from '@/object-record/record-group/types/RecordGroupDefinition';
-import { useRecoilComponentCallbackState } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentCallbackState';
-import { getSnapshotValue } from '@/ui/utilities/state/utils/getSnapshotValue';
+import { recordIndexGroupFieldMetadataItemComponentState } from '@/object-record/record-index/states/recordIndexGroupFieldMetadataComponentState';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
+import { useAtomComponentFamilySelectorCallbackState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentFamilySelectorCallbackState';
 import { useSaveCurrentViewGroups } from '@/views/hooks/useSaveCurrentViewGroups';
 import { type ViewType } from '@/views/types/ViewType';
 import { mapRecordGroupDefinitionsToViewGroups } from '@/views/utils/mapRecordGroupDefinitionsToViewGroups';
-import { useRecoilCallback } from 'recoil';
+import { useCallback } from 'react';
 import { isDefined } from 'twenty-shared/utils';
+import { doNotTranslate } from 'twenty-shared/i18n';
 import { moveArrayItem } from '~/utils/array/moveArrayItem';
 import { isDeeplyEqual } from '~/utils/isDeeplyEqual';
 
@@ -27,73 +31,85 @@ export const useReorderRecordGroups = ({
   recordIndexId,
   viewType,
 }: UseReorderRecordGroupsParams) => {
+  const store = useStore();
   const { setRecordGroups } = useSetRecordGroups();
   const { objectMetadataItem } = useContextStoreObjectMetadataItemOrThrow();
 
-  const visibleRecordGroupIdsFamilySelector = useRecoilComponentCallbackState(
-    visibleRecordGroupIdsComponentFamilySelector,
-    recordIndexId,
-  );
+  const visibleRecordGroupIdsFamilySelector =
+    useAtomComponentFamilySelectorCallbackState(
+      visibleRecordGroupIdsComponentFamilySelector,
+      recordIndexId,
+    );
 
   const { saveViewGroups } = useSaveCurrentViewGroups();
 
-  const reorderRecordGroups = useRecoilCallback(
-    ({ snapshot }) =>
-      ({ fromIndex, toIndex }: ReorderRecordGroupsParams) => {
-        const visibleRecordGroupIds = getSnapshotValue(
-          snapshot,
-          visibleRecordGroupIdsFamilySelector(viewType),
+  const recordIndexGroupFieldMetadataItem = useAtomComponentStateValue(
+    recordIndexGroupFieldMetadataItemComponentState,
+  );
+
+  const reorderRecordGroups = useCallback(
+    ({ fromIndex, toIndex }: ReorderRecordGroupsParams) => {
+      const visibleRecordGroupIds = store.get(
+        visibleRecordGroupIdsFamilySelector(viewType),
+      );
+
+      const reorderedVisibleRecordGroupIds = moveArrayItem(
+        visibleRecordGroupIds,
+        {
+          fromIndex,
+          toIndex,
+        },
+      );
+
+      if (
+        isDeeplyEqual(visibleRecordGroupIds, reorderedVisibleRecordGroupIds)
+      ) {
+        return;
+      }
+
+      const updatedRecordGroups = reorderedVisibleRecordGroupIds.reduce<
+        RecordGroupDefinition[]
+      >((acc, recordGroupId, reorderIndex) => {
+        const recordGroupDefinition = store.get(
+          recordGroupDefinitionFamilyState.atomFamily(recordGroupId),
         );
 
-        const reorderedVisibleRecordGroupIds = moveArrayItem(
-          visibleRecordGroupIds,
-          {
-            fromIndex,
-            toIndex,
-          },
-        );
-
-        if (
-          isDeeplyEqual(visibleRecordGroupIds, reorderedVisibleRecordGroupIds)
-        ) {
-          return;
+        if (!isDefined(recordGroupDefinition)) {
+          return acc;
         }
 
-        const updatedRecordGroups = reorderedVisibleRecordGroupIds.reduce<
-          RecordGroupDefinition[]
-        >((acc, recordGroupId, index) => {
-          const recordGroupDefinition = getSnapshotValue(
-            snapshot,
-            recordGroupDefinitionFamilyState(recordGroupId),
-          );
+        return [
+          ...acc,
+          {
+            ...recordGroupDefinition,
+            position: reorderIndex,
+          },
+        ];
+      }, []);
 
-          if (!isDefined(recordGroupDefinition)) {
-            return acc;
-          }
-
-          return [
-            ...acc,
-            {
-              ...recordGroupDefinition,
-              position: index,
-            },
-          ];
-        }, []);
-
-        setRecordGroups(
-          updatedRecordGroups,
-          recordIndexId,
-          objectMetadataItem.id,
+      if (!isDefined(recordIndexGroupFieldMetadataItem?.id)) {
+        throw new Error(
+          doNotTranslate('mainGroupByFieldMetadataId is required'),
         );
-        saveViewGroups(
-          mapRecordGroupDefinitionsToViewGroups(updatedRecordGroups),
-        );
-      },
+      }
+
+      setRecordGroups({
+        mainGroupByFieldMetadataId: recordIndexGroupFieldMetadataItem?.id,
+        recordGroups: updatedRecordGroups,
+        recordIndexId,
+        objectMetadataItemId: objectMetadataItem.id,
+      });
+      saveViewGroups(
+        mapRecordGroupDefinitionsToViewGroups(updatedRecordGroups),
+      );
+    },
     [
       objectMetadataItem.id,
+      recordIndexGroupFieldMetadataItem?.id,
       recordIndexId,
       saveViewGroups,
       setRecordGroups,
+      store,
       viewType,
       visibleRecordGroupIdsFamilySelector,
     ],

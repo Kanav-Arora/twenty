@@ -1,11 +1,14 @@
+import { PageLayoutEditModeProvider } from '@/page-layout/components/PageLayoutEditModeProvider';
 import { PageLayoutInitializationQueryEffect } from '@/page-layout/components/PageLayoutInitializationQueryEffect';
-
+import { PageLayoutRecordPageCustomizationSessionRegistrationEffect } from '@/page-layout/components/PageLayoutRecordPageCustomizationSessionRegistrationEffect';
+import { PageLayoutWidgetViewsLoader } from '@/page-layout/components/PageLayoutWidgetViewsLoader';
 import { PageLayoutRendererContent } from '@/page-layout/components/PageLayoutRendererContent';
-import { useSetIsPageLayoutInEditMode } from '@/page-layout/hooks/useSetIsPageLayoutInEditMode';
 import { PageLayoutComponentInstanceContext } from '@/page-layout/states/contexts/PageLayoutComponentInstanceContext';
-import { type PageLayout } from '@/page-layout/types/PageLayout';
-import { getTabListInstanceIdFromPageLayoutId } from '@/page-layout/utils/getTabListInstanceIdFromPageLayoutId';
-import { isPageLayoutEmpty } from '@/page-layout/utils/isPageLayoutEmpty';
+import { RecordTableWidgetViewDraftsInitializationEffect } from '@/page-layout/widgets/record-table/components/RecordTableWidgetViewDraftsInitializationEffect';
+import { getTabListInstanceIdFromPageLayoutAndRecord } from '@/page-layout/utils/getTabListInstanceIdFromPageLayoutAndRecord';
+import { PageLayoutSidePanelTargetProvider } from '@/side-panel/pages/page-layout/components/PageLayoutSidePanelTargetProvider';
+import { useLayoutRenderingContext } from '@/ui/layout/contexts/LayoutRenderingContext';
+import { useWorkspaceSurfaceScopedComponentInstanceId } from '@/ui/layout/hooks/useWorkspaceSurfaceScopedComponentInstanceId';
 import { TabListComponentInstanceContext } from '@/ui/layout/tab-list/states/contexts/TabListComponentInstanceContext';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
@@ -17,33 +20,45 @@ type PageLayoutRendererProps = {
 export const PageLayoutRenderer = ({
   pageLayoutId,
 }: PageLayoutRendererProps) => {
-  const { setIsPageLayoutInEditMode } =
-    useSetIsPageLayoutInEditMode(pageLayoutId);
+  const { targetRecordIdentifier, layoutType } = useLayoutRenderingContext();
 
-  const onInitialized = (pageLayout: PageLayout) => {
-    if (isPageLayoutEmpty(pageLayout)) {
-      setIsPageLayoutInEditMode(true);
-    } else {
-      setIsPageLayoutInEditMode(false);
-    }
-  };
+  const pageLayoutComponentInstanceId =
+    useWorkspaceSurfaceScopedComponentInstanceId(pageLayoutId);
+
+  const tabListInstanceId = useWorkspaceSurfaceScopedComponentInstanceId(
+    getTabListInstanceIdFromPageLayoutAndRecord({
+      pageLayoutId,
+      layoutType,
+      targetRecordIdentifier,
+    }),
+  );
 
   return (
     <PageLayoutComponentInstanceContext.Provider
       value={{
-        instanceId: pageLayoutId,
+        instanceId: pageLayoutComponentInstanceId,
       }}
     >
       <TabListComponentInstanceContext.Provider
         value={{
-          instanceId: getTabListInstanceIdFromPageLayoutId(pageLayoutId),
+          instanceId: tabListInstanceId,
         }}
       >
-        <PageLayoutInitializationQueryEffect
-          pageLayoutId={pageLayoutId}
-          onInitialized={onInitialized}
-        />
-        <PageLayoutRendererContent />
+        <PageLayoutSidePanelTargetProvider
+          pageLayoutId={pageLayoutComponentInstanceId}
+          targetRecordIdentifier={targetRecordIdentifier}
+        >
+          <PageLayoutEditModeProvider
+            layoutType={layoutType}
+            pageLayoutId={pageLayoutId}
+          >
+            <PageLayoutInitializationQueryEffect pageLayoutId={pageLayoutId} />
+            <PageLayoutRecordPageCustomizationSessionRegistrationEffect />
+            <PageLayoutWidgetViewsLoader />
+            <RecordTableWidgetViewDraftsInitializationEffect />
+            <PageLayoutRendererContent />
+          </PageLayoutEditModeProvider>
+        </PageLayoutSidePanelTargetProvider>
       </TabListComponentInstanceContext.Provider>
     </PageLayoutComponentInstanceContext.Provider>
   );

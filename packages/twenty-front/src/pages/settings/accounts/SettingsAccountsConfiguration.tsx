@@ -4,12 +4,15 @@ import { useNavigate, useParams } from 'react-router-dom';
 
 import { type CalendarChannel } from '@/accounts/types/CalendarChannel';
 import { type MessageChannel } from '@/accounts/types/MessageChannel';
-import { CoreObjectNameSingular } from '@/object-metadata/types/CoreObjectNameSingular';
-import { useFindManyRecords } from '@/object-record/hooks/useFindManyRecords';
-import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
-import { SettingsPath } from 'twenty-shared/types';
-import { getSettingsPath, isDefined } from 'twenty-shared/utils';
-import { useStartChannelSyncMutation } from '~/generated-metadata/graphql';
+import { getToastOptionsFromError } from '@/error-handler/utils/getToastOptionsFromError';
+import { GET_MY_CALENDAR_CHANNELS } from '@/settings/accounts/graphql/queries/getMyCalendarChannels';
+import { GET_MY_MESSAGE_CHANNELS } from '@/settings/accounts/graphql/queries/getMyMessageChannels';
+import { useAccountsConfigurationCompletionPath } from '@/settings/accounts/hooks/useAccountsConfigurationCompletionPath';
+import { useMutation, useQuery } from '@apollo/client/react';
+import { isDefined } from 'twenty-shared/utils';
+import { useToast } from 'twenty-ui/components/feedback';
+import { StartChannelSyncDocument } from '~/generated-metadata/graphql';
+import { SettingsAccountsConfigurationSelectedMessageChannelEffect } from '~/pages/settings/accounts/SettingsAccountsConfigurationSelectedMessageChannelEffect';
 import { SettingsAccountsConfigurationStepCalendar } from '~/pages/settings/accounts/SettingsAccountsConfigurationStepCalendar';
 import { SettingsAccountsConfigurationStepEmail } from '~/pages/settings/accounts/SettingsAccountsConfigurationStepEmail';
 
@@ -24,69 +27,77 @@ export const SettingsAccountsConfiguration = () => {
     connectedAccountId: string;
   }>();
   const navigate = useNavigate();
-  const { enqueueSuccessSnackBar, enqueueErrorSnackBar } = useSnackBar();
-  const [startChannelSyncMutation, { loading: isSubmitting }] =
-    useStartChannelSyncMutation();
+  const { enqueueToast } = useToast();
+  const [startChannelSyncMutation, { loading: isSubmitting }] = useMutation(
+    StartChannelSyncDocument,
+  );
 
   const [currentStep, setCurrentStep] =
     useState<SettingsAccountsConfigurationStep>(
       SettingsAccountsConfigurationStep.Email,
     );
 
-  const { records: messageChannels } = useFindManyRecords<MessageChannel>({
-    objectNameSingular: CoreObjectNameSingular.MessageChannel,
-    filter: {
-      connectedAccountId: {
-        eq: connectedAccountId,
-      },
-    },
+  const { data: metadataMessageChannelData } = useQuery<{
+    myMessageChannels: MessageChannel[];
+  }>(GET_MY_MESSAGE_CHANNELS, {
+    variables: { connectedAccountId },
     skip: !connectedAccountId,
   });
 
-  const { records: calendarChannels } = useFindManyRecords<CalendarChannel>({
-    objectNameSingular: CoreObjectNameSingular.CalendarChannel,
-    filter: {
-      connectedAccountId: {
-        eq: connectedAccountId,
-      },
-    },
+  const { data: metadataCalendarChannelData } = useQuery<{
+    myCalendarChannels: CalendarChannel[];
+  }>(GET_MY_CALENDAR_CHANNELS, {
+    variables: { connectedAccountId },
     skip: !connectedAccountId,
   });
+
+  const messageChannels = metadataMessageChannelData?.myMessageChannels ?? [];
+
+  const calendarChannels =
+    metadataCalendarChannelData?.myCalendarChannels ?? [];
 
   const messageChannel = messageChannels[0];
   const calendarChannel = calendarChannels[0];
+
+  const completionPath =
+    useAccountsConfigurationCompletionPath(connectedAccountId);
 
   const handleNext = () => {
     setCurrentStep(SettingsAccountsConfigurationStep.Calendar);
   };
 
   const handleAddAccount = async () => {
-    if (!connectedAccountId) return;
+    if (!connectedAccountId) {
+      return;
+    }
 
     await startChannelSyncMutation({
       variables: {
         connectedAccountId,
       },
       onCompleted: () => {
-        enqueueSuccessSnackBar({
-          message: t`Account added successfully. Sync started.`,
+        enqueueToast({
+          status: 'success',
+          children: t`Account added successfully. Sync started.`,
         });
-        navigate(getSettingsPath(SettingsPath.Accounts));
+        navigate(completionPath);
       },
       onError: (error) => {
-        enqueueErrorSnackBar({
-          apolloError: error,
-        });
+        enqueueToast(getToastOptionsFromError({ error }));
       },
     });
   };
 
-  switch (currentStep) {
-    case SettingsAccountsConfigurationStep.Email:
-      if (!isDefined(messageChannel)) {
-        return null;
-      }
-      return (
+  const showEmailStep =
+    currentStep === SettingsAccountsConfigurationStep.Email &&
+    isDefined(messageChannel);
+
+  if (showEmailStep) {
+    return (
+      <>
+        <SettingsAccountsConfigurationSelectedMessageChannelEffect
+          messageChannel={messageChannel}
+        />
         <SettingsAccountsConfigurationStepEmail
           messageChannel={messageChannel}
           hasNextStep={isDefined(calendarChannel)}
@@ -94,18 +105,20 @@ export const SettingsAccountsConfiguration = () => {
           onNext={handleNext}
           onAddAccount={handleAddAccount}
         />
-      );
-    case SettingsAccountsConfigurationStep.Calendar:
-      if (!isDefined(calendarChannel)) {
-        return null;
-      }
-      return (
-        <SettingsAccountsConfigurationStepCalendar
-          calendarChannel={calendarChannel}
-          messageChannel={messageChannel}
-          isSubmitting={isSubmitting}
-          onAddAccount={handleAddAccount}
-        />
-      );
+      </>
+    );
   }
+
+  if (!isDefined(calendarChannel)) {
+    return null;
+  }
+
+  return (
+    <SettingsAccountsConfigurationStepCalendar
+      calendarChannel={calendarChannel}
+      messageChannel={messageChannel}
+      isSubmitting={isSubmitting}
+      onAddAccount={handleAddAccount}
+    />
+  );
 };

@@ -1,71 +1,68 @@
 import { RECORD_TABLE_HORIZONTAL_SCROLL_SHADOW_VISIBILITY_CSS_VARIABLE_NAME } from '@/object-record/record-table/constants/RecordTableHorizontalScrollShadowVisibilityCssVariableName';
 import { RECORD_TABLE_VERTICAL_SCROLL_SHADOW_VISIBILITY_CSS_VARIABLE_NAME } from '@/object-record/record-table/constants/RecordTableVerticalScrollShadowVisibilityCssVariableName';
+import { useRecordTableContextOrThrow } from '@/object-record/record-table/contexts/RecordTableContext';
 import { isRecordTableScrolledHorizontallyComponentState } from '@/object-record/record-table/states/isRecordTableScrolledHorizontallyComponentState';
 import { isRecordTableScrolledVerticallyComponentState } from '@/object-record/record-table/states/isRecordTableScrolledVerticallyComponentState';
 import { updateRecordTableCSSVariable } from '@/object-record/record-table/utils/updateRecordTableCSSVariable';
 
 import { useScrollWrapperHTMLElement } from '@/ui/utilities/scroll/hooks/useScrollWrapperHTMLElement';
-import { useRecoilComponentState } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentState';
+import { useAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentState';
 
 import { useEffect } from 'react';
 import { isDefined } from 'twenty-shared/utils';
 
 export const RecordTableScrollAndZIndexEffect = () => {
+  const { recordTableId } = useRecordTableContextOrThrow();
   const { scrollWrapperHTMLElement } = useScrollWrapperHTMLElement();
 
   const [
     isRecordTableScrolledHorizontally,
     setIsRecordTableScrolledHorizontally,
-  ] = useRecoilComponentState(isRecordTableScrolledHorizontallyComponentState);
+  ] = useAtomComponentState(isRecordTableScrolledHorizontallyComponentState);
 
   const [isRecordTableScrolledVertically, setIsRecordTableScrolledVertically] =
-    useRecoilComponentState(isRecordTableScrolledVerticallyComponentState);
+    useAtomComponentState(isRecordTableScrolledVerticallyComponentState);
 
   useEffect(() => {
     if (!isDefined(scrollWrapperHTMLElement)) {
       return;
     }
 
-    const handleScroll = (event: any) => {
-      const target = event.currentTarget;
+    const handleScroll = (event: Event) => {
+      const target = event.currentTarget as HTMLElement;
 
-      const newIsScrolledVertically = target?.scrollTop > 0;
+      const newIsScrolledVertically = target.scrollTop > 0;
 
       if (newIsScrolledVertically !== isRecordTableScrolledVertically) {
         setIsRecordTableScrolledVertically(newIsScrolledVertically);
 
-        const newVisibilityOfShadows = newIsScrolledVertically
-          ? 'visible'
-          : 'hidden';
-
         updateRecordTableCSSVariable(
+          recordTableId,
           RECORD_TABLE_VERTICAL_SCROLL_SHADOW_VISIBILITY_CSS_VARIABLE_NAME,
-          newVisibilityOfShadows,
+          newIsScrolledVertically ? 'visible' : 'hidden',
         );
       }
 
-      const newIsScrolledHorizontally = target?.scrollLeft > 0;
+      const newIsScrolledHorizontally = target.scrollLeft > 0;
 
       if (newIsScrolledHorizontally !== isRecordTableScrolledHorizontally) {
         setIsRecordTableScrolledHorizontally(newIsScrolledHorizontally);
 
-        const newVisibilityOfShadows = newIsScrolledHorizontally
-          ? 'visible'
-          : 'hidden';
-
         updateRecordTableCSSVariable(
+          recordTableId,
           RECORD_TABLE_HORIZONTAL_SCROLL_SHADOW_VISIBILITY_CSS_VARIABLE_NAME,
-          newVisibilityOfShadows,
+          newIsScrolledHorizontally ? 'visible' : 'hidden',
         );
       }
     };
 
-    scrollWrapperHTMLElement?.addEventListener('scroll', handleScroll);
+    scrollWrapperHTMLElement.addEventListener('scroll', handleScroll);
 
     return () => {
-      scrollWrapperHTMLElement?.removeEventListener('scroll', handleScroll);
+      scrollWrapperHTMLElement.removeEventListener('scroll', handleScroll);
     };
   }, [
+    recordTableId,
     scrollWrapperHTMLElement,
     isRecordTableScrolledVertically,
     isRecordTableScrolledHorizontally,

@@ -1,12 +1,14 @@
-import { TEST_NOT_EXISTING_VIEW_ID } from 'test/integration/constants/test-view-ids.constants';
 import { expectOneNotInternalServerErrorSnapshot } from 'test/integration/graphql/utils/expect-one-not-internal-server-error-snapshot.util';
 import { createOneObjectMetadata } from 'test/integration/metadata/suites/object-metadata/utils/create-one-object-metadata.util';
 import { deleteOneObjectMetadata } from 'test/integration/metadata/suites/object-metadata/utils/delete-one-object-metadata.util';
 import { updateOneObjectMetadata } from 'test/integration/metadata/suites/object-metadata/utils/update-one-object-metadata.util';
-import { createOneCoreView } from 'test/integration/metadata/suites/view/utils/create-one-core-view.util';
-import { deleteOneCoreView } from 'test/integration/metadata/suites/view/utils/delete-one-core-view.util';
-import { findOneCoreView } from 'test/integration/metadata/suites/view/utils/find-one-core-view.util';
-import { cleanupViewRecords } from 'test/integration/utils/view-test.util';
+import { createOneView } from 'test/integration/metadata/suites/view/utils/create-one-view.util';
+import { deleteOneView } from 'test/integration/metadata/suites/view/utils/delete-one-view.util';
+import { findOneView } from 'test/integration/metadata/suites/view/utils/find-one-view.util';
+
+import { ErrorCode } from 'src/engine/core-modules/graphql/utils/graphql-errors.util';
+
+const TEST_NOT_EXISTING_VIEW_ID = '20202020-0000-4000-8000-000000000000';
 
 describe('Delete core view', () => {
   let testObjectMetadataId: string;
@@ -44,17 +46,12 @@ describe('Delete core view', () => {
       expectToFail: false,
       input: { idToDelete: testObjectMetadataId },
     });
-    await cleanupViewRecords();
-  });
-
-  beforeEach(async () => {
-    await cleanupViewRecords();
   });
 
   it('should delete an existing view', async () => {
     const {
-      data: { createCoreView: view },
-    } = await createOneCoreView({
+      data: { createView: view },
+    } = await createOneView({
       input: {
         name: 'View to Delete',
         objectMetadataId: testObjectMetadataId,
@@ -63,24 +60,24 @@ describe('Delete core view', () => {
       expectToFail: false,
     });
 
-    const { data: deleteData, errors: deleteErrors } = await deleteOneCoreView({
+    const { data: deleteData, errors: deleteErrors } = await deleteOneView({
       viewId: view.id,
       expectToFail: false,
     });
 
     expect(deleteErrors).toBeUndefined();
-    expect(deleteData.deleteCoreView).toBe(true);
+    expect(deleteData.deleteView).toBe(true);
 
-    const { data: getData } = await findOneCoreView({
+    const { errors: getErrors } = await findOneView({
       viewId: view.id,
-      expectToFail: false,
+      expectToFail: true,
     });
 
-    expect(getData.getCoreView).toBeNull();
+    expect(getErrors[0].extensions.code).toBe(ErrorCode.NOT_FOUND);
   });
 
   it('should throw an error when deleting non-existent view', async () => {
-    const { errors } = await deleteOneCoreView({
+    const { errors } = await deleteOneView({
       viewId: TEST_NOT_EXISTING_VIEW_ID,
       expectToFail: true,
     });

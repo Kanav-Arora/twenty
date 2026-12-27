@@ -1,31 +1,22 @@
-import styled from '@emotion/styled';
-
-import { type ObjectMetadataItem } from '@/object-metadata/types/ObjectMetadataItem';
-import { getAvatarType } from '@/object-metadata/utils/getAvatarType';
+import { Dropdown } from 'twenty-ui/components/navigation';
+import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
+import { getAvatarShape } from '@/object-metadata/utils/getAvatarShape';
 import { MultipleRecordPickerComponentInstanceContext } from '@/object-record/record-picker/multiple-record-picker/states/contexts/MultipleRecordPickerComponentInstanceContext';
-import { multipleRecordPickerIsSelectedComponentFamilySelector } from '@/object-record/record-picker/multiple-record-picker/states/selectors/multipleRecordPickerIsSelectedComponentFamilySelector';
-import { getMultipleRecordPickerSelectableListId } from '@/object-record/record-picker/multiple-record-picker/utils/getMultipleRecordPickerSelectableListId';
-import { type RecordPickerPickableMorphItem } from '@/object-record/record-picker/types/RecordPickerPickableMorphItem';
-import { SelectableListItem } from '@/ui/layout/selectable-list/components/SelectableListItem';
-import { isSelectedItemIdComponentFamilySelector } from '@/ui/layout/selectable-list/states/selectors/isSelectedItemIdComponentFamilySelector';
-import { useAvailableComponentInstanceIdOrThrow } from '@/ui/utilities/state/component-state/hooks/useAvailableComponentInstanceIdOrThrow';
-import { useRecoilComponentFamilyValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentFamilyValue';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
-import { capitalize } from 'twenty-shared/utils';
-import { Avatar } from 'twenty-ui/display';
-import { MenuItemMultiSelectAvatar } from 'twenty-ui/navigation';
-
 import { multipleRecordPickerSearchableObjectMetadataItemsComponentState } from '@/object-record/record-picker/multiple-record-picker/states/multipleRecordPickerSearchableObjectMetadataItemsComponentState';
-import { type SearchRecord } from '~/generated-metadata/graphql';
-
-export const StyledSelectableItem = styled(SelectableListItem)`
-  height: 100%;
-  width: 100%;
-`;
+import { multipleRecordPickerIsSelectedComponentFamilySelector } from '@/object-record/record-picker/multiple-record-picker/states/selectors/multipleRecordPickerIsSelectedComponentFamilySelector';
+import { type RecordPickerPickableMorphItem } from '@/object-record/record-picker/types/RecordPickerPickableMorphItem';
+import { useAvailableComponentInstanceIdOrThrow } from '@/ui/utilities/state/component-state/hooks/useAvailableComponentInstanceIdOrThrow';
+import { useAtomComponentFamilySelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentFamilySelectorValue';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
+import { capitalize } from 'twenty-shared/utils';
+import { Avatar } from 'twenty-ui/primitives/data-display';
+import { type SearchRecord } from '~/generated/graphql';
+import { getAbsoluteImageUrl } from '~/utils/image/getAbsoluteImageUrl';
+import { useLingui } from '@lingui/react/macro';
 
 type MultipleRecordPickerMenuItemContentProps = {
   searchRecord: SearchRecord;
-  objectMetadataItem: ObjectMetadataItem;
+  objectMetadataItem: EnrichedObjectMetadataItem;
   onChange: (morphItem: RecordPickerPickableMorphItem) => void;
 };
 
@@ -34,20 +25,12 @@ export const MultipleRecordPickerMenuItemContent = ({
   objectMetadataItem,
   onChange,
 }: MultipleRecordPickerMenuItemContentProps) => {
+  const { t } = useLingui();
   const componentInstanceId = useAvailableComponentInstanceIdOrThrow(
     MultipleRecordPickerComponentInstanceContext,
   );
 
-  const selectableListComponentInstanceId =
-    getMultipleRecordPickerSelectableListId(componentInstanceId);
-
-  const isSelectedByKeyboard = useRecoilComponentFamilyValue(
-    isSelectedItemIdComponentFamilySelector,
-    searchRecord.recordId,
-    selectableListComponentInstanceId,
-  );
-
-  const isRecordSelectedWithObjectItem = useRecoilComponentFamilyValue(
+  const isRecordSelectedWithObjectItem = useAtomComponentFamilySelectorValue(
     multipleRecordPickerIsSelectedComponentFamilySelector,
     searchRecord.recordId,
     componentInstanceId,
@@ -62,43 +45,39 @@ export const MultipleRecordPickerMenuItemContent = ({
     });
   };
 
+  const labelSingular = objectMetadataItem.labelSingular;
   const displayText =
-    searchRecord.label?.trim() ||
-    `Untitled ${objectMetadataItem.labelSingular}`;
+    searchRecord.label?.trim() || t`Untitled ${labelSingular}`;
 
-  const searchableObjectMetadataItems = useRecoilComponentValue(
-    multipleRecordPickerSearchableObjectMetadataItemsComponentState,
-    componentInstanceId,
-  );
+  const multipleRecordPickerSearchableObjectMetadataItems =
+    useAtomComponentStateValue(
+      multipleRecordPickerSearchableObjectMetadataItemsComponentState,
+      componentInstanceId,
+    );
 
-  const showObjectName = searchableObjectMetadataItems.length > 1;
+  const showObjectName =
+    multipleRecordPickerSearchableObjectMetadataItems.length > 1;
 
   return (
-    <StyledSelectableItem
-      itemId={searchRecord.recordId}
-      key={searchRecord.recordId}
-      onEnter={() => handleSelectChange(!isRecordSelectedWithObjectItem)}
+    <Dropdown.OptionItem
+      value={searchRecord.recordId}
+      description={
+        showObjectName
+          ? capitalize(objectMetadataItem.labelSingular)
+          : undefined
+      }
+      onSelect={() => handleSelectChange(!isRecordSelectedWithObjectItem)}
+      startIcon={
+        <Avatar
+          src={getAbsoluteImageUrl(searchRecord.imageUrl)}
+          colorSeed={searchRecord.recordId}
+          name={displayText}
+          size="md"
+          shape={getAvatarShape(objectMetadataItem)}
+        />
+      }
     >
-      <MenuItemMultiSelectAvatar
-        onSelectChange={(isSelected) => handleSelectChange(isSelected)}
-        isKeySelected={isSelectedByKeyboard}
-        selected={isRecordSelectedWithObjectItem}
-        avatar={
-          <Avatar
-            avatarUrl={searchRecord.imageUrl}
-            placeholderColorSeed={searchRecord.recordId}
-            placeholder={displayText}
-            size="md"
-            type={getAvatarType(objectMetadataItem.nameSingular) ?? 'rounded'}
-          />
-        }
-        text={displayText}
-        contextualText={
-          showObjectName
-            ? capitalize(searchRecord.objectNameSingular)
-            : undefined
-        }
-      />
-    </StyledSelectableItem>
+      {displayText}
+    </Dropdown.OptionItem>
   );
 };

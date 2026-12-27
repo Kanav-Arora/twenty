@@ -1,6 +1,10 @@
-import { createState } from 'twenty-ui/utilities';
+import { ContextStoreComponentInstanceContext } from '@/context-store/states/contexts/ContextStoreComponentInstanceContext';
+import { createAtomComponentState } from '@/ui/utilities/state/jotai/utils/createAtomComponentState';
 
-export const lastShowPageRecordIdState = createState<string | null>({
+export const lastShowPageRecordIdState = createAtomComponentState<
+  string | null
+>({
   key: 'lastShowPageRecordIdState',
   defaultValue: null,
+  componentInstanceContext: ContextStoreComponentInstanceContext,
 });

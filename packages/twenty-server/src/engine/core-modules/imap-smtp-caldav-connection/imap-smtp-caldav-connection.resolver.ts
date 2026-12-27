@@ -1,150 +1,140 @@
-import {
-  HttpException,
-  HttpStatus,
-  UseFilters,
-  UseGuards,
-  UsePipes,
-} from '@nestjs/common';
-import { Args, Mutation, Query, Resolver } from '@nestjs/graphql';
+import { UseFilters, UseGuards, UsePipes } from '@nestjs/common';
+import { Args, Mutation, Query } from '@nestjs/graphql';
 
+import { PermissionFlagType } from 'twenty-shared/constants';
 import { ConnectedAccountProvider } from 'twenty-shared/types';
+import { isDefined } from 'twenty-shared/utils';
 
+import { MetadataResolver } from 'src/engine/api/graphql/graphql-config/decorators/metadata-resolver.decorator';
 import { UUIDScalarType } from 'src/engine/api/graphql/workspace-schema-builder/graphql-types/scalars';
 import { AuthGraphqlApiExceptionFilter } from 'src/engine/core-modules/auth/filters/auth-graphql-api-exception.filter';
-import { FeatureFlagKey } from 'src/engine/core-modules/feature-flag/enums/feature-flag-key.enum';
-import { FeatureFlagService } from 'src/engine/core-modules/feature-flag/services/feature-flag.service';
 import { ResolverValidationPipe } from 'src/engine/core-modules/graphql/pipes/resolver-validation.pipe';
 import { UserInputError } from 'src/engine/core-modules/graphql/utils/graphql-errors.util';
 import { ConnectedImapSmtpCaldavAccountDTO } from 'src/engine/core-modules/imap-smtp-caldav-connection/dtos/imap-smtp-caldav-connected-account.dto';
 import { ImapSmtpCaldavConnectionSuccessDTO } from 'src/engine/core-modules/imap-smtp-caldav-connection/dtos/imap-smtp-caldav-connection-success.dto';
-import { EmailAccountConnectionParameters } from 'src/engine/core-modules/imap-smtp-caldav-connection/dtos/imap-smtp-caldav-connection.dto';
-import { ImapSmtpCaldavValidatorService } from 'src/engine/core-modules/imap-smtp-caldav-connection/services/imap-smtp-caldav-connection-validator.service';
+import { EmailAccountConnectionParametersInput } from 'src/engine/core-modules/imap-smtp-caldav-connection/dtos/imap-smtp-caldav-connection.input';
 import { ImapSmtpCaldavService } from 'src/engine/core-modules/imap-smtp-caldav-connection/services/imap-smtp-caldav-connection.service';
+import { buildPublicConnectionParameters } from 'src/engine/core-modules/imap-smtp-caldav-connection/utils/build-public-connection-parameters.util';
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
+import { AuthUserWorkspaceId } from 'src/engine/decorators/auth/auth-user-workspace-id.decorator';
 import { AuthWorkspace } from 'src/engine/decorators/auth/auth-workspace.decorator';
-import { SettingsPermissionsGuard } from 'src/engine/guards/settings-permissions.guard';
-import { WorkspaceAuthGuard } from 'src/engine/guards/workspace-auth.guard';
-import { PermissionFlagType } from 'src/engine/metadata-modules/permissions/constants/permission-flag-type.constants';
-import { PermissionsGraphqlApiExceptionFilter } from 'src/engine/metadata-modules/permissions/utils/permissions-graphql-api-exception.filter';
-import { TwentyORMGlobalManager } from 'src/engine/twenty-orm/twenty-orm-global.manager';
-import { ImapSmtpCalDavAPIService } from 'src/modules/connected-account/services/imap-smtp-caldav-apis.service';
-import { type ConnectedAccountWorkspaceEntity } from 'src/modules/connected-account/standard-objects/connected-account.workspace-entity';
+import { ConnectedAccountMetadataService } from 'src/engine/metadata-modules/connected-account/connected-account-metadata.service';
+import { ConnectedAccountTokenEncryptionService } from 'src/engine/metadata-modules/connected-account/services/connected-account-token-encryption.service';
+import { PermissionsGraphqlApiExceptionFilter } from 'src/engine/permissions/utils/permissions-graphql-api-exception.filter';
+import { ImapSmtpCalDavApiService } from 'src/modules/connected-account/services/imap-smtp-caldav-apis.service';
+import { AccessPolicyGuard } from 'src/engine/guards/access-policy.guard';
 
-@Resolver()
+@MetadataResolver()
 @UsePipes(ResolverValidationPipe)
 @UseFilters(AuthGraphqlApiExceptionFilter, PermissionsGraphqlApiExceptionFilter)
-@UseGuards(SettingsPermissionsGuard(PermissionFlagType.WORKSPACE))
+@UseGuards(
+  AccessPolicyGuard({
+    authPrincipals: {
+      userSession: {
+        standard: true,
+        impersonated: true,
+        playground: true,
+        workspaceAgnostic: false,
+      },
+      apiKey: true,
+      oauthClient: true,
+      application: true,
+    },
+    requiredPermissionFlags: [PermissionFlagType.CONNECTED_ACCOUNTS],
+  }),
+)
 export class ImapSmtpCaldavResolver {
   constructor(
-    private readonly twentyORMGlobalManager: TwentyORMGlobalManager,
-    private readonly ImapSmtpCaldavConnectionService: ImapSmtpCaldavService,
-    private readonly imapSmtpCaldavApisService: ImapSmtpCalDavAPIService,
-    private readonly featureFlagService: FeatureFlagService,
-    private readonly mailConnectionValidatorService: ImapSmtpCaldavValidatorService,
+    private readonly imapSmtpCaldavService: ImapSmtpCaldavService,
+    private readonly imapSmtpCaldavApisService: ImapSmtpCalDavApiService,
+    private readonly connectedAccountMetadataService: ConnectedAccountMetadataService,
+    private readonly connectedAccountTokenEncryptionService: ConnectedAccountTokenEncryptionService,
   ) {}
 
   @Query(() => ConnectedImapSmtpCaldavAccountDTO)
-  @UseGuards(WorkspaceAuthGuard)
   async getConnectedImapSmtpCaldavAccount(
     @Args('id', { type: () => UUIDScalarType }) id: string,
     @AuthWorkspace() workspace: WorkspaceEntity,
+    @AuthUserWorkspaceId() userWorkspaceId: string,
   ): Promise<ConnectedImapSmtpCaldavAccountDTO> {
-    const connectedAccountRepository =
-      await this.twentyORMGlobalManager.getRepositoryForWorkspace<ConnectedAccountWorkspaceEntity>(
-        workspace.id,
-        'connectedAccount',
-      );
+    const connectedAccount =
+      await this.connectedAccountMetadataService.findByIdAndUserWorkspaceId({
+        id,
+        userWorkspaceId,
+        workspaceId: workspace.id,
+      });
 
-    const connectedAccount = await connectedAccountRepository.findOne({
-      where: { id, provider: ConnectedAccountProvider.IMAP_SMTP_CALDAV },
-    });
-
-    if (!connectedAccount) {
-      throw new UserInputError(
-        `Connected mail account with ID ${id} not found`,
-      );
+    if (
+      !isDefined(connectedAccount) ||
+      connectedAccount.provider !== ConnectedAccountProvider.IMAP_SMTP_CALDAV
+    ) {
+      throw new UserInputError('Connected account not found');
     }
 
     return {
       id: connectedAccount.id,
       handle: connectedAccount.handle,
       provider: connectedAccount.provider,
-      connectionParameters: connectedAccount.connectionParameters,
-      accountOwnerId: connectedAccount.accountOwnerId,
+      connectionParameters: buildPublicConnectionParameters(
+        connectedAccount.connectionParameters,
+      ),
+      userWorkspaceId: connectedAccount.userWorkspaceId,
     };
   }
 
   @Mutation(() => ImapSmtpCaldavConnectionSuccessDTO)
-  @UseGuards(WorkspaceAuthGuard)
   async saveImapSmtpCaldavAccount(
-    @Args('accountOwnerId', { type: () => UUIDScalarType })
-    accountOwnerId: string,
     @Args('handle') handle: string,
     @Args('connectionParameters')
-    connectionParameters: EmailAccountConnectionParameters,
+    connectionParameters: EmailAccountConnectionParametersInput,
     @AuthWorkspace() workspace: WorkspaceEntity,
+    @AuthUserWorkspaceId() userWorkspaceId: string,
     @Args('id', { type: () => UUIDScalarType, nullable: true }) id?: string,
   ): Promise<ImapSmtpCaldavConnectionSuccessDTO> {
-    const isImapSmtpCaldavFeatureFlagEnabled =
-      await this.featureFlagService.isFeatureEnabled(
-        FeatureFlagKey.IS_IMAP_SMTP_CALDAV_ENABLED,
-        workspace.id,
-      );
+    const existingAccount = isDefined(id)
+      ? await this.connectedAccountMetadataService.findByIdAndUserWorkspaceId({
+          id,
+          userWorkspaceId,
+          workspaceId: workspace.id,
+        })
+      : null;
 
-    if (!isImapSmtpCaldavFeatureFlagEnabled) {
-      throw new HttpException(
-        'IMAP, SMTP, CalDAV feature is not enabled for this workspace',
-        HttpStatus.FORBIDDEN,
-      );
+    if (
+      isDefined(id) &&
+      (!existingAccount ||
+        existingAccount.provider !== ConnectedAccountProvider.IMAP_SMTP_CALDAV)
+    ) {
+      throw new UserInputError('Connected account not found');
     }
 
-    const validatedParams = await this.validateAndTestConnectionParameters(
-      connectionParameters,
-      handle,
-    );
+    const decryptedExistingParams = existingAccount?.connectionParameters
+      ? this.connectedAccountTokenEncryptionService.decryptConnectionParameters(
+          {
+            connectionParameters: existingAccount.connectionParameters,
+            workspaceId: workspace.id,
+          },
+        )
+      : null;
+
+    const validatedParams =
+      await this.imapSmtpCaldavService.validateAndTestConnectionParameters({
+        connectionParameters,
+        handle,
+        existingConnectionParameters: decryptedExistingParams,
+      });
 
     const connectedAccountId =
-      await this.imapSmtpCaldavApisService.processAccount({
+      await this.imapSmtpCaldavApisService.upsertConnectedAccount({
         handle,
-        workspaceMemberId: accountOwnerId,
+        userWorkspaceId,
         workspaceId: workspace.id,
         connectionParameters: validatedParams,
-        connectedAccountId: id,
+        existingAccount,
       });
 
     return {
       success: true,
       connectedAccountId,
     };
-  }
-
-  private async validateAndTestConnectionParameters(
-    connectionParameters: EmailAccountConnectionParameters,
-    handle: string,
-  ): Promise<EmailAccountConnectionParameters> {
-    const validatedParams: EmailAccountConnectionParameters = {};
-    const protocols = ['IMAP', 'SMTP', 'CALDAV'] as const;
-
-    for (const protocol of protocols) {
-      const params = connectionParameters[protocol];
-
-      if (params) {
-        validatedParams[protocol] =
-          this.mailConnectionValidatorService.validateProtocolConnectionParams(
-            params,
-          );
-        const validatedProtocolParams = validatedParams[protocol];
-
-        if (validatedProtocolParams) {
-          await this.ImapSmtpCaldavConnectionService.testImapSmtpCaldav(
-            handle,
-            validatedProtocolParams,
-            protocol,
-          );
-        }
-      }
-    }
-
-    return validatedParams;
   }
 }

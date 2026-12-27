@@ -7,16 +7,16 @@ import {
 
 import { type SpreadsheetMatchedOptions } from '@/spreadsheet-import/types/SpreadsheetMatchedOptions';
 import { getFieldOptions } from '@/spreadsheet-import/utils/getFieldOptions';
-import { useTheme } from '@emotion/react';
-import styled from '@emotion/styled';
-import { Tag, type TagColor } from 'twenty-ui/components';
-import { IconChevronDown } from 'twenty-ui/display';
-import { type SelectOption } from 'twenty-ui/input';
-const StyledIconChevronDown = styled(IconChevronDown)`
-  color: ${({ theme }) => theme.font.color.tertiary};
+import { styled } from '@linaria/react';
+import { useTheme, themeCssVariables } from 'twenty-ui/theme';
+import { Tag, type TagColor } from 'twenty-ui/primitives/data-display';
+import { IconChevronDown } from 'twenty-ui/icon';
+const StyledIconChevronDownContainer = styled.div`
+  color: ${themeCssVariables.font.color.tertiary};
+  display: flex;
 `;
 
-export type SubMatchingSelectDropdownButtonProps = {
+type SubMatchingSelectDropdownButtonProps = {
   option: SpreadsheetMatchedOptions | Partial<SpreadsheetMatchedOptions>;
   column:
     | SpreadsheetMatchedSelectColumn
@@ -29,19 +29,18 @@ export const SubMatchingSelectDropdownButton = ({
   column,
   placeholder,
 }: SubMatchingSelectDropdownButtonProps) => {
-  const { spreadsheetImportFields: fields } = useSpreadsheetImportInternal();
-  const options = getFieldOptions(fields, column.value) as SelectOption[];
-  const value = options.find((opt) => opt.value === option.value);
-
   const theme = useTheme();
-
+  const { spreadsheetImportFields: fields } = useSpreadsheetImportInternal();
+  const options = getFieldOptions(fields, column.value);
+  const value = options.find(
+    (fieldOption) => fieldOption.value === option.value,
+  );
   return (
-    <SubMatchingSelectControlContainer cursor="pointer" id="control">
-      <Tag
-        text={value?.label ?? placeholder}
-        color={value?.color as TagColor}
-      />
-      <StyledIconChevronDown size={theme.icon.size.md} />
+    <SubMatchingSelectControlContainer cursor="pointer">
+      <Tag color={value?.color as TagColor}>{value?.label ?? placeholder}</Tag>
+      <StyledIconChevronDownContainer>
+        <IconChevronDown size={theme.icon.size.md} />
+      </StyledIconChevronDownContainer>
     </SubMatchingSelectControlContainer>
   );
 };

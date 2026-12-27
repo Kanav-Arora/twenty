@@ -2,24 +2,27 @@ import { lastShowPageRecordIdState } from '@/object-record/record-field/ui/state
 import { recordIndexAllRecordIdsComponentSelector } from '@/object-record/record-index/states/selectors/recordIndexAllRecordIdsComponentSelector';
 import { RECORD_TABLE_ROW_HEIGHT } from '@/object-record/record-table/constants/RecordTableRowHeight';
 import { useScrollTableToPosition } from '@/object-record/record-table/hooks/useScrollTableToPosition';
-import { useProcessTreadmillScrollTop } from '@/object-record/record-table/virtualization/hooks/useProcessTreadmillScrollTop';
+import { useProcessScrollTop } from '@/object-record/record-table/virtualization/hooks/useProcessScrollTop';
 import { useTriggerFetchPages } from '@/object-record/record-table/virtualization/hooks/useTriggerFetchPages';
 import { useTriggerInitialRecordTableDataLoad } from '@/object-record/record-table/virtualization/hooks/useTriggerInitialRecordTableDataLoad';
 import { useScrollWrapperHTMLElement } from '@/ui/utilities/scroll/hooks/useScrollWrapperHTMLElement';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
+import { useAtomComponentSelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentSelectorValue';
+import { useAtomComponentStateCallbackState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateCallbackState';
 import { isNonEmptyString } from '@sniptt/guards';
+import { useStore } from 'jotai';
 import { useEffect, useState } from 'react';
-import { useRecoilState } from 'recoil';
 
 export const RecordTableNoRecordGroupScrollToPreviousRecordEffect = () => {
-  const { getScrollWrapperElement } = useScrollWrapperHTMLElement();
+  const store = useStore();
 
-  const allRecordIds = useRecoilComponentValue(
-    recordIndexAllRecordIdsComponentSelector,
+  const lastShowPageRecordIdAtom = useAtomComponentStateCallbackState(
+    lastShowPageRecordIdState,
   );
 
-  const [lastShowPageRecordId, setLastShowPageRecordId] = useRecoilState(
-    lastShowPageRecordIdState,
+  const { getScrollWrapperElement } = useScrollWrapperHTMLElement();
+
+  const allRecordIds = useAtomComponentSelectorValue(
+    recordIndexAllRecordIdsComponentSelector,
   );
 
   const [hasInitializedScroll, setHasInitializedScroll] = useState(false);
@@ -29,13 +32,20 @@ export const RecordTableNoRecordGroupScrollToPreviousRecordEffect = () => {
   const { triggerInitialRecordTableDataLoad } =
     useTriggerInitialRecordTableDataLoad();
 
-  const { processTreadmillScrollTop } = useProcessTreadmillScrollTop();
+  const { processScrollTop } = useProcessScrollTop();
 
   const { triggerFetchPagesWithoutDebounce } = useTriggerFetchPages();
 
   useEffect(() => {
+    // Read from the store directly: useAtom's useReducer can desync under high-frequency updates.
+    const lastShowPageRecordId = store.get(lastShowPageRecordIdAtom);
+
+    if (!isNonEmptyString(lastShowPageRecordId)) {
+      return;
+    }
+
     const run = async () => {
-      setLastShowPageRecordId(null);
+      store.set(lastShowPageRecordIdAtom, null);
 
       const recordPosition = allRecordIds.findIndex(
         (recordId) => recordId === lastShowPageRecordId,
@@ -69,24 +79,22 @@ export const RecordTableNoRecordGroupScrollToPreviousRecordEffect = () => {
         verticalScrollInPx: targetScrollPositionInPx,
       });
 
-      processTreadmillScrollTop(targetScrollPositionInPx);
+      processScrollTop(targetScrollPositionInPx);
 
       setHasInitializedScroll(true);
 
       await triggerFetchPagesWithoutDebounce();
     };
 
-    if (isNonEmptyString(lastShowPageRecordId)) {
-      run();
-    }
+    run();
   }, [
+    store,
+    lastShowPageRecordIdAtom,
     hasInitializedScroll,
-    lastShowPageRecordId,
     scrollTableToPosition,
     allRecordIds,
-    setLastShowPageRecordId,
     triggerInitialRecordTableDataLoad,
-    processTreadmillScrollTop,
+    processScrollTop,
     getScrollWrapperElement,
     triggerFetchPagesWithoutDebounce,
   ]);

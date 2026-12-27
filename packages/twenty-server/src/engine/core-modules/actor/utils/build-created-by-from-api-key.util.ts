@@ -1,11 +1,9 @@
-import { type ApiKeyEntity } from 'src/engine/core-modules/api-key/api-key.entity';
-import {
-  type ActorMetadata,
-  FieldActorSource,
-} from 'src/engine/metadata-modules/field-metadata/composite-types/actor.composite-type';
+import { type ActorMetadata, FieldActorSource } from 'twenty-shared/types';
+
+import { type FlatApiKey } from 'src/engine/core-modules/api-key/types/flat-api-key.type';
 
 type BuildCreatedByFromApiKeyArgs = {
-  apiKey: ApiKeyEntity;
+  apiKey: Pick<FlatApiKey, 'id' | 'name'>;
 };
 export const buildCreatedByFromApiKey = ({
   apiKey,
@@ -13,5 +11,5 @@ export const buildCreatedByFromApiKey = ({
   source: FieldActorSource.API,
   name: apiKey.name,
   workspaceMemberId: null,
-  context: {},
+  context: { apiKeyId: apiKey.id },
 });

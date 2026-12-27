@@ -1,25 +1,25 @@
 import { SettingsAdminIndicatorHealthContext } from '@/settings/admin-panel/health-status/contexts/SettingsAdminIndicatorHealthContext';
-import styled from '@emotion/styled';
+import { styled } from '@linaria/react';
 import { useLingui } from '@lingui/react/macro';
 import { useContext } from 'react';
-import { JsonTree } from 'twenty-ui/json-visualizer';
-import { Section } from 'twenty-ui/layout';
-import { AdminPanelHealthServiceStatus } from '~/generated-metadata/graphql';
+import { JsonTree } from 'twenty-ui/components/data-display';
+import { Section } from 'twenty-ui/components/layout';
+import { themeCssVariables } from 'twenty-ui/theme';
+import { AdminPanelHealthServiceStatus } from '~/generated-admin/graphql';
 import { useCopyToClipboard } from '~/hooks/useCopyToClipboard';
 
 const StyledDetailsContainer = styled.div`
-  background-color: ${({ theme }) => theme.background.secondary};
-  padding: ${({ theme }) => theme.spacing(4)};
-  border-radius: ${({ theme }) => theme.border.radius.md};
-  border: 1px solid ${({ theme }) => theme.border.color.medium};
-  font-size: ${({ theme }) => theme.font.size.sm};
+  background-color: ${themeCssVariables.background.secondary};
+  border: 1px solid ${themeCssVariables.border.color.medium};
+  border-radius: ${themeCssVariables.border.radius.md};
   overflow-x: auto;
+  padding: ${themeCssVariables.spacing[4]};
 `;
 
 const StyledErrorMessage = styled.div`
-  color: ${({ theme }) => theme.color.red};
-  margin-top: ${({ theme }) => theme.spacing(2)};
-  margin-bottom: ${({ theme }) => theme.spacing(4)};
+  color: ${themeCssVariables.color.red};
+  margin-bottom: ${themeCssVariables.spacing[4]};
+  margin-top: ${themeCssVariables.spacing[2]};
 `;
 
 export const SettingsAdminJsonDataIndicatorHealthStatus = () => {
@@ -38,12 +38,14 @@ export const SettingsAdminJsonDataIndicatorHealthStatus = () => {
 
   const isAnyNode = () => true;
 
+  const serviceLabel = indicatorHealth.label;
+
   return (
-    <Section>
+    <Section.Root>
       {isDown && (
         <StyledErrorMessage>
           {indicatorHealth.errorMessage ||
-            `${indicatorHealth.label} service is unreachable`}
+            t`${serviceLabel} service is unreachable`}
         </StyledErrorMessage>
       )}
       {parsedDetails && (
@@ -60,6 +62,6 @@ export const SettingsAdminJsonDataIndicatorHealthStatus = () => {
           />
         </StyledDetailsContainer>
       )}
-    </Section>
+    </Section.Root>
   );
 };

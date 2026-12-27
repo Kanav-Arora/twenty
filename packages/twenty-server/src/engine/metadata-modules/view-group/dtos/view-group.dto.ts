@@ -1,16 +1,11 @@
 import { Field, ObjectType } from '@nestjs/graphql';
 
-import { IDField } from '@ptc-org/nestjs-query-graphql';
-
 import { UUIDScalarType } from 'src/engine/api/graphql/workspace-schema-builder/graphql-types/scalars';
 
-@ObjectType('CoreViewGroup')
+@ObjectType('ViewGroup')
 export class ViewGroupDTO {
-  @IDField(() => UUIDScalarType)
+  @Field(() => UUIDScalarType)
   id: string;
-
-  @Field(() => UUIDScalarType, { nullable: false })
-  fieldMetadataId: string;
 
   @Field({ nullable: false, defaultValue: true })
   isVisible: boolean;
@@ -33,6 +28,6 @@ export class ViewGroupDTO {
   @Field()
   updatedAt: Date;
 
-  @Field(() => Date, { nullable: true })
-  deletedAt?: Date | null;
+  @Field(() => Boolean, { nullable: false })
+  isActive: boolean;
 }

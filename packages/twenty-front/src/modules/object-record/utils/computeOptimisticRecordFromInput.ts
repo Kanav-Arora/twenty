@@ -1,14 +1,12 @@
 import { isNull, isUndefined } from '@sniptt/guards';
 
 import { type CurrentWorkspaceMember } from '@/auth/states/currentWorkspaceMemberState';
-import { type ObjectMetadataItem } from '@/object-metadata/types/ObjectMetadataItem';
-import { getFieldMetadataFromGqlField } from '@/object-record/cache/utils/getFieldMetadataFromGqlField';
+import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
 import { getMorphRelationFromFieldMetadataAndGqlField } from '@/object-record/cache/utils/getMorphRelationFromFieldMetadataAndGqlField';
 import {
   getRecordFromCache,
   type GetRecordFromCacheArgs,
 } from '@/object-record/cache/utils/getRecordFromCache';
-import { GRAPHQL_TYPENAME_KEY } from '@/object-record/constants/GraphqlTypenameKey';
 import { type FieldActorValue } from '@/object-record/record-field/ui/types/FieldMetadata';
 import { isFieldActor } from '@/object-record/record-field/ui/types/guards/isFieldActor';
 import { isFieldMorphRelation } from '@/object-record/record-field/ui/types/guards/isFieldMorphRelation';
@@ -17,11 +15,17 @@ import { isFieldUuid } from '@/object-record/record-field/ui/types/guards/isFiel
 import { type ObjectRecord } from '@/object-record/types/ObjectRecord';
 import { buildOptimisticActorFieldValueFromCurrentWorkspaceMember } from '@/object-record/utils/buildOptimisticActorFieldValueFromCurrentWorkspaceMember';
 import { getForeignKeyNameFromRelationFieldName } from '@/object-record/utils/getForeignKeyNameFromRelationFieldName';
-import { computeMorphRelationFieldName, isDefined } from 'twenty-shared/utils';
+import { getUnknownRecordInputFields } from '@/object-record/utils/getUnknownRecordInputFields';
+import {
+  computeMorphRelationGqlFieldName,
+  computeRelationGqlFieldJoinColumnName,
+  isDefined,
+} from 'twenty-shared/utils';
+import { doNotTranslate } from 'twenty-shared/i18n';
 import { FieldMetadataType, RelationType } from '~/generated-metadata/graphql';
 
 type ComputeOptimisticCacheRecordInputArgs = {
-  objectMetadataItem: ObjectMetadataItem;
+  objectMetadataItem: EnrichedObjectMetadataItem;
   recordInput: Partial<ObjectRecord>;
   currentWorkspaceMember: CurrentWorkspaceMember | null;
 } & Pick<
@@ -36,41 +40,16 @@ export const computeOptimisticRecordFromInput = ({
   currentWorkspaceMember,
   objectPermissionsByObjectMetadataId,
 }: ComputeOptimisticCacheRecordInputArgs) => {
-  const unknownRecordInputFields = Object.keys(recordInput).filter(
-    (recordKey) => {
-      const correspondingFieldMetadataItem = objectMetadataItem.fields.find(
-        (field) => field.name === recordKey,
-      );
+  const unknownRecordInputFields = getUnknownRecordInputFields({
+    objectMetadataItem,
+    recordInput,
+  });
 
-      const potentialRelationJoinColumnNameFieldMetadataItem =
-        objectMetadataItem.fields.find(
-          (field) =>
-            field.type === FieldMetadataType.RELATION &&
-            field.settings?.joinColumnName === recordKey,
-        );
-
-      const potentialMorphRelationJoinColumnNameFieldMetadataItem =
-        objectMetadataItem.fields.find((field) => {
-          if (!isFieldMorphRelation(field)) return false;
-
-          return getFieldMetadataFromGqlField({
-            objectMetadataItem,
-            gqlField: recordKey,
-          });
-        });
-
-      const isUnknownField =
-        !isDefined(correspondingFieldMetadataItem) &&
-        !isDefined(potentialRelationJoinColumnNameFieldMetadataItem) &&
-        !isDefined(potentialMorphRelationJoinColumnNameFieldMetadataItem);
-
-      const isTypenameField = recordKey === GRAPHQL_TYPENAME_KEY;
-      return isUnknownField && !isTypenameField;
-    },
-  );
   if (unknownRecordInputFields.length > 0) {
     throw new Error(
-      `Should never occur, encountered unknown fields ${unknownRecordInputFields.join(', ')} in objectMetadataItem ${objectMetadataItem.nameSingular}`,
+      doNotTranslate(
+        `Should never occur, encountered unknown fields ${unknownRecordInputFields.join(', ')} in objectMetadataItem ${objectMetadataItem.nameSingular}`,
+      ),
     );
   }
 
@@ -140,12 +119,6 @@ export const computeOptimisticRecordFromInput = ({
         continue;
       }
 
-      if (!isUndefined(recordInputFieldValue)) {
-        throw new Error(
-          `Should never provide relation mutation through anything else than the fieldId e.g companyId and not company, encountered: ${fieldMetadataItem.name}`,
-        );
-      }
-
       const relationGqlFieldWithId = getForeignKeyNameFromRelationFieldName(
         fieldMetadataItem.name,
       );
@@ -165,18 +138,20 @@ export const computeOptimisticRecordFromInput = ({
 
       const targetNameSingular =
         fieldMetadataItem.relation?.targetObjectMetadata.nameSingular;
-      const targetObjectMetataDataItem = objectMetadataItems.find(
+      const targetObjectMetadataItem = objectMetadataItems.find(
         ({ nameSingular }) => nameSingular === targetNameSingular,
       );
-      if (!isDefined(targetObjectMetataDataItem)) {
+      if (!isDefined(targetObjectMetadataItem)) {
         throw new Error(
-          'Should never occur, encountered invalid relation definition',
+          doNotTranslate(
+            'Should never occur, encountered invalid relation definition',
+          ),
         );
       }
 
       const cachedRecord = getRecordFromCache({
         cache,
-        objectMetadataItem: targetObjectMetataDataItem,
+        objectMetadataItem: targetObjectMetadataItem,
         objectMetadataItems,
         recordId: recordInputFieldIdValue as string,
         objectPermissionsByObjectMetadataId,
@@ -202,15 +177,9 @@ export const computeOptimisticRecordFromInput = ({
         continue;
       }
 
-      if (!isUndefined(recordInputFieldValue)) {
-        throw new Error(
-          `Should never provide relation mutation through anything else than the fieldId e.g companyId and not company, encountered: ${fieldMetadataItem.name}`,
-        );
-      }
-
       const relationGqlFields = fieldMetadataItem.morphRelations?.map(
         (morphRelation) => {
-          return computeMorphRelationFieldName({
+          return computeMorphRelationGqlFieldName({
             fieldName: fieldMetadataItem.name,
             relationType,
             targetObjectMetadataNameSingular:
@@ -222,10 +191,15 @@ export const computeOptimisticRecordFromInput = ({
       );
 
       const relationGqlField = relationGqlFields?.find(
-        (relationGqlField) => recordInput[`${relationGqlField}Id`],
+        (relationGqlField) =>
+          recordInput[
+            computeRelationGqlFieldJoinColumnName({ name: relationGqlField })
+          ],
       );
 
-      const relationGqlFieldWithId = `${relationGqlField}Id`;
+      const relationGqlFieldWithId = computeRelationGqlFieldJoinColumnName({
+        name: relationGqlField ?? '',
+      });
 
       if (isUndefined(relationGqlField)) {
         continue;
@@ -246,7 +220,9 @@ export const computeOptimisticRecordFromInput = ({
 
       if (!isDefined(fieldMetadataItem.morphRelations)) {
         throw new Error(
-          'Should never occur, encountered invalid relation definition',
+          doNotTranslate(
+            'Should never occur, encountered invalid relation definition',
+          ),
         );
       }
 
@@ -259,7 +235,9 @@ export const computeOptimisticRecordFromInput = ({
 
       if (!isDefined(fieldMetadataMorphRelation?.targetObjectMetadata)) {
         throw new Error(
-          'Should never occur, encountered invalid relation definition',
+          doNotTranslate(
+            'Should never occur, encountered invalid relation definition',
+          ),
         );
       }
 

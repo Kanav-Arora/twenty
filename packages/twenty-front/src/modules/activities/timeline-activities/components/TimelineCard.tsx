@@ -1,97 +1,90 @@
-import styled from '@emotion/styled';
+import { EmptyState } from '@/ui/feedback/empty-state/components/EmptyState';
+import { styled } from '@linaria/react';
 
 import { CustomResolverFetchMoreLoader } from '@/activities/components/CustomResolverFetchMoreLoader';
 import { SkeletonLoader } from '@/activities/components/SkeletonLoader';
 import { EventList } from '@/activities/timeline-activities/components/EventList';
 import { useTimelineActivities } from '@/activities/timeline-activities/hooks/useTimelineActivities';
-import { useLayoutRenderingContext } from '@/ui/layout/contexts/LayoutRenderingContext';
+import { UpsertRecordsInStoreEffect } from '@/object-record/record-store/components/UpsertRecordsInStoreEffect';
+import { AnimatedPlaceholder } from '@/ui/feedback/empty-state/components/AnimatedPlaceholder/AnimatedPlaceholder';
+import { StyledWidgetScrollContainer } from '@/ui/layout/components/WidgetContentContainer';
 import { useTargetRecord } from '@/ui/layout/contexts/useTargetRecord';
-import { useIsMobile } from '@/ui/utilities/responsive/hooks/useIsMobile';
-import {
-  AnimatedPlaceholder,
-  AnimatedPlaceholderEmptyContainer,
-  AnimatedPlaceholderEmptySubTitle,
-  AnimatedPlaceholderEmptyTextContainer,
-  AnimatedPlaceholderEmptyTitle,
-  EMPTY_PLACEHOLDER_TRANSITION_PROPS,
-} from 'twenty-ui/layout';
-import { MOBILE_VIEWPORT } from 'twenty-ui/theme';
+import { useWorkspaceSurface } from '@/ui/layout/hooks/useWorkspaceSurface';
+import { MOBILE_VIEWPORT, themeCssVariables } from 'twenty-ui/theme';
+import { useLingui } from '@lingui/react/macro';
 
-const StyledMainContainer = styled.div`
+const StyledMainContainer = styled(StyledWidgetScrollContainer)`
   align-items: flex-start;
   align-self: stretch;
-  border-top: ${({ theme }) =>
-    useIsMobile() ? `1px solid ${theme.border.color.medium}` : 'none'};
-  display: flex;
-  flex-direction: column;
-  overflow: auto;
-
-  justify-content: center;
-  padding-top: ${({ theme }) => theme.spacing(6)};
-  padding-right: ${({ theme }) => theme.spacing(6)};
-  padding-left: ${({ theme }) => theme.spacing(6)};
-  gap: ${({ theme }) => theme.spacing(4)};
+  border-top: none;
+  gap: ${themeCssVariables.spacing[4]};
 
   @media (max-width: ${MOBILE_VIEWPORT}px) {
-    padding-right: ${({ theme }) => theme.spacing(1)};
-    padding-left: ${({ theme }) => theme.spacing(1)};
+    border-top: 1px solid ${themeCssVariables.border.color.medium};
   }
 `;
 
-const StyledRightDrawerAnimatedPlaceholderEmptyContainer = styled(
-  AnimatedPlaceholderEmptyContainer,
-)`
-  height: auto;
-  padding-top: ${({ theme }) => theme.spacing(8)};
+const StyledSidePanelPlaceholderWrapper = styled.div`
+  > * {
+    height: auto;
+    padding-top: ${themeCssVariables.spacing[8]};
+  }
 `;
 
 export const TimelineCard = () => {
+  const { t } = useLingui();
   const targetRecord = useTargetRecord();
-  const { isInRightDrawer } = useLayoutRenderingContext();
-  const { timelineActivities, loading, fetchMoreRecords } =
-    useTimelineActivities(targetRecord);
+  const isInSidePanel = useWorkspaceSurface().type === 'side-panel';
+  const {
+    timelineActivities,
+    firstQueryLoading,
+    loadingMore,
+    fetchMoreRecords,
+    linkedRecords,
+  } = useTimelineActivities(targetRecord);
 
-  const isTimelineActivitiesEmpty =
-    !timelineActivities || timelineActivities.length === 0;
+  const isTimelineActivitiesEmpty = timelineActivities.length === 0;
 
-  if (loading === true) {
+  if (firstQueryLoading === true) {
     return <SkeletonLoader withSubSections />;
   }
 
   if (isTimelineActivitiesEmpty) {
-    const EmptyContainer = isInRightDrawer
-      ? StyledRightDrawerAnimatedPlaceholderEmptyContainer
-      : AnimatedPlaceholderEmptyContainer;
-
-    return (
-      <EmptyContainer
-        // eslint-disable-next-line react/jsx-props-no-spreading
-        {...EMPTY_PLACEHOLDER_TRANSITION_PROPS}
-      >
+    const placeholderContent = (
+      <EmptyState.Root>
         <AnimatedPlaceholder type="emptyTimeline" />
-        <AnimatedPlaceholderEmptyTextContainer>
-          <AnimatedPlaceholderEmptyTitle>
-            No activity yet
-          </AnimatedPlaceholderEmptyTitle>
-          <AnimatedPlaceholderEmptySubTitle>
-            There is no activity associated with this record.
-          </AnimatedPlaceholderEmptySubTitle>
-        </AnimatedPlaceholderEmptyTextContainer>
-      </EmptyContainer>
+        <EmptyState.Content>
+          <EmptyState.Title>{t`No activity yet`}</EmptyState.Title>
+          <EmptyState.Description>
+            {t`There is no activity associated with this record.`}
+          </EmptyState.Description>
+        </EmptyState.Content>
+      </EmptyState.Root>
+    );
+
+    return isInSidePanel ? (
+      <StyledSidePanelPlaceholderWrapper>
+        {placeholderContent}
+      </StyledSidePanelPlaceholderWrapper>
+    ) : (
+      placeholderContent
     );
   }
 
   return (
-    <StyledMainContainer>
-      <EventList
-        targetableObject={targetRecord}
-        title="All"
-        events={timelineActivities ?? []}
-      />
-      <CustomResolverFetchMoreLoader
-        loading={loading}
-        onLastRowVisible={fetchMoreRecords}
-      />
-    </StyledMainContainer>
+    <>
+      <UpsertRecordsInStoreEffect records={linkedRecords} />
+      <StyledMainContainer>
+        <EventList
+          targetableObject={targetRecord}
+          title={t`All`}
+          events={timelineActivities ?? []}
+        />
+        <CustomResolverFetchMoreLoader
+          loading={loadingMore}
+          onLastRowVisible={fetchMoreRecords}
+        />
+      </StyledMainContainer>
+    </>
   );
 };

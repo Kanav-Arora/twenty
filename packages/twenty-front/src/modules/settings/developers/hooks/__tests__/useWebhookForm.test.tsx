@@ -1,29 +1,29 @@
-import { MockedProvider } from '@apollo/client/testing';
+import { MockedProvider } from '@apollo/client/testing/react';
 import { act, renderHook } from '@testing-library/react';
+import { GraphQLError } from 'graphql';
 import { type ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { RecoilRoot } from 'recoil';
 
 import { WebhookFormMode } from '@/settings/developers/constants/WebhookFormMode';
 import { CREATE_WEBHOOK } from '@/settings/developers/graphql/mutations/createWebhook';
 import { DELETE_WEBHOOK } from '@/settings/developers/graphql/mutations/deleteWebhook';
 import { UPDATE_WEBHOOK } from '@/settings/developers/graphql/mutations/updateWebhook';
+import { GET_API_KEY_ROLES } from '@/settings/developers/graphql/queries/getApiKeyRoles';
 import { GET_WEBHOOK } from '@/settings/developers/graphql/queries/getWebhook';
-import { useWebhookForm } from '../useWebhookForm';
+import { useWebhookForm } from '@/settings/developers/hooks/useWebhookForm';
+import { WEBHOOK_EMPTY_OPERATION } from '@/settings/developers/constants/WebhookEmptyOperation';
 
 const mockNavigateSettings = jest.fn();
-const mockEnqueueSuccessSnackBar = jest.fn();
-const mockEnqueueErrorSnackBar = jest.fn();
 
 jest.mock('~/hooks/useNavigateSettings', () => ({
   useNavigateSettings: () => mockNavigateSettings,
 }));
 
-jest.mock('@/ui/feedback/snack-bar-manager/hooks/useSnackBar', () => ({
-  useSnackBar: () => ({
-    enqueueSuccessSnackBar: mockEnqueueSuccessSnackBar,
-    enqueueErrorSnackBar: mockEnqueueErrorSnackBar,
-  }),
+const mockEnqueueToast = jest.fn();
+
+jest.mock('twenty-ui/components/feedback', () => ({
+  ...jest.requireActual('twenty-ui/components/feedback'),
+  useToast: () => ({ enqueueToast: mockEnqueueToast }),
 }));
 
 const createMockWebhookData = (overrides = {}) => ({
@@ -32,6 +32,7 @@ const createMockWebhookData = (overrides = {}) => ({
   operations: ['person.created'],
   description: 'Test webhook',
   secret: 'test-secret',
+  role: null,
   ...overrides,
 });
 
@@ -44,6 +45,7 @@ const createSuccessfulCreateMock = (webhookData = {}) => ({
         operations: ['person.created'],
         description: 'Test webhook',
         secret: 'test-secret',
+        roleId: 'role-id',
         ...webhookData,
       },
     },
@@ -61,11 +63,14 @@ const createSuccessfulUpdateMock = (webhookId: string, webhookData = {}) => ({
     variables: {
       input: {
         id: webhookId,
-        targetUrl: 'https://updated.com/webhook',
-        operations: ['person.updated'],
-        description: 'Updated webhook',
-        secret: 'updated-secret',
-        ...webhookData,
+        update: {
+          targetUrl: 'https://updated.com/webhook',
+          operations: ['person.updated'],
+          description: 'Updated webhook',
+          secret: 'updated-secret',
+          roleId: 'role-id',
+          ...webhookData,
+        },
       },
     },
   },
@@ -87,16 +92,12 @@ const createSuccessfulDeleteMock = (webhookId: string) => ({
   request: {
     query: DELETE_WEBHOOK,
     variables: {
-      input: {
-        id: webhookId,
-      },
+      id: webhookId,
     },
   },
   result: {
     data: {
-      deleteWebhook: {
-        id: webhookId,
-      },
+      deleteWebhook: createMockWebhookData({ id: webhookId }),
     },
   },
 });
@@ -105,9 +106,7 @@ const createGetWebhookMock = (webhookId: string, webhookData = {}) => ({
   request: {
     query: GET_WEBHOOK,
     variables: {
-      input: {
-        id: webhookId,
-      },
+      id: webhookId,
     },
   },
   result: {
@@ -120,6 +119,24 @@ const createGetWebhookMock = (webhookId: string, webhookData = {}) => ({
   },
 });
 
+const rolesMock = {
+  request: { query: GET_API_KEY_ROLES },
+  result: {
+    data: {
+      getApiKeyRoles: [
+        {
+          __typename: 'Role',
+          id: 'role-id',
+          label: 'Admin',
+          icon: 'IconUserCog',
+          canBeAssignedToApiKeys: true,
+        },
+      ],
+    },
+  },
+  maxUsageCount: Number.POSITIVE_INFINITY,
+};
+
 const Wrapper = ({
   children,
   mocks = [],
@@ -127,10 +144,8 @@ const Wrapper = ({
   children: ReactNode;
   mocks?: any[];
 }) => (
-  <MockedProvider mocks={mocks} addTypename={false}>
-    <RecoilRoot>
-      <MemoryRouter>{children}</MemoryRouter>
-    </RecoilRoot>
+  <MockedProvider mocks={[rolesMock, ...mocks]}>
+    <MemoryRouter>{children}</MemoryRouter>
   </MockedProvider>
 );
 
@@ -150,8 +165,9 @@ describe('useWebhookForm', () => {
       expect(result.current.formConfig.getValues()).toEqual({
         targetUrl: '',
         description: '',
-        operations: [{ object: '*', action: '*' }],
+        operations: [{ object: '*', action: '*' }, WEBHOOK_EMPTY_OPERATION],
         secret: '',
+        roleId: '',
       });
     });
 
@@ -172,14 +188,16 @@ describe('useWebhookForm', () => {
         description: 'Test webhook',
         operations: [{ object: 'person', action: 'created' }],
         secret: 'test-secret',
+        roleId: 'role-id',
       };
 
       await act(async () => {
         await result.current.handleSave(formData);
       });
 
-      expect(mockEnqueueSuccessSnackBar).toHaveBeenCalledWith({
-        message: 'Webhook https://test.com/webhook created successfully',
+      expect(mockEnqueueToast).toHaveBeenCalledWith({
+        status: 'success',
+        children: 'Webhook https://test.com/webhook created successfully',
       });
     });
 
@@ -193,10 +211,13 @@ describe('useWebhookForm', () => {
               operations: ['person.created'],
               description: 'Test webhook',
               secret: 'test-secret',
+              roleId: 'role-id',
             },
           },
         },
-        error: new Error('Creation failed'),
+        result: {
+          errors: [new GraphQLError('Creation failed')],
+        },
       };
 
       const mocks = [errorMock];
@@ -215,14 +236,16 @@ describe('useWebhookForm', () => {
         description: 'Test webhook',
         operations: [{ object: 'person', action: 'created' }],
         secret: 'test-secret',
+        roleId: 'role-id',
       };
 
       await act(async () => {
         await result.current.handleSave(formData);
       });
 
-      expect(mockEnqueueErrorSnackBar).toHaveBeenCalledWith({
-        apolloError: expect.any(Error),
+      expect(mockEnqueueToast).toHaveBeenCalledWith({
+        status: 'error',
+        children: 'An error occurred.',
       });
     });
 
@@ -252,14 +275,16 @@ describe('useWebhookForm', () => {
           { object: null, action: 'test' },
         ],
         secret: 'test-secret',
+        roleId: 'role-id',
       };
 
       await act(async () => {
         await result.current.handleSave(formData);
       });
 
-      expect(mockEnqueueSuccessSnackBar).toHaveBeenCalledWith({
-        message: 'Webhook https://test.com/webhook created successfully',
+      expect(mockEnqueueToast).toHaveBeenCalledWith({
+        status: 'success',
+        children: 'Webhook https://test.com/webhook created successfully',
       });
     });
   });
@@ -310,14 +335,16 @@ describe('useWebhookForm', () => {
         description: 'Updated webhook',
         operations: [{ object: 'person', action: 'updated' }],
         secret: 'updated-secret',
+        roleId: 'role-id',
       };
 
       await act(async () => {
         await result.current.handleSave(formData);
       });
 
-      expect(mockEnqueueSuccessSnackBar).toHaveBeenCalledWith({
-        message: 'Webhook https://updated.com/webhook updated successfully',
+      expect(mockEnqueueToast).toHaveBeenCalledWith({
+        status: 'success',
+        children: 'Webhook https://updated.com/webhook updated successfully',
       });
     });
 
@@ -329,14 +356,19 @@ describe('useWebhookForm', () => {
           variables: {
             input: {
               id: webhookId,
-              targetUrl: 'https://test.com/webhook',
-              operations: ['person.created'],
-              description: 'Test webhook',
-              secret: 'test-secret',
+              update: {
+                targetUrl: 'https://test.com/webhook',
+                operations: ['person.created'],
+                description: 'Test webhook',
+                secret: 'test-secret',
+                roleId: 'role-id',
+              },
             },
           },
         },
-        error: new Error('Update failed'),
+        result: {
+          errors: [new GraphQLError('Update failed')],
+        },
       };
 
       const mocks = [getWebhookMock, updateErrorMock];
@@ -359,14 +391,16 @@ describe('useWebhookForm', () => {
         description: 'Test webhook',
         operations: [{ object: 'person', action: 'created' }],
         secret: 'test-secret',
+        roleId: 'role-id',
       };
 
       await act(async () => {
         await result.current.handleSave(formData);
       });
 
-      expect(mockEnqueueErrorSnackBar).toHaveBeenCalledWith({
-        apolloError: expect.any(Error),
+      expect(mockEnqueueToast).toHaveBeenCalledWith({
+        status: 'error',
+        children: 'An error occurred.',
       });
     });
   });
@@ -439,8 +473,9 @@ describe('useWebhookForm', () => {
         await result.current.handleDelete();
       });
 
-      expect(mockEnqueueSuccessSnackBar).toHaveBeenCalledWith({
-        message: 'Webhook deleted successfully',
+      expect(mockEnqueueToast).toHaveBeenCalledWith({
+        status: 'success',
+        children: 'Webhook deleted successfully',
       });
     });
 
@@ -454,8 +489,9 @@ describe('useWebhookForm', () => {
         await result.current.handleDelete();
       });
 
-      expect(mockEnqueueErrorSnackBar).toHaveBeenCalledWith({
-        message: 'Webhook ID is required for deletion',
+      expect(mockEnqueueToast).toHaveBeenCalledWith({
+        status: 'error',
+        children: 'Webhook ID is required for deletion',
       });
     });
 
@@ -464,12 +500,12 @@ describe('useWebhookForm', () => {
         request: {
           query: DELETE_WEBHOOK,
           variables: {
-            input: {
-              id: webhookId,
-            },
+            id: webhookId,
           },
         },
-        error: new Error('Deletion failed'),
+        result: {
+          errors: [new GraphQLError('Deletion failed')],
+        },
       };
 
       const mocks = [createGetWebhookMock(webhookId), errorMock];
@@ -491,8 +527,9 @@ describe('useWebhookForm', () => {
         await result.current.handleDelete();
       });
 
-      expect(mockEnqueueErrorSnackBar).toHaveBeenCalledWith({
-        apolloError: expect.any(Error),
+      expect(mockEnqueueToast).toHaveBeenCalledWith({
+        status: 'error',
+        children: 'An error occurred.',
       });
     });
   });
@@ -504,7 +541,6 @@ describe('useWebhookForm', () => {
         { wrapper: ({ children }) => <Wrapper>{children}</Wrapper> },
       );
 
-      // Initially canSave should be false (form is not valid)
       expect(result.current.canSave).toBe(false);
     });
   });

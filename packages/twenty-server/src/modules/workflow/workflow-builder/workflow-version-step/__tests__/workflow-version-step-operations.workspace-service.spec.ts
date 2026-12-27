@@ -1,308 +1,211 @@
-import { Test, type TestingModule } from '@nestjs/testing';
-import { getRepositoryToken } from '@nestjs/typeorm';
+import { Test } from '@nestjs/testing';
 
-import { AgentEntity } from 'src/engine/metadata-modules/agent/agent.entity';
+import { WorkflowActionType } from 'twenty-shared/workflow';
+
+import { FeatureFlagService } from 'src/engine/core-modules/feature-flag/services/feature-flag.service';
+import { FindRecordsService } from 'src/engine/core-modules/record-crud/services/find-records.service';
+import { CoreWorkflowTriggerService } from 'src/engine/core-modules/workflow/services/core-workflow-trigger.service';
+import { WorkspaceManyOrAllFlatEntityMapsCacheService } from 'src/engine/metadata-modules/flat-entity/services/workspace-many-or-all-flat-entity-maps-cache.service';
+import { type FlatMcpServer } from 'src/engine/metadata-modules/flat-mcp-server/types/flat-mcp-server.type';
 import { ObjectMetadataEntity } from 'src/engine/metadata-modules/object-metadata/object-metadata.entity';
-import { type ServerlessFunctionEntity } from 'src/engine/metadata-modules/serverless-function/serverless-function.entity';
-import { ServerlessFunctionService } from 'src/engine/metadata-modules/serverless-function/serverless-function.service';
-import { ScopedWorkspaceContextFactory } from 'src/engine/twenty-orm/factories/scoped-workspace-context.factory';
-import { TwentyORMGlobalManager } from 'src/engine/twenty-orm/twenty-orm-global.manager';
-import { WorkflowCommonWorkspaceService } from 'src/modules/workflow/common/workspace-services/workflow-common.workspace-service';
+import { WorkspaceOrmManager } from 'src/engine/twenty-orm/workspace-orm.manager';
+import { getWorkspaceScopedRepositoryToken } from 'src/engine/twenty-orm/workspace-scoped-repository/get-workspace-scoped-repository-token.util';
+import { WorkspaceCacheService } from 'src/engine/workspace-cache/services/workspace-cache.service';
+import { WorkflowMetadataReadService } from 'src/modules/workflow/common/workspace-services/workflow-metadata-read.workspace-service';
+import { WorkflowAiAgentStepAgentService } from 'src/modules/workflow/workflow-builder/workflow-version-step/services/workflow-ai-agent-step-agent.service';
 import { WorkflowVersionStepOperationsWorkspaceService } from 'src/modules/workflow/workflow-builder/workflow-version-step/workflow-version-step-operations.workspace-service';
-import {
-  type WorkflowAction,
-  WorkflowActionType,
-} from 'src/modules/workflow/workflow-executor/workflow-actions/types/workflow-action.type';
+import { type WorkflowCodeActionInput } from 'src/modules/workflow/workflow-executor/workflow-actions/code/types/workflow-code-action-input.type';
+import { type WorkflowCodeAction } from 'src/modules/workflow/workflow-executor/workflow-actions/types/workflow-action.type';
 
-const mockWorkspaceId = 'workspace-id';
+const WORKSPACE_ID = 'workspace-id';
 
-describe('WorkflowVersionStepOperationsWorkspaceService', () => {
-  let service: WorkflowVersionStepOperationsWorkspaceService;
-  let twentyORMGlobalManager: jest.Mocked<TwentyORMGlobalManager>;
-  let serverlessFunctionService: jest.Mocked<ServerlessFunctionService>;
-  let agentRepository: jest.Mocked<any>;
-  let objectMetadataRepository: jest.Mocked<any>;
-  let workflowCommonWorkspaceService: jest.Mocked<WorkflowCommonWorkspaceService>;
+const buildCodeStep = (input: WorkflowCodeActionInput): WorkflowCodeAction => ({
+  id: 'code-step-id',
+  name: 'Code',
+  type: WorkflowActionType.CODE,
+  valid: true,
+  nextStepIds: [],
+  settings: {
+    input,
+    outputSchema: {},
+    errorHandlingOptions: {
+      continueOnFailure: { value: false },
+      retryOnFailure: { value: 0 },
+    },
+  },
+});
 
-  beforeEach(async () => {
-    serverlessFunctionService = {
-      createOneServerlessFunction: jest.fn(),
-      hasServerlessFunctionPublishedVersion: jest.fn(),
-      deleteOneServerlessFunction: jest.fn(),
-      duplicateServerlessFunction: jest.fn(),
-      createDraftFromPublishedVersion: jest.fn(),
-    } as unknown as jest.Mocked<ServerlessFunctionService>;
+const MCP_SERVER_ID = 'mcp-server-id';
+const MCP_SERVER_UNIVERSAL_IDENTIFIER = 'mcp-server-universal-identifier';
 
-    agentRepository = {
-      findOne: jest.fn(),
-      delete: jest.fn(),
+const buildFlatMcpServer = (): FlatMcpServer => ({
+  id: MCP_SERVER_ID,
+  universalIdentifier: MCP_SERVER_UNIVERSAL_IDENTIFIER,
+  workspaceId: WORKSPACE_ID,
+  applicationId: 'application-id',
+  applicationUniversalIdentifier: 'application-universal-identifier',
+  name: 'docs',
+  label: 'Docs',
+  url: 'https://docs.example.com/mcp',
+  connectionProviderId: null,
+  connectionProviderUniversalIdentifier: null,
+  isActive: true,
+  tools: [
+    {
+      name: 'search_docs',
+      description: null,
+      annotations: null,
+      inputSchema: {
+        type: 'object',
+        properties: { sort: { type: 'string', enum: ['asc', 'desc'] } },
+      },
+    },
+  ],
+  toolsSyncedAt: null,
+  toolsSyncError: null,
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString(),
+});
+
+const flatEntityMapsCacheServiceWithMcpServer = {
+  getOrRecomputeManyOrAllFlatEntityMaps: async () => ({
+    flatMcpServerMaps: {
+      byUniversalIdentifier: {
+        [MCP_SERVER_UNIVERSAL_IDENTIFIER]: buildFlatMcpServer(),
+      },
+      universalIdentifierById: {
+        [MCP_SERVER_ID]: MCP_SERVER_UNIVERSAL_IDENTIFIER,
+      },
+      universalIdentifiersByApplicationId: {},
+    },
+  }),
+};
+
+const buildService = async ({
+  flatEntityMapsCacheService = {},
+  featureFlagService = {},
+}: {
+  flatEntityMapsCacheService?: object;
+  featureFlagService?: object;
+} = {}) => {
+  const testingModule = await Test.createTestingModule({
+    providers: [
+      WorkflowVersionStepOperationsWorkspaceService,
+      { provide: WorkspaceOrmManager, useValue: {} },
+      {
+        provide: getWorkspaceScopedRepositoryToken(ObjectMetadataEntity),
+        useValue: {},
+      },
+      { provide: WorkflowMetadataReadService, useValue: {} },
+      { provide: WorkspaceCacheService, useValue: {} },
+      {
+        provide: WorkspaceManyOrAllFlatEntityMapsCacheService,
+        useValue: flatEntityMapsCacheService,
+      },
+      { provide: CoreWorkflowTriggerService, useValue: {} },
+      { provide: FindRecordsService, useValue: {} },
+      { provide: FeatureFlagService, useValue: featureFlagService },
+      { provide: WorkflowAiAgentStepAgentService, useValue: {} },
+    ],
+  }).compile();
+
+  return testingModule.get(WorkflowVersionStepOperationsWorkspaceService);
+};
+
+describe('WorkflowVersionStepOperationsWorkspaceService code steps', () => {
+  it('creates a CODE step holding the seed source and no logic function', async () => {
+    const service = await buildService();
+
+    const { builtStep } = await service.runStepCreationSideEffectsAndBuildStep({
+      type: WorkflowActionType.CODE,
+      workspaceId: WORKSPACE_ID,
+    });
+
+    expect(builtStep.type).toBe(WorkflowActionType.CODE);
+    expect(builtStep.settings.input).toEqual({
+      code: expect.stringContaining('export const main'),
+      logicFunctionInput: { a: null, b: null },
+    });
+  });
+
+  it('creates a CODE step with the given source and input', async () => {
+    const service = await buildService();
+
+    const { builtStep } = await service.runStepCreationSideEffectsAndBuildStep({
+      type: WorkflowActionType.CODE,
+      workspaceId: WORKSPACE_ID,
+      defaultSettings: {
+        input: {
+          code: 'export const main = async () => ({});',
+          logicFunctionInput: { a: 1 },
+        },
+      },
+    });
+
+    expect(builtStep.settings.input).toEqual({
+      code: 'export const main = async () => ({});',
+      logicFunctionInput: { a: 1 },
+    });
+  });
+
+  it('copies an inline CODE step as plain JSON', async () => {
+    const service = await buildService();
+    const step = buildCodeStep({
+      code: 'export const main = async () => ({});',
+      logicFunctionInput: {},
+    });
+
+    const clonedStep = await service.cloneStep({
+      step,
+      workspaceId: WORKSPACE_ID,
+    });
+
+    expect(clonedStep.id).not.toBe(step.id);
+    expect(clonedStep.settings).toEqual(step.settings);
+  });
+});
+
+describe('WorkflowVersionStepOperationsWorkspaceService duplicate steps', () => {
+  it('places a duplicate next to a positioned source step', async () => {
+    const service = await buildService();
+    const step = {
+      ...buildCodeStep({ code: '', logicFunctionInput: {} }),
+      position: { x: 100, y: 200 },
     };
 
-    objectMetadataRepository = {
-      findOne: jest.fn(),
-    };
-
-    workflowCommonWorkspaceService = {
-      getObjectMetadataItemWithFieldsMaps: jest.fn(),
-    } as unknown as jest.Mocked<WorkflowCommonWorkspaceService>;
-
-    twentyORMGlobalManager = {
-      getRepositoryForWorkspace: jest.fn(),
-    } as unknown as jest.Mocked<TwentyORMGlobalManager>;
-
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        WorkflowVersionStepOperationsWorkspaceService,
-        {
-          provide: TwentyORMGlobalManager,
-          useValue: twentyORMGlobalManager,
-        },
-        {
-          provide: ServerlessFunctionService,
-          useValue: serverlessFunctionService,
-        },
-        {
-          provide: getRepositoryToken(AgentEntity),
-          useValue: agentRepository,
-        },
-        {
-          provide: getRepositoryToken(ObjectMetadataEntity),
-          useValue: objectMetadataRepository,
-        },
-        {
-          provide: WorkflowCommonWorkspaceService,
-          useValue: workflowCommonWorkspaceService,
-        },
-        {
-          provide: ScopedWorkspaceContextFactory,
-          useValue: {},
-        },
-      ],
-    }).compile();
-
-    service = module.get(WorkflowVersionStepOperationsWorkspaceService);
-  });
-
-  describe('runWorkflowVersionStepDeletionSideEffects', () => {
-    it('should delete serverless function when deleting code step', async () => {
-      const step = {
-        id: 'step-id',
-        name: 'Code Step',
-        type: WorkflowActionType.CODE,
-        valid: true,
-        nextStepIds: [],
-        settings: {
-          input: {
-            serverlessFunctionId: 'function-id',
-            serverlessFunctionVersion: 'v1',
-          },
-          outputSchema: {},
-          errorHandlingOptions: {
-            continueOnFailure: { value: false },
-            retryOnFailure: { value: false },
-          },
-        },
-      } as unknown as WorkflowAction;
-
-      serverlessFunctionService.hasServerlessFunctionPublishedVersion.mockResolvedValue(
-        false,
-      );
-
-      await service.runWorkflowVersionStepDeletionSideEffects({
-        step,
-        workspaceId: mockWorkspaceId,
-      });
-
-      expect(
-        serverlessFunctionService.deleteOneServerlessFunction,
-      ).toHaveBeenCalledWith({
-        id: 'function-id',
-        workspaceId: mockWorkspaceId,
-        softDelete: false,
-      });
-    });
-
-    it('should delete agent when deleting AI agent step', async () => {
-      const step = {
-        id: 'step-id',
-        name: 'AI Agent Step',
-        type: WorkflowActionType.AI_AGENT,
-        valid: true,
-        nextStepIds: [],
-        settings: {
-          input: {
-            agentId: 'agent-id',
-            prompt: '',
-          },
-          outputSchema: {},
-          errorHandlingOptions: {
-            continueOnFailure: { value: false },
-            retryOnFailure: { value: false },
-          },
-        },
-      } as unknown as WorkflowAction;
-
-      agentRepository.findOne.mockResolvedValue({ id: 'agent-id' });
-
-      await service.runWorkflowVersionStepDeletionSideEffects({
-        step,
-        workspaceId: mockWorkspaceId,
-      });
-
-      expect(agentRepository.delete).toHaveBeenCalledWith({
-        id: 'agent-id',
-        workspaceId: mockWorkspaceId,
-      });
+    expect(service.markStepAsDuplicate({ step }).position).toEqual({
+      x: 150,
+      y: 250,
     });
   });
 
-  describe('runStepCreationSideEffectsAndBuildStep', () => {
-    it('should create code step with serverless function', async () => {
-      const mockServerlessFunction = {
-        id: 'new-function-id',
-        name: 'Test Function',
-        description: 'Test Description',
-        latestVersion: 'v1',
-        publishedVersions: [],
-        workspaceId: mockWorkspaceId,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        deletedAt: null,
-        isActive: true,
-        isSystem: false,
-        isCustom: true,
-        isPublic: false,
-        runtime: 'nodejs',
-        timeoutSeconds: 30,
-        layerArn: '',
-        layerName: '',
-        layerSize: 0,
-      } as unknown as ServerlessFunctionEntity;
+  it('leaves a duplicate unpositioned when its source step has no position', async () => {
+    const service = await buildService();
+    const step = buildCodeStep({ code: '', logicFunctionInput: {} });
 
-      serverlessFunctionService.createOneServerlessFunction.mockResolvedValue(
-        mockServerlessFunction,
-      );
-
-      const result = await service.runStepCreationSideEffectsAndBuildStep({
-        type: WorkflowActionType.CODE,
-        workspaceId: mockWorkspaceId,
-        workflowVersionId: 'workflow-version-id',
-      });
-
-      expect(result.builtStep.type).toBe(WorkflowActionType.CODE);
-      const codeResult = result.builtStep as unknown as {
-        settings: {
-          input: {
-            serverlessFunctionId: string;
-            serverlessFunctionVersion: string;
-          };
-        };
-      };
-
-      expect(codeResult.settings.input.serverlessFunctionId).toBe(
-        'new-function-id',
-      );
-      expect(codeResult.settings.input.serverlessFunctionVersion).toBe('draft');
-    });
-
-    it('should create form step', async () => {
-      const result = await service.runStepCreationSideEffectsAndBuildStep({
-        type: WorkflowActionType.FORM,
-        workspaceId: mockWorkspaceId,
-        workflowVersionId: 'workflow-version-id',
-      });
-
-      expect(result.builtStep.type).toBe(WorkflowActionType.FORM);
-      expect(result.builtStep.settings.input).toEqual([]);
-    });
+    expect(service.markStepAsDuplicate({ step }).position).toBeUndefined();
   });
+});
 
-  describe('createStepForDuplicate', () => {
-    it('should duplicate code step with new serverless function', async () => {
-      const originalStep = {
-        id: 'original-id',
-        type: WorkflowActionType.CODE,
-        name: 'Original Step',
-        valid: true,
-        settings: {
-          input: {
-            serverlessFunctionId: 'function-id',
-            serverlessFunctionVersion: 'v1',
-          },
-        },
-        nextStepIds: ['next-step'],
-      } as unknown as WorkflowAction;
-
-      const mockNewServerlessFunction = {
-        id: 'new-function-id',
-        name: 'Test Function',
-        description: 'Test Description',
-        latestVersion: 'v1',
-        publishedVersions: [],
-        workspaceId: mockWorkspaceId,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        deletedAt: null,
-        isActive: true,
-        isSystem: false,
-        isCustom: true,
-        isPublic: false,
-        runtime: 'nodejs',
-        timeoutSeconds: 30,
-        layerArn: '',
-        layerName: '',
-        layerSize: 0,
-      } as unknown as ServerlessFunctionEntity;
-
-      serverlessFunctionService.duplicateServerlessFunction.mockResolvedValue(
-        mockNewServerlessFunction,
-      );
-
-      const result = await service.createStepForDuplicate({
-        step: originalStep,
-        workspaceId: mockWorkspaceId,
-      });
-
-      expect(result.id).not.toBe('original-id');
-      expect(result.name).toBe('Original Step (Duplicate)');
-      const codeResult = result as unknown as {
-        settings: {
-          input: {
-            serverlessFunctionId: string;
-            serverlessFunctionVersion: string;
-          };
-        };
-      };
-
-      expect(codeResult.settings.input.serverlessFunctionId).toBe(
-        'new-function-id',
-      );
-      expect(codeResult.settings.input.serverlessFunctionVersion).toBe('draft');
-
-      expect(result.nextStepIds).toEqual([]);
+describe('WorkflowVersionStepOperationsWorkspaceService MCP tool steps', () => {
+  it('seeds untouched optional tool inputs with null', async () => {
+    const service = await buildService({
+      flatEntityMapsCacheService: flatEntityMapsCacheServiceWithMcpServer,
+      featureFlagService: { isFeatureEnabled: async () => true },
     });
 
-    it('should duplicate non-code step', async () => {
-      const originalStep = {
-        id: 'original-id',
-        type: WorkflowActionType.FORM,
-        name: 'Original Step',
-        valid: true,
-        settings: {
-          input: [],
-        },
-        nextStepIds: ['next-step'],
-      } as unknown as WorkflowAction;
+    const { builtStep } = await service.runStepCreationSideEffectsAndBuildStep({
+      type: WorkflowActionType.MCP_TOOL,
+      workspaceId: WORKSPACE_ID,
+      defaultSettings: {
+        input: { mcpServerId: MCP_SERVER_ID, toolName: 'search_docs' },
+      },
+    });
 
-      const result = await service.createStepForDuplicate({
-        step: originalStep,
-        workspaceId: mockWorkspaceId,
-      });
-
-      expect(result.id).not.toBe('original-id');
-      expect(result.name).toBe('Original Step (Duplicate)');
-      expect(result.settings).toEqual(originalStep.settings);
-      expect(result.nextStepIds).toEqual([]);
+    expect(builtStep.settings.input).toEqual({
+      mcpServerId: MCP_SERVER_ID,
+      toolName: 'search_docs',
+      toolInput: { sort: null },
     });
   });
 });

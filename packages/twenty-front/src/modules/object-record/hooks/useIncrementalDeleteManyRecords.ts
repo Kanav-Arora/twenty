@@ -1,4 +1,7 @@
+import { type RecordGqlFields } from 'twenty-shared/types';
 import { triggerUpdateRecordOptimisticEffectByBatch } from '@/apollo/optimistic-effect/utils/triggerUpdateRecordOptimisticEffectByBatch';
+import { dispatchObjectRecordOperationBrowserEvent } from '@/browser-event/utils/dispatchObjectRecordOperationBrowserEvent';
+import { useRemoveNavigationMenuItemByTargetRecordId } from '@/navigation-menu-item/common/hooks/useRemoveNavigationMenuItemByTargetRecordId';
 import { useApolloCoreClient } from '@/object-metadata/hooks/useApolloCoreClient';
 import { useObjectMetadataItem } from '@/object-metadata/hooks/useObjectMetadataItem';
 import { useObjectMetadataItems } from '@/object-metadata/hooks/useObjectMetadataItems';
@@ -13,11 +16,10 @@ import { type UseFindManyRecordsParams } from '@/object-record/hooks/useFetchMor
 import { useIncrementalFetchAndMutateRecords } from '@/object-record/hooks/useIncrementalFetchAndMutateRecords';
 import { useObjectPermissions } from '@/object-record/hooks/useObjectPermissions';
 import { useRefetchAggregateQueries } from '@/object-record/hooks/useRefetchAggregateQueries';
-import { useRegisterObjectOperation } from '@/object-record/hooks/useRegisterObjectOperation';
 import { useUpsertRecordsInStore } from '@/object-record/record-store/hooks/useUpsertRecordsInStore';
 import { type ObjectRecord } from '@/object-record/types/ObjectRecord';
 import { useCallback } from 'react';
-import { isDefined } from 'twenty-shared/utils';
+import { isDefined, isNonEmptyArray } from 'twenty-shared/utils';
 import { sleep } from '~/utils/sleep';
 
 const DEFAULT_DELAY_BETWEEN_MUTATIONS_MS = 50;
@@ -40,7 +42,6 @@ export const useIncrementalDeleteManyRecords = <T>({
   delayInMsBetweenMutations = DEFAULT_DELAY_BETWEEN_MUTATIONS_MS,
   skipOptimisticEffect = false,
 }: UseIncrementalDeleteManyRecordsParams<T>) => {
-  const { registerObjectOperation } = useRegisterObjectOperation();
   const { upsertRecordsInStore } = useUpsertRecordsInStore();
 
   const mutationPageSize = pageSize;
@@ -61,9 +62,9 @@ export const useIncrementalDeleteManyRecords = <T>({
 
   const { objectMetadataItems } = useObjectMetadataItems();
   const { objectPermissionsByObjectMetadataId } = useObjectPermissions();
-  const { refetchAggregateQueries } = useRefetchAggregateQueries({
-    objectMetadataNamePlural: objectMetadataItem.namePlural,
-  });
+  const { refetchAggregateQueries } = useRefetchAggregateQueries();
+  const { removeNavigationMenuItemsByTargetRecordIds } =
+    useRemoveNavigationMenuItemByTargetRecordId();
 
   const { incrementalFetchAndMutate, progress, isProcessing, updateProgress } =
     useIncrementalFetchAndMutateRecords<T>({
@@ -79,7 +80,7 @@ export const useIncrementalDeleteManyRecords = <T>({
       const cachedRecordsNode: RecordGqlNode[] = [];
       const computedOptimisticRecordsNode: RecordGqlNode[] = [];
 
-      const recordGqlFields = {
+      const recordGqlFields: RecordGqlFields = {
         deletedAt: true,
       };
 
@@ -129,7 +130,10 @@ export const useIncrementalDeleteManyRecords = <T>({
     ],
   );
 
-  const deleteManyRecordsBatch = async (recordIdsToDelete: string[]) => {
+  const deleteManyRecordsBatch = async (
+    recordIdsToDelete: string[],
+    abortSignal: AbortSignal,
+  ) => {
     const numberOfBatches = Math.ceil(
       recordIdsToDelete.length / mutationPageSize,
     );
@@ -168,13 +172,18 @@ export const useIncrementalDeleteManyRecords = <T>({
           variables: {
             filter: { id: { in: batchedIdsToDelete } },
           },
+          context: {
+            fetchOptions: {
+              signal: abortSignal,
+            },
+          },
         })
         .catch((error: Error) => {
           if (skipOptimisticEffect) {
             throw error;
           }
 
-          const recordGqlFields = {
+          const recordGqlFields: RecordGqlFields = {
             deletedAt: true,
           };
 
@@ -214,20 +223,48 @@ export const useIncrementalDeleteManyRecords = <T>({
 
   const incrementalDeleteManyRecords = async () => {
     let totalDeletedCount = 0;
+    const allDeletedRecordIds: string[] = [];
 
-    await incrementalFetchAndMutate(async ({ recordIds, totalCount }) => {
-      await deleteManyRecordsBatch(recordIds);
+    let deletionError: unknown;
 
-      totalDeletedCount += recordIds.length;
+    try {
+      await incrementalFetchAndMutate(
+        async ({ recordIds, totalCount, abortSignal }) => {
+          await deleteManyRecordsBatch(recordIds, abortSignal);
 
-      updateProgress(totalDeletedCount, totalCount);
+          allDeletedRecordIds.push(...recordIds);
+          totalDeletedCount += recordIds.length;
+
+          updateProgress(totalDeletedCount, totalCount);
+        },
+      );
+    } catch (error) {
+      deletionError = error;
+    }
+
+    if (isNonEmptyArray(allDeletedRecordIds)) {
+      removeNavigationMenuItemsByTargetRecordIds(allDeletedRecordIds);
+
+      dispatchObjectRecordOperationBrowserEvent({
+        objectMetadataItem,
+        operation: {
+          type: 'delete-many',
+          deletedRecordIds: allDeletedRecordIds,
+        },
+      });
+    }
+
+    await refetchAggregateQueries({
+      objectMetadataNamePlural: objectMetadataItem.namePlural,
+    }).catch((refetchError: unknown) => {
+      if (!isDefined(deletionError)) {
+        throw refetchError;
+      }
     });
 
-    await refetchAggregateQueries();
-
-    registerObjectOperation(objectNameSingular, {
-      type: 'delete-many',
-    });
+    if (isDefined(deletionError)) {
+      throw deletionError;
+    }
 
     return totalDeletedCount;
   };

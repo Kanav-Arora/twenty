@@ -1,42 +1,25 @@
 import { type SettingsRolePermissionsSettingPermission } from '@/settings/roles/role-permissions/permission-flags/types/SettingsRolePermissionsSettingPermission';
+import { getRoleWithPermissionFlags } from '@/settings/roles/role-permissions/permission-flags/utils/getRoleWithPermissionFlags';
 import { settingsDraftRoleFamilyState } from '@/settings/roles/states/settingsDraftRoleFamilyState';
 import { TableCell } from '@/ui/layout/table/components/TableCell';
+import { useAtomFamilyStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomFamilyStateValue';
+import { useSetAtomFamilyState } from '@/ui/utilities/state/jotai/hooks/useSetAtomFamilyState';
 import { TableRow } from '@/ui/layout/table/components/TableRow';
-import { useTheme } from '@emotion/react';
-import styled from '@emotion/styled';
-import { useRecoilState } from 'recoil';
-import { Checkbox } from 'twenty-ui/input';
-import { v4 } from 'uuid';
-
-const StyledTableRow = styled(TableRow)<{ isDisabled: boolean }>`
-  cursor: ${({ isDisabled }) => (isDisabled ? 'default' : 'pointer')};
-`;
+import { styled } from '@linaria/react';
+import { Checkbox } from 'twenty-ui/primitives/input';
+import { useTheme, themeCssVariables } from 'twenty-ui/theme';
 
 const StyledName = styled.span`
-  color: ${({ theme }) => theme.font.color.primary};
+  color: ${themeCssVariables.font.color.primary};
 `;
 
-const StyledDescription = styled(StyledName)`
-  color: ${({ theme }) => theme.font.color.secondary};
-`;
-
-const StyledPermissionCell = styled(TableCell)`
-  align-items: center;
-  display: flex;
-  flex: 1;
-  gap: ${({ theme }) => theme.spacing(2)};
-`;
-
-const StyledCheckboxCell = styled(TableCell)`
-  align-items: center;
-  display: flex;
-  justify-content: flex-end;
-  padding-right: ${({ theme }) => theme.spacing(1)};
+const StyledDescription = styled.span`
+  color: ${themeCssVariables.font.color.secondary};
 `;
 
 const StyledIconContainer = styled.div`
-  display: flex;
   align-items: center;
+  display: flex;
   justify-content: center;
 `;
 
@@ -44,74 +27,59 @@ type SettingsRolePermissionsSettingsTableRowProps = {
   roleId: string;
   permission: SettingsRolePermissionsSettingPermission;
   isEditable: boolean;
-  isToolPermission?: boolean;
+  hasAllAccess: boolean;
 };
 
 export const SettingsRolePermissionsSettingsTableRow = ({
   roleId,
   permission,
   isEditable,
+  hasAllAccess,
 }: SettingsRolePermissionsSettingsTableRowProps) => {
   const theme = useTheme();
-  const [settingsDraftRole, setSettingsDraftRole] = useRecoilState(
-    settingsDraftRoleFamilyState(roleId),
+  const settingsDraftRole = useAtomFamilyStateValue(
+    settingsDraftRoleFamilyState,
+    roleId,
+  );
+  const setSettingsDraftRole = useSetAtomFamilyState(
+    settingsDraftRoleFamilyState,
+    roleId,
   );
 
   const isPermissionEnabled =
-    settingsDraftRole.permissionFlags?.some(
-      (permissionFlag) => permissionFlag.flag === permission.key,
+    settingsDraftRole.permissionFlagUniversalIdentifiers?.includes(
+      permission.universalIdentifier,
     ) ?? false;
 
-  const isAllSettingsOverride =
-    !permission.isToolPermission &&
-    settingsDraftRole.canUpdateAllSettings === true;
-  const isAllToolsOverride =
-    permission.isToolPermission && settingsDraftRole.canAccessAllTools === true;
-  const isChecked = Boolean(
-    isPermissionEnabled || isAllSettingsOverride || isAllToolsOverride,
-  );
-  const isDisabled = Boolean(
-    !isEditable || isAllSettingsOverride || isAllToolsOverride,
-  );
+  const isChecked = isPermissionEnabled || hasAllAccess;
+  const isDisabled = !isEditable || hasAllAccess;
 
-  const handleChange = (value: boolean) => {
-    const currentPermissions = settingsDraftRole.permissionFlags ?? [];
-
-    if (value === true) {
-      setSettingsDraftRole({
-        ...settingsDraftRole,
-        permissionFlags: [
-          ...currentPermissions,
-          {
-            id: v4(),
-            flag: permission.key,
-            roleId,
-          },
-        ],
-      });
-    } else {
-      setSettingsDraftRole({
-        ...settingsDraftRole,
-        permissionFlags: currentPermissions.filter(
-          (p) => p.flag !== permission.key,
-        ),
-      });
-    }
-  };
+  const handleChange = (isGranted: boolean) =>
+    setSettingsDraftRole((currentSettingsDraftRole) =>
+      getRoleWithPermissionFlags({
+        role: currentSettingsDraftRole,
+        changeableUniversalIdentifiers: [permission.universalIdentifier],
+        grantedUniversalIdentifiers: isGranted
+          ? [permission.universalIdentifier]
+          : [],
+      }),
+    );
 
   const handleRowClick = () => {
-    if (isDisabled) return;
+    if (isDisabled) {
+      return;
+    }
     handleChange(!isChecked);
   };
 
   return (
-    <StyledTableRow
-      key={permission.key}
+    <TableRow
+      key={permission.universalIdentifier}
       gridAutoColumns="3fr 4fr 24px"
       onClick={handleRowClick}
-      isDisabled={isDisabled}
+      cursor={isDisabled ? 'default' : 'pointer'}
     >
-      <StyledPermissionCell>
+      <TableCell gap={themeCssVariables.spacing[2]}>
         <StyledIconContainer>
           <permission.Icon
             size={theme.icon.size.md}
@@ -119,18 +87,23 @@ export const SettingsRolePermissionsSettingsTableRow = ({
             stroke={theme.icon.stroke.sm}
           />
         </StyledIconContainer>
-        <StyledName>{permission.name}</StyledName>
-      </StyledPermissionCell>
-      <StyledPermissionCell>
+        <StyledName>{permission.label}</StyledName>
+      </TableCell>
+      <TableCell gap={themeCssVariables.spacing[2]}>
         <StyledDescription>{permission.description}</StyledDescription>
-      </StyledPermissionCell>
-      <StyledCheckboxCell onClick={(e) => e.stopPropagation()}>
+      </TableCell>
+      <TableCell
+        align="right"
+        padding={`0 ${themeCssVariables.spacing[1]} 0 ${themeCssVariables.spacing[2]}`}
+        onClick={(e) => e.stopPropagation()}
+      >
         <Checkbox
+          aria-label={permission.label}
           checked={isChecked}
           disabled={isDisabled}
-          onChange={(event) => handleChange(event.target.checked)}
+          onCheckedChange={(isChecked) => handleChange(isChecked)}
         />
-      </StyledCheckboxCell>
-    </StyledTableRow>
+      </TableCell>
+    </TableRow>
   );
 };

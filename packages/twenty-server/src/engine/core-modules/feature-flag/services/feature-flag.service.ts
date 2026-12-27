@@ -1,12 +1,14 @@
 import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
 
-import { Repository } from 'typeorm';
+import { FeatureFlagKey } from 'twenty-shared/types';
 
+import { FEATURE_FLAG_DISABLED_EVENT } from 'src/engine/core-modules/feature-flag/constants/feature-flag-disabled-event.constant';
+import { FEATURE_FLAG_ENABLED_EVENT } from 'src/engine/core-modules/feature-flag/constants/feature-flag-enabled-event.constant';
+import { type FeatureFlagEnabledEvent } from 'src/engine/core-modules/feature-flag/types/feature-flag-enabled-event.type';
+import { WorkspaceEventEmitter } from 'src/engine/workspace-event-emitter/workspace-event-emitter';
 import { type FeatureFlagMap } from 'src/engine/core-modules/feature-flag/interfaces/feature-flag-map.interface';
 
-import { type FeatureFlagDTO } from 'src/engine/core-modules/feature-flag/dtos/feature-flag-dto';
-import { FeatureFlagKey } from 'src/engine/core-modules/feature-flag/enums/feature-flag-key.enum';
+import { type FeatureFlagDTO } from 'src/engine/core-modules/feature-flag/dtos/feature-flag.dto';
 import { FeatureFlagEntity } from 'src/engine/core-modules/feature-flag/feature-flag.entity';
 import {
   FeatureFlagException,
@@ -14,16 +16,17 @@ import {
 } from 'src/engine/core-modules/feature-flag/feature-flag.exception';
 import { featureFlagValidator } from 'src/engine/core-modules/feature-flag/validates/feature-flag.validate';
 import { publicFeatureFlagValidator } from 'src/engine/core-modules/feature-flag/validates/is-public-feature-flag.validate';
-import { WorkspaceFeatureFlagsMapCacheService } from 'src/engine/metadata-modules/workspace-feature-flags-map-cache/workspace-feature-flags-map-cache.service';
-import { WorkspacePermissionsCacheService } from 'src/engine/metadata-modules/workspace-permissions-cache/workspace-permissions-cache.service';
+import { InjectWorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/inject-workspace-scoped-repository.decorator';
+import { WorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/workspace-scoped-repository';
+import { WorkspaceCacheService } from 'src/engine/workspace-cache/services/workspace-cache.service';
 
 @Injectable()
 export class FeatureFlagService {
   constructor(
-    @InjectRepository(FeatureFlagEntity)
-    private readonly featureFlagRepository: Repository<FeatureFlagEntity>,
-    private readonly workspaceFeatureFlagsMapCacheService: WorkspaceFeatureFlagsMapCacheService,
-    private readonly workspacePermissionsCacheService: WorkspacePermissionsCacheService,
+    @InjectWorkspaceScopedRepository(FeatureFlagEntity)
+    private readonly featureFlagRepository: WorkspaceScopedRepository<FeatureFlagEntity>,
+    private readonly workspaceCacheService: WorkspaceCacheService,
+    private readonly workspaceEventEmitter: WorkspaceEventEmitter,
   ) {}
 
   public async isFeatureEnabled(
@@ -38,10 +41,10 @@ export class FeatureFlagService {
   public async getWorkspaceFeatureFlags(
     workspaceId: string,
   ): Promise<FeatureFlagDTO[]> {
-    const workspaceFeatureFlagsMap =
-      await this.workspaceFeatureFlagsMapCacheService.getWorkspaceFeatureFlagsMap(
-        { workspaceId },
-      );
+    const { featureFlagsMap: workspaceFeatureFlagsMap } =
+      await this.workspaceCacheService.getOrRecompute(workspaceId, [
+        'featureFlagsMap',
+      ]);
 
     return Object.entries(workspaceFeatureFlagsMap).map(([key, value]) => ({
       key: key as FeatureFlagKey,
@@ -52,10 +55,10 @@ export class FeatureFlagService {
   public async getWorkspaceFeatureFlagsMap(
     workspaceId: string,
   ): Promise<FeatureFlagMap> {
-    const workspaceFeatureFlagsMap =
-      await this.workspaceFeatureFlagsMapCacheService.getWorkspaceFeatureFlagsMap(
-        { workspaceId },
-      );
+    const { featureFlagsMap: workspaceFeatureFlagsMap } =
+      await this.workspaceCacheService.getOrRecompute(workspaceId, [
+        'featureFlagsMap',
+      ]);
 
     return workspaceFeatureFlagsMap;
   }
@@ -66,16 +69,19 @@ export class FeatureFlagService {
   ): Promise<void> {
     if (keys.length > 0) {
       await this.featureFlagRepository.upsert(
-        keys.map((key) => ({ workspaceId, key, value: true })),
+        workspaceId,
+        keys.map((key) => ({ key, value: true })),
         {
           conflictPaths: ['workspaceId', 'key'],
           skipUpdateIfNoValuesChanged: true,
         },
       );
 
-      await this.workspaceFeatureFlagsMapCacheService.recomputeFeatureFlagsMapCache(
-        { workspaceId },
-      );
+      await this.workspaceCacheService.invalidateAndRecompute(workspaceId, [
+        'featureFlagsMap',
+      ]);
+
+      this.emitFeatureFlagsEnabled({ keys, workspaceId });
     }
   }
 
@@ -108,30 +114,45 @@ export class FeatureFlagService {
       );
     }
 
-    const existingFeatureFlag = await this.featureFlagRepository.findOne({
-      where: {
-        key: featureFlag,
-        workspaceId: workspaceId,
-      },
-    });
+    const existingFeatureFlag = await this.featureFlagRepository.findOne(
+      workspaceId,
+      { where: { key: featureFlag } },
+    );
 
-    const featureFlagToSave = existingFeatureFlag
-      ? {
-          ...existingFeatureFlag,
-          value,
-        }
-      : {
-          key: featureFlag,
-          value,
-          workspaceId: workspaceId,
-        };
+    if (existingFeatureFlag?.value === value) {
+      return existingFeatureFlag;
+    }
 
-    const result = await this.featureFlagRepository.save(featureFlagToSave);
+    const result = await this.featureFlagRepository.upsertAndReturnOne(
+      workspaceId,
+      { key: featureFlag, value },
+      ['workspaceId', 'key'],
+    );
 
-    await this.workspaceFeatureFlagsMapCacheService.recomputeFeatureFlagsMapCache(
-      { workspaceId },
+    await this.workspaceCacheService.invalidateAndRecompute(workspaceId, [
+      'featureFlagsMap',
+    ]);
+
+    this.workspaceEventEmitter.emitCustomBatchEvent<FeatureFlagEnabledEvent>(
+      value ? FEATURE_FLAG_ENABLED_EVENT : FEATURE_FLAG_DISABLED_EVENT,
+      [{ key: featureFlag }],
+      workspaceId,
     );
 
     return result;
+  }
+
+  private emitFeatureFlagsEnabled({
+    keys,
+    workspaceId,
+  }: {
+    keys: FeatureFlagKey[];
+    workspaceId: string;
+  }): void {
+    this.workspaceEventEmitter.emitCustomBatchEvent<FeatureFlagEnabledEvent>(
+      FEATURE_FLAG_ENABLED_EVENT,
+      keys.map((key) => ({ key })),
+      workspaceId,
+    );
   }
 }

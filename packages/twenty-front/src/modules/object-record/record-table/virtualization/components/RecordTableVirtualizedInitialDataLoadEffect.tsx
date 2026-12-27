@@ -1,52 +1,64 @@
-import { useRecoilValue } from 'recoil';
-
-import { useRecordIndexTableFetchMore } from '@/object-record/record-index/hooks/useRecordIndexTableFetchMore';
+import { useIsRecordIndexRestoredFromSplitView } from '@/object-record/record-index/hooks/useIsRecordIndexRestoredFromSplitView';
 import { useRecordTableContextOrThrow } from '@/object-record/record-table/contexts/RecordTableContext';
 
 import { visibleRecordFieldsComponentSelector } from '@/object-record/record-field/states/visibleRecordFieldsComponentSelector';
+import { recordTableWentFromEmptyToNotEmptyComponentState } from '@/object-record/record-table/states/recordTableWentFromEmptyToNotEmptyComponentState';
+import { useResetVirtualizationBecauseDataChanged } from '@/object-record/record-table/virtualization/hooks/useResetVirtualizationBecauseDataChanged';
 import { useTriggerInitialRecordTableDataLoad } from '@/object-record/record-table/virtualization/hooks/useTriggerInitialRecordTableDataLoad';
 import { isInitializingVirtualTableDataLoadingComponentState } from '@/object-record/record-table/virtualization/states/isInitializingVirtualTableDataLoadingComponentState';
 import { lastContextStoreVirtualizedViewIdComponentState } from '@/object-record/record-table/virtualization/states/lastContextStoreVirtualizedViewIdComponentState';
 import { lastContextStoreVirtualizedVisibleRecordFieldsComponentState } from '@/object-record/record-table/virtualization/states/lastContextStoreVirtualizedVisibleRecordFieldsComponentState';
 import { lastRecordTableQueryIdentifierComponentState } from '@/object-record/record-table/virtualization/states/lastRecordTableQueryIdentifierComponentState';
 import { isFetchingMoreRecordsFamilyState } from '@/object-record/states/isFetchingMoreRecordsFamilyState';
-import { useRecoilComponentState } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentState';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
+import { useAtomComponentSelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentSelectorValue';
+import { useAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentState';
+import { useAtomFamilyStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomFamilyStateValue';
 import { useGetCurrentViewOnly } from '@/views/hooks/useGetCurrentViewOnly';
-import { useEffect } from 'react';
+import isEmpty from 'lodash.isempty';
+import { useEffect, useState } from 'react';
 
 // TODO: see if we can merge the initial and load more processes, to have only one load at scroll index effect
 export const RecordTableVirtualizedInitialDataLoadEffect = () => {
   const { recordTableId, objectNameSingular } = useRecordTableContextOrThrow();
 
-  const { queryIdentifier } = useRecordIndexTableFetchMore(objectNameSingular);
+  const isRestoredFromSplitView = useIsRecordIndexRestoredFromSplitView();
+  const { resetVirtualizationBecauseDataChanged: refreshVisibleRows } =
+    useResetVirtualizationBecauseDataChanged(objectNameSingular);
 
   const [lastRecordTableQueryIdentifier, setLastRecordTableQueryIdentifier] =
-    useRecoilComponentState(lastRecordTableQueryIdentifierComponentState);
+    useAtomComponentState(lastRecordTableQueryIdentifierComponentState);
 
-  const visibleRecordFields = useRecoilComponentValue(
+  const [isInitializedOnMount, setIsInitializedOnMount] = useState(false);
+
+  const visibleRecordFields = useAtomComponentSelectorValue(
     visibleRecordFieldsComponentSelector,
   );
-  const [isInitializingVirtualTableDataLoading] = useRecoilComponentState(
+  const [isInitializingVirtualTableDataLoading] = useAtomComponentState(
     isInitializingVirtualTableDataLoadingComponentState,
   );
 
-  const isFetchingMoreRecords = useRecoilValue(
-    isFetchingMoreRecordsFamilyState(recordTableId),
+  const [
+    recordTableWentFromEmptyToNotEmpty,
+    setRecordTableWentFromEmptyToNotEmpty,
+  ] = useAtomComponentState(recordTableWentFromEmptyToNotEmptyComponentState);
+
+  const isFetchingMoreRecords = useAtomFamilyStateValue(
+    isFetchingMoreRecordsFamilyState,
+    recordTableId,
   );
 
-  const { triggerInitialRecordTableDataLoad } =
+  const { queryIdentifier, triggerInitialRecordTableDataLoad } =
     useTriggerInitialRecordTableDataLoad();
 
   const [
     lastContextStoreVirtualizedViewId,
     setLastContextStoreVirtualizedViewId,
-  ] = useRecoilComponentState(lastContextStoreVirtualizedViewIdComponentState);
+  ] = useAtomComponentState(lastContextStoreVirtualizedViewIdComponentState);
 
   const [
-    lastContextStoreVisibleRecordFields,
-    setLastContextStoreVisibleRecordFields,
-  ] = useRecoilComponentState(
+    lastContextStoreVirtualizedVisibleRecordFields,
+    setLastContextStoreVirtualizedVisibleRecordFields,
+  ] = useAtomComponentState(
     lastContextStoreVirtualizedVisibleRecordFieldsComponentState,
   );
 
@@ -57,11 +69,30 @@ export const RecordTableVirtualizedInitialDataLoadEffect = () => {
       return;
     }
 
-    (async () => {
-      if ((currentView?.id ?? null) !== lastContextStoreVirtualizedViewId) {
-        setLastContextStoreVirtualizedViewId(currentView?.id ?? null);
+    // Wait for the atomic batch from loadRecordIndexStates to populate
+    // visibleRecordFields before triggering any fetch.
+    if (isEmpty(visibleRecordFields)) {
+      return;
+    }
 
-        await triggerInitialRecordTableDataLoad();
+    (async () => {
+      const hasViewChanged =
+        (currentView?.id ?? null) !== lastContextStoreVirtualizedViewId;
+
+      if (!isInitializedOnMount || hasViewChanged) {
+        setIsInitializedOnMount(true);
+        setRecordTableWentFromEmptyToNotEmpty(false);
+        setLastContextStoreVirtualizedViewId(currentView?.id ?? null);
+        setLastRecordTableQueryIdentifier(queryIdentifier);
+        setLastContextStoreVirtualizedVisibleRecordFields(visibleRecordFields);
+
+        const shouldRestoreVisibleRows =
+          !isInitializedOnMount && isRestoredFromSplitView;
+        const loadRecords = shouldRestoreVisibleRows
+          ? refreshVisibleRows
+          : triggerInitialRecordTableDataLoad;
+
+        await loadRecords();
       } else if (
         queryIdentifier !== lastRecordTableQueryIdentifier &&
         !isFetchingMoreRecords
@@ -69,16 +100,31 @@ export const RecordTableVirtualizedInitialDataLoadEffect = () => {
         setLastRecordTableQueryIdentifier(queryIdentifier);
 
         await triggerInitialRecordTableDataLoad();
-      } else if (
-        JSON.stringify(lastContextStoreVisibleRecordFields) !==
-        JSON.stringify(visibleRecordFields)
-      ) {
-        setLastContextStoreVisibleRecordFields(visibleRecordFields);
+      } else if (recordTableWentFromEmptyToNotEmpty) {
+        setRecordTableWentFromEmptyToNotEmpty(false);
 
         await triggerInitialRecordTableDataLoad();
+      } else if (
+        JSON.stringify(lastContextStoreVirtualizedVisibleRecordFields) !==
+        JSON.stringify(visibleRecordFields)
+      ) {
+        const lastFields = lastContextStoreVirtualizedVisibleRecordFields ?? [];
+        const currentFields = visibleRecordFields ?? [];
+
+        setLastContextStoreVirtualizedVisibleRecordFields(visibleRecordFields);
+
+        const shouldRefetchData = currentFields.length > lastFields.length;
+
+        if (shouldRefetchData) {
+          await triggerInitialRecordTableDataLoad({
+            shouldScrollToStart: isEmpty(lastFields),
+          });
+        }
       }
     })();
   }, [
+    recordTableWentFromEmptyToNotEmpty,
+    setRecordTableWentFromEmptyToNotEmpty,
     queryIdentifier,
     lastRecordTableQueryIdentifier,
     triggerInitialRecordTableDataLoad,
@@ -88,9 +134,13 @@ export const RecordTableVirtualizedInitialDataLoadEffect = () => {
     currentView,
     lastContextStoreVirtualizedViewId,
     setLastContextStoreVirtualizedViewId,
-    lastContextStoreVisibleRecordFields,
-    setLastContextStoreVisibleRecordFields,
+    lastContextStoreVirtualizedVisibleRecordFields,
+    setLastContextStoreVirtualizedVisibleRecordFields,
     visibleRecordFields,
+    isInitializedOnMount,
+    isRestoredFromSplitView,
+    refreshVisibleRows,
+    setIsInitializedOnMount,
   ]);
 
   return <></>;

@@ -1,23 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 
-import { msg } from '@lingui/core/macro';
-import { TypeOrmQueryService } from '@ptc-org/nestjs-query-typeorm';
 import { FieldMetadataType } from 'twenty-shared/types';
 import { isDefined } from 'twenty-shared/utils';
-import {
-  DataSource,
-  In,
-  Repository,
-  type FindOneOptions,
-  type QueryRunner,
-} from 'typeorm';
 
-import { RelationType } from 'src/engine/metadata-modules/field-metadata/interfaces/relation-type.interface';
-
-import { FeatureFlagKey } from 'src/engine/core-modules/feature-flag/enums/feature-flag-key.enum';
-import { FeatureFlagService } from 'src/engine/core-modules/feature-flag/services/feature-flag.service';
-import { compositeTypeDefinitions } from 'src/engine/metadata-modules/field-metadata/composite-types';
+import { ApplicationService } from 'src/engine/core-modules/application/application.service';
+import { type FlatApplication } from 'src/engine/core-modules/application/types/flat-application.type';
 import { type CreateFieldInput } from 'src/engine/metadata-modules/field-metadata/dtos/create-field.input';
 import { type DeleteOneFieldInput } from 'src/engine/metadata-modules/field-metadata/dtos/delete-field.input';
 import { type UpdateFieldInput } from 'src/engine/metadata-modules/field-metadata/dtos/update-field.input';
@@ -26,104 +13,113 @@ import {
   FieldMetadataException,
   FieldMetadataExceptionCode,
 } from 'src/engine/metadata-modules/field-metadata/field-metadata.exception';
-import { FieldMetadataMorphRelationService } from 'src/engine/metadata-modules/field-metadata/services/field-metadata-morph-relation.service';
-import { FieldMetadataRelatedRecordsService } from 'src/engine/metadata-modules/field-metadata/services/field-metadata-related-records.service';
-import { FieldMetadataRelationService } from 'src/engine/metadata-modules/field-metadata/services/field-metadata-relation.service';
-import { FieldMetadataValidationService } from 'src/engine/metadata-modules/field-metadata/services/field-metadata-validation.service';
-import { FieldMetadataServiceV2 } from 'src/engine/metadata-modules/field-metadata/services/field-metadata.service-v2';
-import { areFieldMetadatasOfType } from 'src/engine/metadata-modules/field-metadata/utils/are-field-metadatas-of-type.util';
-import { assertDoesNotNullifyDefaultValueForNonNullableField } from 'src/engine/metadata-modules/field-metadata/utils/assert-does-not-nullify-default-value-for-non-nullable-field.util';
-import { buildUpdatableStandardFieldInput } from 'src/engine/metadata-modules/field-metadata/utils/build-updatable-standard-field-input.util';
-import { checkCanDeactivateFieldOrThrow } from 'src/engine/metadata-modules/field-metadata/utils/check-can-deactivate-field-or-throw';
-import {
-  computeColumnName,
-  computeCompositeColumnName,
-} from 'src/engine/metadata-modules/field-metadata/utils/compute-column-name.util';
-import { computeMorphOrRelationFieldJoinColumnName } from 'src/engine/metadata-modules/field-metadata/utils/compute-morph-or-relation-field-join-column-name.util';
-import { createMigrationActions } from 'src/engine/metadata-modules/field-metadata/utils/create-migration-actions.util';
-import { generateRatingOptions } from 'src/engine/metadata-modules/field-metadata/utils/generate-rating-optionts.util';
-import { isCompositeFieldMetadataType } from 'src/engine/metadata-modules/field-metadata/utils/is-composite-field-metadata-type.util';
-import { isFieldMetadataTypeMorphRelation } from 'src/engine/metadata-modules/field-metadata/utils/is-field-metadata-type-morph-relation.util';
-import { isFieldMetadataTypeRelation } from 'src/engine/metadata-modules/field-metadata/utils/is-field-metadata-type-relation.util';
-import { isSelectOrMultiSelectFieldMetadata } from 'src/engine/metadata-modules/field-metadata/utils/is-select-or-multi-select-field-metadata.util';
-import { isValidUniqueFieldDefaultValueCombination } from 'src/engine/metadata-modules/field-metadata/utils/is-valid-unique-input.util';
-import { prepareCustomFieldMetadataOptions } from 'src/engine/metadata-modules/field-metadata/utils/prepare-custom-field-metadata-for-options.util';
-import { prepareCustomFieldMetadataForCreation } from 'src/engine/metadata-modules/field-metadata/utils/prepare-field-metadata-for-creation.util';
 import { WorkspaceManyOrAllFlatEntityMapsCacheService } from 'src/engine/metadata-modules/flat-entity/services/workspace-many-or-all-flat-entity-maps-cache.service';
-import { IndexMetadataService } from 'src/engine/metadata-modules/index-metadata/index-metadata.service';
-import { computeUniqueIndexWhereClause } from 'src/engine/metadata-modules/index-metadata/utils/compute-unique-index-where-clause.util';
-import { validateCanCreateUniqueIndex } from 'src/engine/metadata-modules/index-metadata/utils/validate-can-create-unique-index.util';
-import { type ObjectMetadataEntity } from 'src/engine/metadata-modules/object-metadata/object-metadata.entity';
-import { assertMutationNotOnRemoteObject } from 'src/engine/metadata-modules/object-metadata/utils/assert-mutation-not-on-remote-object.util';
-import { type ObjectMetadataItemWithFieldMaps } from 'src/engine/metadata-modules/types/object-metadata-item-with-field-maps';
-import { type ObjectMetadataMaps } from 'src/engine/metadata-modules/types/object-metadata-maps';
-import { getObjectMetadataEntityFromObjectMetadataItemWithFieldsMap } from 'src/engine/metadata-modules/utils/get-object-metadata-entity-from-object-metadata-item-with-fields-map.util';
-import { validateNameAndLabelAreSyncOrThrow } from 'src/engine/metadata-modules/utils/validate-name-and-label-are-sync-or-throw.util';
-import { WorkspaceMetadataCacheService } from 'src/engine/metadata-modules/workspace-metadata-cache/services/workspace-metadata-cache.service';
-import { WorkspaceMetadataVersionService } from 'src/engine/metadata-modules/workspace-metadata-version/services/workspace-metadata-version.service';
-import { generateMigrationName } from 'src/engine/metadata-modules/workspace-migration/utils/generate-migration-name.util';
-import {
-  WorkspaceMigrationColumnActionType,
-  WorkspaceMigrationTableActionType,
-  type WorkspaceMigrationColumnDrop,
-  type WorkspaceMigrationTableAction,
-} from 'src/engine/metadata-modules/workspace-migration/workspace-migration.entity';
-import { WorkspaceMigrationFactory } from 'src/engine/metadata-modules/workspace-migration/workspace-migration.factory';
-import { WorkspaceMigrationService } from 'src/engine/metadata-modules/workspace-migration/workspace-migration.service';
-import { TwentyORMGlobalManager } from 'src/engine/twenty-orm/twenty-orm-global.manager';
-import { computeObjectTargetTable } from 'src/engine/utils/compute-object-target-table.util';
-import { WorkspaceMigrationRunnerService } from 'src/engine/workspace-manager/workspace-migration-runner/workspace-migration-runner.service';
-
-type GenerateMigrationArgs = {
-  fieldMetadata:
-    | FieldMetadataEntity<FieldMetadataType.RELATION>
-    | FieldMetadataEntity<FieldMetadataType.MORPH_RELATION>;
-  workspaceId: string;
-  queryRunner: QueryRunner;
-};
+import { findFlatEntityByUniversalIdentifierOrThrow } from 'src/engine/metadata-modules/flat-entity/utils/find-flat-entity-by-universal-identifier-or-throw.util';
+import { findFlatEntityByUniversalIdentifier } from 'src/engine/metadata-modules/flat-entity/utils/find-flat-entity-by-universal-identifier.util';
+import { findManyFlatEntityByUniversalIdentifierInUniversalFlatEntityMapsOrThrow } from 'src/engine/metadata-modules/flat-entity/utils/find-many-flat-entity-by-universal-identifier-in-universal-flat-entity-maps-or-throw.util';
+import { computeResolvedOptionsByFieldMetadataId } from 'src/engine/metadata-modules/flat-field-metadata-option/utils/compute-resolved-options-by-field-metadata-id.util';
+import { type FlatFieldMetadataOptionMaps } from 'src/engine/metadata-modules/flat-field-metadata-option/types/flat-field-metadata-option-maps.type';
+import { resolveFlatFieldMetadataOptions } from 'src/engine/metadata-modules/flat-field-metadata-option/utils/resolve-flat-field-metadata-options.util';
+import { type FlatFieldMetadata } from 'src/engine/metadata-modules/flat-field-metadata/types/flat-field-metadata.type';
+import { fromCreateFieldInputToFlatFieldMetadatasToCreate } from 'src/engine/metadata-modules/flat-field-metadata/utils/from-create-field-input-to-flat-field-metadatas-to-create.util';
+import { fromDeleteFieldInputToFlatFieldMetadatasToDelete } from 'src/engine/metadata-modules/flat-field-metadata/utils/from-delete-field-input-to-flat-field-metadatas-to-delete.util';
+import { setFormulaFieldTreesOfBatch } from 'src/engine/metadata-modules/formula-field/utils/set-formula-field-trees-of-batch.util';
+import { setFormulaFieldTrees } from 'src/engine/metadata-modules/formula-field/utils/set-formula-field-trees.util';
+import { fromUpdateFieldInputToFlatFieldMetadata } from 'src/engine/metadata-modules/flat-field-metadata/utils/from-update-field-input-to-flat-field-metadata.util';
+import { throwOnFieldInputTranspilationsError } from 'src/engine/metadata-modules/flat-field-metadata/utils/throw-on-field-input-transpilations-error.util';
+import { WidgetConfigurationType } from 'src/engine/metadata-modules/page-layout-widget/enums/widget-configuration-type.type';
+import { WorkspaceCacheService } from 'src/engine/workspace-cache/services/workspace-cache.service';
+import { EMPTY_ORCHESTRATOR_FAILURE_REPORT } from 'src/engine/workspace-manager/workspace-migration/constant/empty-orchestrator-failure-report.constant';
+import { computeFieldMetadataOptionOperationsForFieldMetadatas } from 'src/engine/metadata-modules/flat-field-metadata-option/utils/compute-field-metadata-option-operations-for-field-metadatas.util';
+import { WorkspaceMigrationBuilderException } from 'src/engine/workspace-manager/workspace-migration/exceptions/workspace-migration-builder-exception';
+import { WorkspaceMigrationValidateBuildAndRunService } from 'src/engine/workspace-manager/workspace-migration/services/workspace-migration-validate-build-and-run-service';
+import { InjectWorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/inject-workspace-scoped-repository.decorator';
+import { WorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/workspace-scoped-repository';
 
 @Injectable()
-export class FieldMetadataService extends TypeOrmQueryService<FieldMetadataEntity> {
+export class FieldMetadataService {
   constructor(
-    @InjectDataSource()
-    private readonly coreDataSource: DataSource,
-    @InjectRepository(FieldMetadataEntity)
-    private readonly fieldMetadataRepository: Repository<FieldMetadataEntity>,
-    private readonly workspaceMigrationFactory: WorkspaceMigrationFactory,
-    private readonly workspaceMigrationService: WorkspaceMigrationService,
-    private readonly workspaceMigrationRunnerService: WorkspaceMigrationRunnerService,
-    private readonly workspaceMetadataVersionService: WorkspaceMetadataVersionService,
-    private readonly twentyORMGlobalManager: TwentyORMGlobalManager,
-    private readonly fieldMetadataRelatedRecordsService: FieldMetadataRelatedRecordsService,
-    private readonly workspaceMetadataCacheService: WorkspaceMetadataCacheService,
-    private readonly featureFlagService: FeatureFlagService,
-    private readonly fieldMetadataValidationService: FieldMetadataValidationService,
-    private readonly fieldMetadataMorphRelationService: FieldMetadataMorphRelationService,
-    private readonly fieldMetadataRelationService: FieldMetadataRelationService,
-    private readonly fieldMetadataServiceV2: FieldMetadataServiceV2,
-    private readonly indexMetadataService: IndexMetadataService,
+    @InjectWorkspaceScopedRepository(FieldMetadataEntity)
+    private readonly fieldMetadataRepository: WorkspaceScopedRepository<FieldMetadataEntity>,
     private readonly flatEntityMapsCacheService: WorkspaceManyOrAllFlatEntityMapsCacheService,
-  ) {
-    super(fieldMetadataRepository);
+    private readonly workspaceMigrationValidateBuildAndRunService: WorkspaceMigrationValidateBuildAndRunService,
+    private readonly applicationService: ApplicationService,
+    private readonly workspaceCacheService: WorkspaceCacheService,
+  ) {}
+
+  async findManyWithinWorkspace({
+    workspaceId,
+    fieldMetadataId,
+    objectMetadataId,
+    limit,
+  }: {
+    workspaceId: string;
+    fieldMetadataId?: string;
+    objectMetadataId?: string;
+    limit: number;
+  }): Promise<FieldMetadataEntity[]> {
+    const fieldMetadataEntities = await this.fieldMetadataRepository.find(
+      workspaceId,
+      {
+        where: {
+          ...(isDefined(fieldMetadataId) ? { id: fieldMetadataId } : {}),
+          ...(isDefined(objectMetadataId) ? { objectMetadataId } : {}),
+        },
+        take: limit,
+      },
+    );
+
+    const { flatFieldMetadataMaps, flatFieldMetadataOptionMaps } =
+      await this.workspaceCacheService.getOrRecompute(workspaceId, [
+        'flatFieldMetadataMaps',
+        'flatFieldMetadataOptionMaps',
+      ]);
+
+    const optionsByFieldMetadataId = computeResolvedOptionsByFieldMetadataId({
+      flatFieldMetadataMaps,
+      flatFieldMetadataOptionMaps,
+    });
+
+    return fieldMetadataEntities.map((fieldMetadataEntity) =>
+      Object.assign(fieldMetadataEntity, {
+        options:
+          optionsByFieldMetadataId.get(fieldMetadataEntity.id) ??
+          fieldMetadataEntity.options,
+      }),
+    );
   }
 
-  override async createOne(
-    fieldMetadataInput: CreateFieldInput,
-  ): Promise<FieldMetadataEntity> {
-    const isWorkspaceMigrationV2Enabled =
-      await this.featureFlagService.isFeatureEnabled(
-        FeatureFlagKey.IS_WORKSPACE_MIGRATION_V2_ENABLED,
-        fieldMetadataInput.workspaceId,
-      );
+  // Fields returned to API callers carry their resolved options.
+  private resolveFlatFieldMetadataWithOptions({
+    flatFieldMetadata,
+    flatFieldMetadataOptionMaps,
+  }: {
+    flatFieldMetadata: FlatFieldMetadata;
+    flatFieldMetadataOptionMaps: FlatFieldMetadataOptionMaps;
+  }): FlatFieldMetadata {
+    return {
+      ...flatFieldMetadata,
+      options: resolveFlatFieldMetadataOptions({
+        flatFieldMetadata,
+        flatFieldMetadataOptionMaps,
+      }),
+    };
+  }
 
-    if (isWorkspaceMigrationV2Enabled) {
-      return this.fieldMetadataServiceV2.createOne({
-        createFieldInput: fieldMetadataInput,
-        workspaceId: fieldMetadataInput.workspaceId,
-      });
-    }
-
-    const [createdFieldMetadata] = await this.createMany([fieldMetadataInput]);
+  async createOneField({
+    createFieldInput,
+    workspaceId,
+    ownerFlatApplication,
+  }: {
+    createFieldInput: Omit<CreateFieldInput, 'workspaceId'>;
+    workspaceId: string;
+    ownerFlatApplication?: FlatApplication;
+  }): Promise<FlatFieldMetadata> {
+    const [createdFieldMetadata] = await this.createManyFields({
+      workspaceId,
+      createFieldInputs: [createFieldInput],
+      ownerFlatApplication,
+    });
 
     if (!isDefined(createdFieldMetadata)) {
       throw new FieldMetadataException(
@@ -135,1030 +131,507 @@ export class FieldMetadataService extends TypeOrmQueryService<FieldMetadataEntit
     return createdFieldMetadata;
   }
 
-  override async updateOne(
-    id: string,
-    fieldMetadataInput: UpdateFieldInput,
-  ): Promise<FieldMetadataEntity> {
-    const { objectMetadataMaps } =
-      await this.workspaceMetadataCacheService.getExistingOrRecomputeMetadataMaps(
-        { workspaceId: fieldMetadataInput.workspaceId },
-      );
-    const { workspaceId } = fieldMetadataInput;
-
-    let existingFieldMetadata: FieldMetadataEntity | undefined;
-
-    for (const objectMetadataItem of Object.values(
-      objectMetadataMaps.byId,
-    ).filter(isDefined)) {
-      const fieldMetadata = objectMetadataItem.fieldsById[id];
-
-      if (fieldMetadata) {
-        existingFieldMetadata = fieldMetadata;
-        break;
-      }
-    }
-
-    if (!isDefined(existingFieldMetadata)) {
-      throw new FieldMetadataException(
-        'Field does not exist',
-        FieldMetadataExceptionCode.FIELD_METADATA_NOT_FOUND,
-      );
-    }
-
-    const objectMetadataItemWithFieldMaps =
-      objectMetadataMaps.byId[existingFieldMetadata.objectMetadataId];
-
-    if (!isDefined(objectMetadataItemWithFieldMaps)) {
-      throw new FieldMetadataException(
-        'Object metadata does not exist',
-        FieldMetadataExceptionCode.OBJECT_METADATA_NOT_FOUND,
-      );
-    }
-
-    if (
-      !isValidUniqueFieldDefaultValueCombination({
-        defaultValue: isDefined(fieldMetadataInput.defaultValue)
-          ? fieldMetadataInput.defaultValue
-          : existingFieldMetadata.defaultValue,
-        isUnique: isDefined(fieldMetadataInput.isUnique)
-          ? fieldMetadataInput.isUnique
-          : (existingFieldMetadata.isUnique ?? false),
-        type: existingFieldMetadata.type,
-      })
-    ) {
-      throw new FieldMetadataException(
-        'Unique field cannot have a default value',
-        FieldMetadataExceptionCode.INVALID_FIELD_INPUT,
-        {
-          userFriendlyMessage: msg`Unique field cannot have a default value`,
-        },
-      );
-    }
-
-    const queryRunner = this.coreDataSource.createQueryRunner();
-
-    await queryRunner.connect();
-    await queryRunner.startTransaction();
-
-    try {
-      const fieldMetadataRepository =
-        queryRunner.manager.getRepository<FieldMetadataEntity>(
-          FieldMetadataEntity,
-        );
-
-      if (
-        !isDefined(
-          objectMetadataItemWithFieldMaps.labelIdentifierFieldMetadataId,
+  async deleteOneField({
+    deleteOneFieldInput,
+    workspaceId,
+    isSystemBuild = false,
+    ownerFlatApplication,
+  }: {
+    deleteOneFieldInput: DeleteOneFieldInput;
+    workspaceId: string;
+    isSystemBuild?: boolean;
+    ownerFlatApplication?: FlatApplication;
+  }): Promise<FlatFieldMetadata> {
+    const resolvedOwnerFlatApplication =
+      ownerFlatApplication ??
+      (
+        await this.applicationService.findWorkspaceTwentyStandardAndCustomApplicationOrThrow(
+          { workspaceId },
         )
-      ) {
-        throw new FieldMetadataException(
-          'Label identifier field metadata id does not exist',
-          FieldMetadataExceptionCode.LABEL_IDENTIFIER_FIELD_METADATA_ID_NOT_FOUND,
-        );
-      }
-      assertMutationNotOnRemoteObject(objectMetadataItemWithFieldMaps);
+      ).workspaceCustomFlatApplication;
 
-      assertDoesNotNullifyDefaultValueForNonNullableField({
-        isNullable: existingFieldMetadata.isNullable,
-        defaultValueFromUpdate: fieldMetadataInput.defaultValue,
-      });
-
-      if (fieldMetadataInput.isActive === false) {
-        checkCanDeactivateFieldOrThrow({
-          labelIdentifierFieldMetadataId:
-            objectMetadataItemWithFieldMaps.labelIdentifierFieldMetadataId,
-          existingFieldMetadata,
-        });
-      }
-
-      const updatableFieldInput =
-        existingFieldMetadata.isCustom === false
-          ? buildUpdatableStandardFieldInput(
-              fieldMetadataInput,
-              existingFieldMetadata,
-            )
-          : fieldMetadataInput;
-
-      const optionsForUpdate = isDefined(fieldMetadataInput.options)
-        ? prepareCustomFieldMetadataOptions(fieldMetadataInput.options)
-        : undefined;
-      const defaultValueForUpdate =
-        updatableFieldInput.defaultValue !== undefined
-          ? updatableFieldInput.defaultValue
-          : existingFieldMetadata.defaultValue;
-
-      const fieldMetadataForUpdate = {
-        ...updatableFieldInput,
-        ...optionsForUpdate,
-        defaultValue: defaultValueForUpdate,
-      };
-
-      await this.fieldMetadataValidationService.validateFieldMetadata({
-        fieldMetadataType: existingFieldMetadata.type,
-        existingFieldMetadata,
-        fieldMetadataInput: fieldMetadataForUpdate,
-        objectMetadata: objectMetadataItemWithFieldMaps,
-      });
-
-      const isLabelSyncedWithName =
-        fieldMetadataForUpdate.isLabelSyncedWithName ??
-        existingFieldMetadata.isLabelSyncedWithName;
-
-      if (isLabelSyncedWithName) {
-        validateNameAndLabelAreSyncOrThrow({
-          label: fieldMetadataForUpdate.label ?? existingFieldMetadata.label,
-          name: fieldMetadataForUpdate.name ?? existingFieldMetadata.name,
-        });
-      }
-
-      await fieldMetadataRepository.update(id, fieldMetadataForUpdate);
-
-      const [updatedFieldMetadata] = await fieldMetadataRepository.find({
-        where: { id },
-      });
-
-      if (!isDefined(updatedFieldMetadata)) {
-        throw new FieldMetadataException(
-          'Field does not exist',
-          FieldMetadataExceptionCode.FIELD_METADATA_NOT_FOUND,
-        );
-      }
-
-      const workspaceMigrationsOnCustomUniqueIndex: WorkspaceMigrationTableAction[] =
-        [];
-
-      const shouldUpdateUniqueIndex =
-        isDefined(fieldMetadataInput.name) &&
-        fieldMetadataInput.name !== existingFieldMetadata.name &&
-        existingFieldMetadata.isUnique === true;
-
-      if (shouldUpdateUniqueIndex) {
-        workspaceMigrationsOnCustomUniqueIndex.push(
-          await this.updateUniqueIndexMetdataAndCreateMigrationActions({
-            fieldMetadataInput,
-            objectMetadataItemWithFieldMaps,
-            updatedFieldMetadata,
-            queryRunner,
-          }),
-        );
-      }
-
-      const shouldCreateUniqueIndex =
-        fieldMetadataInput.isUnique === true && !existingFieldMetadata.isUnique;
-
-      if (shouldCreateUniqueIndex) {
-        workspaceMigrationsOnCustomUniqueIndex.push(
-          await this.createUniqueIndexMetadataAndCreateMigrationActions({
-            fieldMetadataItem: updatedFieldMetadata,
-            objectMetadataItemWithFieldMaps,
-            fieldMetadataInput,
-            queryRunner,
-          }),
-        );
-      }
-
-      const shouldDeleteUniqueIndex =
-        (fieldMetadataInput.isUnique === null ||
-          fieldMetadataInput.isUnique === false) &&
-        existingFieldMetadata.isUnique;
-
-      if (shouldDeleteUniqueIndex) {
-        workspaceMigrationsOnCustomUniqueIndex.push(
-          await this.deleteUniqueIndexMetadataAndCreateMigrationActions({
-            fieldMetadataInput,
-            objectMetadataItemWithFieldMaps,
-            updatedFieldMetadata,
-            queryRunner,
-          }),
-        );
-      }
-
-      if (
-        isDefined(fieldMetadataInput.name) ||
-        isDefined(updatableFieldInput.options) ||
-        isDefined(updatableFieldInput.defaultValue) ||
-        isDefined(updatableFieldInput.isUnique)
-      ) {
-        await this.workspaceMigrationService.createCustomMigration(
-          generateMigrationName(`update-${updatedFieldMetadata.name}`),
-          fieldMetadataInput.workspaceId,
-          [
-            {
-              name: computeObjectTargetTable(objectMetadataItemWithFieldMaps),
-              action: WorkspaceMigrationTableActionType.ALTER,
-              columns: this.workspaceMigrationFactory.createColumnActions(
-                WorkspaceMigrationColumnActionType.ALTER,
-                existingFieldMetadata,
-                updatedFieldMetadata,
-              ),
-            } satisfies WorkspaceMigrationTableAction,
-            ...workspaceMigrationsOnCustomUniqueIndex,
-          ],
-          queryRunner,
-        );
-
-        await this.workspaceMigrationRunnerService.executeMigrationFromPendingMigrationsWithinTransaction(
-          updatedFieldMetadata.workspaceId,
-          queryRunner,
-        );
-      }
-
-      await queryRunner.commitTransaction();
-
-      if (
-        updatedFieldMetadata.isActive &&
-        isSelectOrMultiSelectFieldMetadata(updatedFieldMetadata) &&
-        isSelectOrMultiSelectFieldMetadata(existingFieldMetadata)
-      ) {
-        await this.fieldMetadataRelatedRecordsService.updateRelatedViewGroups(
-          existingFieldMetadata,
-          updatedFieldMetadata,
-        );
-
-        await this.fieldMetadataRelatedRecordsService.updateRelatedViewFilters(
-          existingFieldMetadata,
-          updatedFieldMetadata,
-        );
-      }
-
-      await this.workspaceMetadataVersionService.incrementMetadataVersion(
-        fieldMetadataInput.workspaceId,
-      );
-
-      await this.flatEntityMapsCacheService.invalidateFlatEntityMaps({
+    const {
+      flatObjectMetadataMaps: existingFlatObjectMetadataMaps,
+      flatIndexMaps: existingFlatIndexMaps,
+      flatFieldMetadataMaps: existingFlatFieldMetadataMaps,
+      flatPageLayoutWidgetMaps: existingFlatPageLayoutWidgetMaps,
+      flatFieldMetadataOptionMaps: existingFlatFieldMetadataOptionMaps,
+    } = await this.flatEntityMapsCacheService.getOrRecomputeManyOrAllFlatEntityMaps(
+      {
         workspaceId,
-        flatMapsKeys: ['flatFieldMetadataMaps'],
-      });
-
-      return updatedFieldMetadata;
-    } catch (error) {
-      if (queryRunner.isTransactionActive) {
-        try {
-          await queryRunner.rollbackTransaction();
-        } catch (error) {
-          // eslint-disable-next-line no-console
-          console.trace(`Failed to rollback transaction: ${error.message}`);
-        }
-      }
-      throw error;
-    } finally {
-      await queryRunner.release();
-    }
-  }
-
-  public async deleteOneField(
-    input: DeleteOneFieldInput,
-    workspaceId: string,
-  ): Promise<FieldMetadataEntity> {
-    const queryRunner = this.coreDataSource.createQueryRunner();
-
-    await queryRunner.connect();
-    await queryRunner.startTransaction();
-
-    try {
-      const fieldMetadataRepository =
-        queryRunner.manager.getRepository<FieldMetadataEntity>(
-          FieldMetadataEntity,
-        );
-
-      const [fieldMetadata] = await fieldMetadataRepository.find({
-        where: {
-          id: input.id,
-          workspaceId: workspaceId,
-        },
-        relations: [
-          'object',
-          'relationTargetFieldMetadata',
-          'relationTargetObjectMetadata',
+        flatMapsKeys: [
+          'flatObjectMetadataMaps',
+          'flatIndexMaps',
+          'flatFieldMetadataMaps',
+          'flatPageLayoutWidgetMaps',
+          'flatFieldMetadataOptionMaps',
         ],
-      });
-
-      if (!isDefined(fieldMetadata)) {
-        throw new FieldMetadataException(
-          'Field does not exist',
-          FieldMetadataExceptionCode.FIELD_METADATA_NOT_FOUND,
-        );
-      }
-
-      if (!isDefined(fieldMetadata.object)) {
-        throw new FieldMetadataException(
-          'Object metadata does not exist',
-          FieldMetadataExceptionCode.OBJECT_METADATA_NOT_FOUND,
-        );
-      }
-
-      if (
-        fieldMetadata.object.labelIdentifierFieldMetadataId === fieldMetadata.id
-      ) {
-        throw new FieldMetadataException(
-          'Cannot delete, please update the label identifier field first',
-          FieldMetadataExceptionCode.FIELD_MUTATION_NOT_ALLOWED,
-          {
-            userFriendlyMessage: msg`Cannot delete, please update the label identifier field first`,
-          },
-        );
-      }
-
-      await this.fieldMetadataRelatedRecordsService.resetViewKanbanAggregateOperation(
-        fieldMetadata,
-      );
-
-      if (isFieldMetadataTypeRelation(fieldMetadata)) {
-        const fieldMetadataIdsToDelete: string[] = [];
-
-        fieldMetadataIdsToDelete.push(
-          fieldMetadata.id,
-          fieldMetadata.relationTargetFieldMetadataId,
-        );
-
-        await fieldMetadataRepository.delete({
-          id: In(fieldMetadataIdsToDelete),
-        });
-
-        await this.generateDeleteRelationMigration({
-          fieldMetadata,
-          workspaceId,
-          queryRunner,
-        });
-      } else if (isFieldMetadataTypeMorphRelation(fieldMetadata)) {
-        const fieldMetadataIdsToDelete: string[] = [];
-
-        const allMophFieldMetadatas =
-          await this.getAllMorphFieldMetadatasByMorphId({
-            morphId: fieldMetadata.morphId,
-            objectMetadataId: fieldMetadata.objectMetadataId,
-            workspaceId,
-            fieldMetadataRepository,
-          });
-
-        allMophFieldMetadatas.forEach((morphRelation) => {
-          fieldMetadataIdsToDelete.push(
-            morphRelation.id,
-            morphRelation.relationTargetFieldMetadataId,
-          );
-        });
-
-        await fieldMetadataRepository.delete({
-          id: In(fieldMetadataIdsToDelete),
-        });
-
-        for (const morphRelation of allMophFieldMetadatas) {
-          await this.generateDeleteRelationMigration({
-            fieldMetadata: morphRelation,
-            workspaceId,
-            queryRunner,
-          });
-        }
-      } else if (isCompositeFieldMetadataType(fieldMetadata.type)) {
-        await fieldMetadataRepository.delete(fieldMetadata.id);
-        const compositeType = compositeTypeDefinitions.get(fieldMetadata.type);
-
-        if (!compositeType) {
-          throw new Error(
-            `Composite type not found for field metadata type: ${fieldMetadata.type}`,
-          );
-        }
-
-        await this.workspaceMigrationService.createCustomMigration(
-          generateMigrationName(
-            `delete-${fieldMetadata.name}-composite-columns`,
-          ),
-          workspaceId,
-          [
-            {
-              name: computeObjectTargetTable(fieldMetadata.object),
-              action: WorkspaceMigrationTableActionType.ALTER,
-              columns: compositeType.properties.map((property) => {
-                return {
-                  action: WorkspaceMigrationColumnActionType.DROP,
-                  columnName: computeCompositeColumnName(
-                    fieldMetadata.name,
-                    property,
-                  ),
-                } satisfies WorkspaceMigrationColumnDrop;
-              }),
-            } satisfies WorkspaceMigrationTableAction,
-          ],
-          queryRunner,
-        );
-      } else {
-        await fieldMetadataRepository.delete(fieldMetadata.id);
-        await this.workspaceMigrationService.createCustomMigration(
-          generateMigrationName(`delete-${fieldMetadata.name}`),
-          workspaceId,
-          [
-            {
-              name: computeObjectTargetTable(fieldMetadata.object),
-              action: WorkspaceMigrationTableActionType.ALTER,
-              columns: [
-                {
-                  action: WorkspaceMigrationColumnActionType.DROP,
-                  columnName: computeColumnName(fieldMetadata),
-                } satisfies WorkspaceMigrationColumnDrop,
-              ],
-            } satisfies WorkspaceMigrationTableAction,
-          ],
-          queryRunner,
-        );
-      }
-
-      await this.workspaceMigrationRunnerService.executeMigrationFromPendingMigrationsWithinTransaction(
-        workspaceId,
-        queryRunner,
-      );
-
-      await queryRunner.commitTransaction();
-
-      await this.workspaceMetadataVersionService.incrementMetadataVersion(
-        workspaceId,
-      );
-
-      await this.flatEntityMapsCacheService.invalidateFlatEntityMaps({
-        workspaceId,
-        flatMapsKeys: ['flatObjectMetadataMaps', 'flatFieldMetadataMaps'],
-      });
-
-      return fieldMetadata;
-    } catch (error) {
-      if (queryRunner.isTransactionActive) {
-        try {
-          await queryRunner.rollbackTransaction();
-        } catch (error) {
-          // eslint-disable-next-line no-console
-          console.trace(`Failed to rollback transaction: ${error.message}`);
-        }
-      }
-      throw error;
-    } finally {
-      await queryRunner.release();
-    }
-  }
-
-  public async findOneWithinWorkspace(
-    workspaceId: string,
-    options: FindOneOptions<FieldMetadataEntity>,
-  ) {
-    const [fieldMetadata] = await this.fieldMetadataRepository.find({
-      ...options,
-      where: {
-        ...options.where,
-        workspaceId,
       },
+    );
+
+    const {
+      flatFieldMetadatasToDelete,
+      flatIndexesToDelete,
+      flatIndexesToUpdate,
+    } = fromDeleteFieldInputToFlatFieldMetadatasToDelete({
+      deleteOneFieldInput,
+      flatFieldMetadataMaps: existingFlatFieldMetadataMaps,
+      flatIndexMaps: existingFlatIndexMaps,
+      flatObjectMetadataMaps: existingFlatObjectMetadataMaps,
     });
 
-    return fieldMetadata;
-  }
-
-  private groupFieldInputsByObjectId(
-    fieldMetadataInputs: CreateFieldInput[],
-  ): Record<string, CreateFieldInput[]> {
-    return fieldMetadataInputs.reduce(
-      (acc, input) => {
-        if (!acc[input.objectMetadataId]) {
-          acc[input.objectMetadataId] = [];
-        }
-        acc[input.objectMetadataId].push(input);
-
-        return acc;
+    const deletedFlatFieldMetadata = findFlatEntityByUniversalIdentifierOrThrow(
+      {
+        universalIdentifier: flatFieldMetadatasToDelete[0].universalIdentifier,
+        flatEntityMaps: existingFlatFieldMetadataMaps,
       },
-      {} as Record<string, CreateFieldInput[]>,
     );
+
+    const deletedFieldIds = new Set(
+      flatFieldMetadatasToDelete
+        .map((f) => {
+          const resolved = findFlatEntityByUniversalIdentifier({
+            universalIdentifier: f.universalIdentifier,
+            flatEntityMaps: existingFlatFieldMetadataMaps,
+          });
+
+          return resolved?.id;
+        })
+        .filter(isDefined),
+    );
+
+    const flatPageLayoutWidgetsToDelete = Object.values(
+      existingFlatPageLayoutWidgetMaps.byUniversalIdentifier,
+    )
+      .filter(isDefined)
+      .filter(
+        (widget) =>
+          !isDefined(widget.deletedAt) &&
+          widget.configuration?.configurationType ===
+            WidgetConfigurationType.FIELD &&
+          deletedFieldIds.has(widget.configuration.fieldMetadataId),
+      );
+
+    const validateAndBuildResult =
+      await this.workspaceMigrationValidateBuildAndRunService.validateBuildAndRunWorkspaceMigration(
+        {
+          allFlatEntityOperationByMetadataName: {
+            fieldMetadata: {
+              flatEntityToCreate: [],
+              flatEntityToDelete: flatFieldMetadatasToDelete,
+              flatEntityToUpdate: [],
+            },
+            fieldMetadataOption:
+              computeFieldMetadataOptionOperationsForFieldMetadatas({
+                flatFieldMetadatasToDelete,
+                existingFlatFieldMetadataOptionMaps,
+                applicationUniversalIdentifier:
+                  resolvedOwnerFlatApplication.universalIdentifier,
+              }),
+            index: {
+              flatEntityToCreate: [],
+              flatEntityToDelete: flatIndexesToDelete,
+              flatEntityToUpdate: flatIndexesToUpdate,
+            },
+            ...(flatPageLayoutWidgetsToDelete.length > 0
+              ? {
+                  pageLayoutWidget: {
+                    flatEntityToCreate: [],
+                    flatEntityToDelete: flatPageLayoutWidgetsToDelete,
+                    flatEntityToUpdate: [],
+                  },
+                }
+              : {}),
+          },
+          workspaceId,
+          isSystemBuild,
+          applicationUniversalIdentifier:
+            resolvedOwnerFlatApplication.universalIdentifier,
+        },
+      );
+
+    if (validateAndBuildResult.status === 'fail') {
+      throw new WorkspaceMigrationBuilderException(
+        validateAndBuildResult,
+        'Multiple validation errors occurred while deleting field',
+      );
+    }
+
+    return this.resolveFlatFieldMetadataWithOptions({
+      flatFieldMetadata: deletedFlatFieldMetadata,
+      flatFieldMetadataOptionMaps: existingFlatFieldMetadataOptionMaps,
+    });
   }
 
-  async createMany(
-    fieldMetadataInputs: CreateFieldInput[],
-  ): Promise<FieldMetadataEntity[]> {
-    if (!fieldMetadataInputs.length) {
+  async updateOneField({
+    updateFieldInput,
+    workspaceId,
+    isSystemBuild = false,
+    ownerFlatApplication,
+    shouldDeferActions,
+  }: {
+    updateFieldInput: Omit<UpdateFieldInput, 'workspaceId'>;
+    workspaceId: string;
+    isSystemBuild?: boolean;
+    ownerFlatApplication?: FlatApplication;
+    shouldDeferActions?: boolean;
+  }): Promise<FlatFieldMetadata> {
+    const { workspaceCustomFlatApplication } =
+      await this.applicationService.findWorkspaceTwentyStandardAndCustomApplicationOrThrow(
+        { workspaceId },
+      );
+    const resolvedOwnerFlatApplication =
+      ownerFlatApplication ?? workspaceCustomFlatApplication;
+
+    const {
+      flatObjectMetadataMaps: existingFlatObjectMetadataMaps,
+      flatIndexMaps: existingFlatIndexMaps,
+      flatFieldMetadataMaps: existingFlatFieldMetadataMaps,
+      flatViewFilterMaps: existingFlatViewFilterMaps,
+      flatViewGroupMaps: existingFlatViewGroupMaps,
+      flatViewMaps: existingFlatViewMaps,
+      flatViewFieldMaps: existingFlatViewFieldMaps,
+      flatViewSortMaps: existingFlatViewSortMaps,
+      flatFieldMetadataOptionMaps: existingFlatFieldMetadataOptionMaps,
+    } = await this.flatEntityMapsCacheService.getOrRecomputeManyOrAllFlatEntityMaps(
+      {
+        workspaceId,
+        flatMapsKeys: [
+          'flatObjectMetadataMaps',
+          'flatIndexMaps',
+          'flatFieldMetadataMaps',
+          'flatViewFilterMaps',
+          'flatViewGroupMaps',
+          'flatViewMaps',
+          'flatViewFieldMaps',
+          'flatViewSortMaps',
+          'flatFieldMetadataOptionMaps',
+        ],
+      },
+    );
+
+    const inputTranspilationResult = fromUpdateFieldInputToFlatFieldMetadata({
+      flatFieldMetadataMaps: existingFlatFieldMetadataMaps,
+      flatIndexMaps: existingFlatIndexMaps,
+      flatObjectMetadataMaps: existingFlatObjectMetadataMaps,
+      updateFieldInput: { ...updateFieldInput, workspaceId },
+      flatViewFilterMaps: existingFlatViewFilterMaps,
+      flatViewGroupMaps: existingFlatViewGroupMaps,
+      flatViewMaps: existingFlatViewMaps,
+      flatViewFieldMaps: existingFlatViewFieldMaps,
+      flatViewSortMaps: existingFlatViewSortMaps,
+      flatFieldMetadataOptionMaps: existingFlatFieldMetadataOptionMaps,
+      flatApplication: resolvedOwnerFlatApplication,
+      isSystemBuild,
+      workspaceCustomApplicationUniversalIdentifier:
+        workspaceCustomFlatApplication.universalIdentifier,
+    });
+
+    if (inputTranspilationResult.status === 'fail') {
+      throw new WorkspaceMigrationBuilderException(
+        {
+          report: {
+            ...EMPTY_ORCHESTRATOR_FAILURE_REPORT(),
+            fieldMetadata: [
+              {
+                errors: inputTranspilationResult.errors,
+                type: 'update',
+                metadataName: 'fieldMetadata',
+                flatEntityMinimalInformation: {
+                  id: '',
+                },
+              },
+            ],
+          },
+          status: 'fail',
+        },
+        'Validation errors occurred while updating field',
+      );
+    }
+
+    const {
+      flatFieldMetadatasToUpdate: transpiledFlatFieldMetadatasToUpdate,
+      flatFieldMetadatasToCreate,
+      flatIndexMetadatasToUpdate,
+      flatIndexMetadatasToDelete,
+      flatIndexMetadatasToCreate,
+      flatViewGroupsToCreate,
+      flatViewGroupsToDelete,
+      flatViewGroupsToUpdate,
+      flatViewFiltersToDelete,
+      flatViewFiltersToUpdate,
+      flatViewFieldsToDelete,
+      flatViewFieldsToUpdate,
+      flatViewSortsToDelete,
+      flatViewSortsToUpdate,
+      flatViewsToUpdate,
+      flatViewsToDelete,
+    } = inputTranspilationResult.result;
+    const formulaTranspilationResults =
+      transpiledFlatFieldMetadatasToUpdate.map((universalFlatFieldMetadata) =>
+        setFormulaFieldTrees({
+          universalFlatFieldMetadata,
+          universalFlatObjectMetadataMaps: existingFlatObjectMetadataMaps,
+          universalFlatFieldMetadataMaps: existingFlatFieldMetadataMaps,
+          existingFormula:
+            existingFlatFieldMetadataMaps.byUniversalIdentifier[
+              universalFlatFieldMetadata.universalIdentifier
+            ]?.formula,
+        }),
+      );
+
+    throwOnFieldInputTranspilationsError(formulaTranspilationResults, {
+      errorLabel: 'Validation errors occurred while updating field',
+      type: 'update',
+    });
+
+    const flatFieldMetadatasToUpdate = formulaTranspilationResults.map(
+      ({ result }) => result,
+    );
+
+    const validateAndBuildResult =
+      await this.workspaceMigrationValidateBuildAndRunService.validateBuildAndRunWorkspaceMigration(
+        {
+          shouldDeferActions,
+          allFlatEntityOperationByMetadataName: {
+            fieldMetadata: {
+              flatEntityToCreate: flatFieldMetadatasToCreate,
+              flatEntityToDelete: [],
+              flatEntityToUpdate: flatFieldMetadatasToUpdate,
+            },
+            fieldMetadataOption:
+              computeFieldMetadataOptionOperationsForFieldMetadatas({
+                flatFieldMetadatasToCreate,
+                // Without options in the input, a field only carries its stale stored copy.
+                flatFieldMetadatasToUpdate: isDefined(updateFieldInput.options)
+                  ? flatFieldMetadatasToUpdate
+                  : [],
+                existingFlatFieldMetadataOptionMaps,
+                applicationUniversalIdentifier:
+                  resolvedOwnerFlatApplication.universalIdentifier,
+                workspaceCustomApplicationUniversalIdentifier:
+                  workspaceCustomFlatApplication.universalIdentifier,
+              }),
+            index: {
+              flatEntityToCreate: flatIndexMetadatasToCreate,
+              flatEntityToDelete: flatIndexMetadatasToDelete,
+              flatEntityToUpdate: flatIndexMetadatasToUpdate,
+            },
+            viewFilter: {
+              flatEntityToCreate: [],
+              flatEntityToDelete: flatViewFiltersToDelete,
+              flatEntityToUpdate: flatViewFiltersToUpdate,
+            },
+            viewGroup: {
+              flatEntityToCreate: flatViewGroupsToCreate,
+              flatEntityToDelete: flatViewGroupsToDelete,
+              flatEntityToUpdate: flatViewGroupsToUpdate,
+            },
+            view: {
+              flatEntityToCreate: [],
+              flatEntityToDelete: flatViewsToDelete,
+              flatEntityToUpdate: flatViewsToUpdate,
+            },
+            viewField: {
+              flatEntityToCreate: [],
+              flatEntityToDelete: flatViewFieldsToDelete,
+              flatEntityToUpdate: flatViewFieldsToUpdate,
+            },
+            viewSort: {
+              flatEntityToCreate: [],
+              flatEntityToDelete: flatViewSortsToDelete,
+              flatEntityToUpdate: flatViewSortsToUpdate,
+            },
+          },
+          workspaceId,
+          isSystemBuild,
+          applicationUniversalIdentifier:
+            resolvedOwnerFlatApplication.universalIdentifier,
+        },
+      );
+
+    if (validateAndBuildResult.status === 'fail') {
+      throw new WorkspaceMigrationBuilderException(
+        validateAndBuildResult,
+        'Multiple validation errors occurred while updating field',
+      );
+    }
+
+    const {
+      flatFieldMetadataMaps: recomputedFlatFieldMetadataMaps,
+      flatFieldMetadataOptionMaps: recomputedFlatFieldMetadataOptionMaps,
+    } =
+      await this.flatEntityMapsCacheService.getOrRecomputeManyOrAllFlatEntityMaps(
+        {
+          workspaceId,
+          flatMapsKeys: [
+            'flatFieldMetadataMaps',
+            'flatFieldMetadataOptionMaps',
+          ],
+        },
+      );
+
+    return this.resolveFlatFieldMetadataWithOptions({
+      flatFieldMetadata: findFlatEntityByUniversalIdentifierOrThrow({
+        universalIdentifier: flatFieldMetadatasToUpdate[0].universalIdentifier,
+        flatEntityMaps: recomputedFlatFieldMetadataMaps,
+      }),
+      flatFieldMetadataOptionMaps: recomputedFlatFieldMetadataOptionMaps,
+    });
+  }
+
+  async createManyFields({
+    createFieldInputs,
+    workspaceId,
+    ownerFlatApplication,
+    isSystemBuild = false,
+    shouldDeferActions,
+  }: {
+    createFieldInputs: Omit<CreateFieldInput, 'workspaceId'>[];
+    workspaceId: string;
+    ownerFlatApplication?: FlatApplication;
+    isSystemBuild?: boolean;
+    shouldDeferActions?: boolean;
+  }): Promise<FlatFieldMetadata[]> {
+    if (createFieldInputs.length === 0) {
       return [];
     }
-    const workspaceId = fieldMetadataInputs[0].workspaceId;
-    const isWorkspaceMigrationV2Enabled =
-      await this.featureFlagService.isFeatureEnabled(
-        FeatureFlagKey.IS_WORKSPACE_MIGRATION_V2_ENABLED,
-        workspaceId,
-      );
 
-    if (isWorkspaceMigrationV2Enabled) {
-      return this.fieldMetadataServiceV2.createMany({
-        createFieldInputs: fieldMetadataInputs,
-        workspaceId,
-      });
+    const resolvedOwnerFlatApplication =
+      ownerFlatApplication ??
+      (
+        await this.applicationService.findWorkspaceTwentyStandardAndCustomApplicationOrThrow(
+          { workspaceId },
+        )
+      ).workspaceCustomFlatApplication;
+
+    const {
+      flatObjectMetadataMaps: existingFlatObjectMetadataMaps,
+      flatFieldMetadataMaps: existingFlatFieldMetadataMaps,
+      flatFieldMetadataOptionMaps: existingFlatFieldMetadataOptionMaps,
+    } = await this.workspaceCacheService.getOrRecompute(workspaceId, [
+      'flatObjectMetadataMaps',
+      'flatFieldMetadataMaps',
+      'flatFieldMetadataOptionMaps',
+    ]);
+
+    const allTranspiledTranspilationInputs: Awaited<
+      ReturnType<typeof fromCreateFieldInputToFlatFieldMetadatasToCreate>
+    >[] = [];
+
+    for (const createFieldInput of createFieldInputs) {
+      allTranspiledTranspilationInputs.push(
+        await fromCreateFieldInputToFlatFieldMetadatasToCreate({
+          flatObjectMetadataMaps: existingFlatObjectMetadataMaps,
+          flatFieldMetadataMaps: existingFlatFieldMetadataMaps,
+          createFieldInput,
+          flatApplication: resolvedOwnerFlatApplication,
+        }),
+      );
     }
 
-    const { objectMetadataMaps } =
-      await this.workspaceMetadataCacheService.getExistingOrRecomputeMetadataMaps(
-        { workspaceId: fieldMetadataInputs[0].workspaceId },
-      );
+    throwOnFieldInputTranspilationsError(allTranspiledTranspilationInputs, {
+      errorLabel: 'Multiple validation errors occurred while creating field',
+    });
 
-    const isMorphRelationEnabled =
-      await this.featureFlagService.isFeatureEnabled(
-        FeatureFlagKey.IS_MORPH_RELATION_ENABLED,
-        workspaceId,
-      );
+    const {
+      flatFieldMetadatas: transpiledFlatFieldMetadatasToCreate,
+      indexMetadatas: flatIndexMetadatasToCreate,
+    } = allTranspiledTranspilationInputs.reduce(
+      (acc, { result }) => ({
+        flatFieldMetadatas: [
+          ...acc.flatFieldMetadatas,
+          ...result.flatFieldMetadatas,
+        ],
+        indexMetadatas: [...acc.indexMetadatas, ...result.indexMetadatas],
+      }),
+      { flatFieldMetadatas: [], indexMetadatas: [] },
+    );
+    const formulaTranspilationResults = setFormulaFieldTreesOfBatch({
+      existingUniversalFlatFieldMetadataMaps: existingFlatFieldMetadataMaps,
+      universalFlatFieldMetadatas: transpiledFlatFieldMetadatasToCreate,
+    });
 
-    const isSomeFieldMetadatInputsMorph = fieldMetadataInputs.some(
-      (fieldMetadataInput) =>
-        fieldMetadataInput.type === FieldMetadataType.MORPH_RELATION,
+    throwOnFieldInputTranspilationsError(formulaTranspilationResults, {
+      errorLabel: 'Multiple validation errors occurred while creating field',
+    });
+
+    const flatFieldMetadatasToCreate = formulaTranspilationResults.map(
+      ({ result }) => result,
     );
 
-    if (isSomeFieldMetadatInputsMorph && !isMorphRelationEnabled) {
-      throw new FieldMetadataException(
-        'Morph Relation feature is not enabled for this workspace',
-        FieldMetadataExceptionCode.INTERNAL_SERVER_ERROR,
-      );
-    }
-
-    const queryRunner = this.coreDataSource.createQueryRunner();
-
-    await queryRunner.connect();
-    await queryRunner.startTransaction();
-
-    try {
-      const fieldMetadataRepository =
-        queryRunner.manager.getRepository<FieldMetadataEntity>(
-          FieldMetadataEntity,
-        );
-
-      const inputsByObjectId =
-        this.groupFieldInputsByObjectId(fieldMetadataInputs);
-      const objectMetadataIds = Object.keys(inputsByObjectId);
-
-      const createdFieldMetadatas: FieldMetadataEntity[] = [];
-      const migrationActions: WorkspaceMigrationTableAction[] = [];
-
-      for (const objectMetadataId of objectMetadataIds) {
-        const objectMetadata = objectMetadataMaps.byId[objectMetadataId];
-
-        if (!isDefined(objectMetadata)) {
-          throw new FieldMetadataException(
-            'Object metadata does not exist',
-            FieldMetadataExceptionCode.OBJECT_METADATA_NOT_FOUND,
-          );
-        }
-
-        const inputs = inputsByObjectId[objectMetadataId];
-
-        for (const fieldMetadataInput of inputs) {
-          const createdFieldMetadataItems =
-            await this.validateAndCreateFieldMetadataItems(
-              fieldMetadataInput,
-              objectMetadata,
-              fieldMetadataRepository,
-              objectMetadataMaps,
-            );
-
-          createdFieldMetadatas.push(...createdFieldMetadataItems);
-
-          const fieldMigrationActions = await createMigrationActions({
-            createdFieldMetadataItems,
-            objectMetadataMap: objectMetadataMaps.byId,
-            isRemoteCreation: fieldMetadataInput.isRemoteCreation ?? false,
-            workspaceMigrationFactory: this.workspaceMigrationFactory,
-          });
-
-          migrationActions.push(...fieldMigrationActions);
-
-          if (fieldMetadataInput.isUnique) {
-            if (createdFieldMetadataItems.length > 1) {
-              throw new FieldMetadataException(
-                'Unique field cannot bet RELATION or MORPH_RELATION type',
-                FieldMetadataExceptionCode.INVALID_FIELD_INPUT,
-              );
-            }
-
-            const uniqueIndexMigration =
-              await this.createUniqueIndexForNewField({
-                createdFieldMetadataItem: createdFieldMetadataItems[0],
-                objectMetadata,
-                fieldMetadataInput,
-                workspaceId,
-                queryRunner,
-              });
-
-            migrationActions.push(
-              ...(isDefined(uniqueIndexMigration)
-                ? [uniqueIndexMigration]
-                : []),
-            );
-          }
-        }
-      }
-
-      if (migrationActions.length > 0) {
-        await this.workspaceMigrationService.createCustomMigration(
-          generateMigrationName(`create-multiple-fields`),
-          workspaceId,
-          migrationActions,
-          queryRunner,
-        );
-
-        await this.workspaceMigrationRunnerService.executeMigrationFromPendingMigrationsWithinTransaction(
-          workspaceId,
-          queryRunner,
-        );
-      }
-
-      await queryRunner.commitTransaction();
-
-      await this.fieldMetadataRelatedRecordsService.createViewAndViewFields(
-        createdFieldMetadatas,
-        workspaceId,
-      );
-
-      await this.workspaceMetadataVersionService.incrementMetadataVersion(
-        workspaceId,
-      );
-
-      await this.flatEntityMapsCacheService.invalidateFlatEntityMaps({
-        workspaceId,
-        flatMapsKeys: ['flatObjectMetadataMaps', 'flatFieldMetadataMaps'],
-      });
-
-      return createdFieldMetadatas;
-    } catch (error) {
-      if (queryRunner.isTransactionActive) {
-        try {
-          await queryRunner.rollbackTransaction();
-        } catch (error) {
-          // eslint-disable-next-line no-console
-          console.trace(`Failed to rollback transaction: ${error.message}`);
-        }
-      }
-      throw error;
-    } finally {
-      await queryRunner.release();
-    }
-  }
-
-  private async createUniqueIndexForNewField({
-    createdFieldMetadataItem,
-    objectMetadata,
-    fieldMetadataInput,
-    workspaceId,
-    queryRunner,
-  }: {
-    createdFieldMetadataItem: FieldMetadataEntity;
-    objectMetadata: ObjectMetadataItemWithFieldMaps;
-    fieldMetadataInput: CreateFieldInput;
-    workspaceId: string;
-    queryRunner: QueryRunner;
-  }) {
-    if (
-      isDefined(fieldMetadataInput.defaultValue) &&
-      !isValidUniqueFieldDefaultValueCombination({
-        defaultValue: fieldMetadataInput.defaultValue,
-        isUnique: fieldMetadataInput.isUnique ?? false,
-        type: fieldMetadataInput.type,
-      })
-    )
-      throw new FieldMetadataException(
-        'Unique field cannot have a default value',
-        FieldMetadataExceptionCode.INVALID_FIELD_INPUT,
+    const validateAndBuildResult =
+      await this.workspaceMigrationValidateBuildAndRunService.validateBuildAndRunWorkspaceMigration(
         {
-          userFriendlyMessage: msg`Unique field cannot have a default value`,
-        },
-      );
-
-    if (fieldMetadataInput.isUnique !== true) return;
-
-    validateCanCreateUniqueIndex(createdFieldMetadataItem);
-
-    await this.indexMetadataService.createIndexMetadata({
-      workspaceId,
-      objectMetadata:
-        getObjectMetadataEntityFromObjectMetadataItemWithFieldsMap(
-          objectMetadata,
-        ),
-      fieldMetadataToIndex: [createdFieldMetadataItem],
-      isUnique: true,
-      isCustom: true,
-      indexWhereClause: computeUniqueIndexWhereClause(createdFieldMetadataItem),
-      queryRunner,
-    });
-
-    return this.indexMetadataService.computeIndexCreationMigration({
-      objectMetadata:
-        getObjectMetadataEntityFromObjectMetadataItemWithFieldsMap(
-          objectMetadata,
-        ),
-      fieldMetadataToIndex: [createdFieldMetadataItem],
-      isUnique: true,
-      indexWhereClause: computeUniqueIndexWhereClause(createdFieldMetadataItem),
-    });
-  }
-
-  private async createUniqueIndexMetadataAndCreateMigrationActions({
-    fieldMetadataItem,
-    objectMetadataItemWithFieldMaps,
-    fieldMetadataInput,
-    queryRunner,
-  }: {
-    fieldMetadataItem: FieldMetadataEntity;
-    objectMetadataItemWithFieldMaps: ObjectMetadataItemWithFieldMaps;
-    fieldMetadataInput: UpdateFieldInput;
-    queryRunner: QueryRunner;
-  }) {
-    validateCanCreateUniqueIndex(fieldMetadataItem);
-
-    await this.indexMetadataService.createIndexMetadata({
-      workspaceId: fieldMetadataInput.workspaceId,
-      objectMetadata:
-        getObjectMetadataEntityFromObjectMetadataItemWithFieldsMap(
-          objectMetadataItemWithFieldMaps,
-        ),
-      fieldMetadataToIndex: [fieldMetadataItem],
-      isUnique: true,
-      isCustom: true,
-      indexWhereClause: computeUniqueIndexWhereClause(fieldMetadataItem),
-      queryRunner,
-    });
-
-    return this.indexMetadataService.computeIndexCreationMigration({
-      objectMetadata:
-        getObjectMetadataEntityFromObjectMetadataItemWithFieldsMap(
-          objectMetadataItemWithFieldMaps,
-        ),
-      fieldMetadataToIndex: [fieldMetadataItem],
-      isUnique: true,
-      indexWhereClause: computeUniqueIndexWhereClause(fieldMetadataItem),
-    });
-  }
-
-  private async updateUniqueIndexMetdataAndCreateMigrationActions({
-    fieldMetadataInput,
-    objectMetadataItemWithFieldMaps,
-    updatedFieldMetadata,
-    queryRunner,
-  }: {
-    fieldMetadataInput: UpdateFieldInput;
-    objectMetadataItemWithFieldMaps: ObjectMetadataItemWithFieldMaps;
-    updatedFieldMetadata: FieldMetadataEntity;
-    queryRunner: QueryRunner;
-  }) {
-    const recomputedIndexPayload =
-      await this.indexMetadataService.recomputeUniqueCustomIndexMetadataForField(
-        {
-          workspaceId: fieldMetadataInput.workspaceId,
-          objectMetadata:
-            getObjectMetadataEntityFromObjectMetadataItemWithFieldsMap(
-              objectMetadataItemWithFieldMaps,
-            ),
-          updatedFieldMetadata: updatedFieldMetadata,
-          queryRunner,
-        },
-      );
-
-    if (!isDefined(recomputedIndexPayload)) {
-      throw new FieldMetadataException(
-        'Unique index not found for unique field',
-        FieldMetadataExceptionCode.INTERNAL_SERVER_ERROR,
-      );
-    }
-
-    const { updatedIndex, previousName } = recomputedIndexPayload;
-
-    return this.indexMetadataService.createIndexRecomputeMigrationActions(
-      objectMetadataItemWithFieldMaps,
-      {
-        indexMetadata: updatedIndex,
-        previousName,
-        newName: updatedIndex.name,
-      },
-    );
-  }
-
-  private async deleteUniqueIndexMetadataAndCreateMigrationActions({
-    fieldMetadataInput,
-    objectMetadataItemWithFieldMaps,
-    updatedFieldMetadata,
-    queryRunner,
-  }: {
-    fieldMetadataInput: UpdateFieldInput;
-    objectMetadataItemWithFieldMaps: ObjectMetadataItemWithFieldMaps;
-    updatedFieldMetadata: FieldMetadataEntity;
-    queryRunner: QueryRunner;
-  }) {
-    await this.indexMetadataService.deleteIndexMetadata({
-      workspaceId: fieldMetadataInput.workspaceId,
-      objectMetadata:
-        getObjectMetadataEntityFromObjectMetadataItemWithFieldsMap(
-          objectMetadataItemWithFieldMaps,
-        ),
-      fieldMetadataToIndex: [updatedFieldMetadata],
-      queryRunner,
-    });
-
-    return this.indexMetadataService.computeIndexDeletionMigration({
-      objectMetadata:
-        getObjectMetadataEntityFromObjectMetadataItemWithFieldsMap(
-          objectMetadataItemWithFieldMaps,
-        ),
-      fieldMetadataToIndex: [updatedFieldMetadata],
-      isUnique: fieldMetadataInput.isUnique ?? false,
-    });
-  }
-
-  private async validateAndCreateFieldMetadataItems(
-    fieldMetadataInput: CreateFieldInput,
-    objectMetadata: ObjectMetadataItemWithFieldMaps,
-    fieldMetadataRepository: Repository<FieldMetadataEntity>,
-    objectMetadataMaps: ObjectMetadataMaps,
-  ): Promise<FieldMetadataEntity[]> {
-    if (!fieldMetadataInput.isRemoteCreation) {
-      assertMutationNotOnRemoteObject(objectMetadata);
-    }
-
-    if (fieldMetadataInput.type === FieldMetadataType.RATING) {
-      fieldMetadataInput.options = generateRatingOptions();
-    }
-
-    if (fieldMetadataInput.isLabelSyncedWithName === true) {
-      validateNameAndLabelAreSyncOrThrow({
-        label: fieldMetadataInput.label,
-        name: fieldMetadataInput.name,
-      });
-    }
-
-    const fieldMetadataForCreate =
-      prepareCustomFieldMetadataForCreation(fieldMetadataInput);
-
-    await this.fieldMetadataValidationService.validateFieldMetadata({
-      fieldMetadataType: fieldMetadataForCreate.type,
-      fieldMetadataInput: fieldMetadataForCreate,
-      objectMetadata,
-    });
-
-    const isRelation =
-      fieldMetadataInput.type === FieldMetadataType.RELATION ||
-      fieldMetadataInput.type === FieldMetadataType.MORPH_RELATION;
-
-    if (!isRelation) {
-      const createdFieldMetadataItem = await fieldMetadataRepository.save(
-        fieldMetadataForCreate,
-      );
-
-      return [createdFieldMetadataItem];
-    }
-
-    if (fieldMetadataInput.type === FieldMetadataType.RELATION) {
-      const relationFieldMetadataForCreate =
-        this.fieldMetadataRelationService.computeCustomRelationFieldMetadataForCreation(
-          {
-            fieldMetadataInput: fieldMetadataForCreate,
-            relationCreationPayload: fieldMetadataInput.relationCreationPayload,
-            joinColumnName: computeMorphOrRelationFieldJoinColumnName({
-              name: fieldMetadataForCreate.name,
-            }),
+          shouldDeferActions,
+          allFlatEntityOperationByMetadataName: {
+            fieldMetadata: {
+              flatEntityToCreate: flatFieldMetadatasToCreate,
+              flatEntityToDelete: [],
+              flatEntityToUpdate: [],
+            },
+            fieldMetadataOption:
+              computeFieldMetadataOptionOperationsForFieldMetadatas({
+                flatFieldMetadatasToCreate,
+                existingFlatFieldMetadataOptionMaps,
+                applicationUniversalIdentifier:
+                  resolvedOwnerFlatApplication.universalIdentifier,
+              }),
+            index: {
+              flatEntityToCreate: flatIndexMetadatasToCreate,
+              flatEntityToDelete: [],
+              flatEntityToUpdate: [],
+            },
           },
-        );
-
-      await this.fieldMetadataRelationService.validateFieldMetadataRelationSpecifics(
-        {
-          fieldMetadataInput: relationFieldMetadataForCreate,
-          fieldMetadataType: fieldMetadataForCreate.type,
-          objectMetadataMaps,
-          objectMetadata,
+          workspaceId,
+          isSystemBuild,
+          applicationUniversalIdentifier:
+            resolvedOwnerFlatApplication.universalIdentifier,
         },
       );
 
-      return await this.fieldMetadataRelationService.createRelationFieldMetadataItems(
-        {
-          fieldMetadataInput: relationFieldMetadataForCreate,
-          objectMetadata,
-          fieldMetadataRepository,
-        },
+    if (validateAndBuildResult.status === 'fail') {
+      throw new WorkspaceMigrationBuilderException(
+        validateAndBuildResult,
+        'Multiple validation errors occurred while creating fields',
       );
     }
 
-    return await this.fieldMetadataMorphRelationService.createMorphRelationFieldMetadataItems(
+    const {
+      flatFieldMetadataMaps: recomputedFlatFieldMetadataMaps,
+      flatFieldMetadataOptionMaps: recomputedFlatFieldMetadataOptionMaps,
+    } =
+      await this.flatEntityMapsCacheService.getOrRecomputeManyOrAllFlatEntityMaps(
+        {
+          workspaceId,
+          flatMapsKeys: [
+            'flatFieldMetadataMaps',
+            'flatFieldMetadataOptionMaps',
+          ],
+        },
+      );
+
+    return findManyFlatEntityByUniversalIdentifierInUniversalFlatEntityMapsOrThrow(
       {
-        fieldMetadataForCreate,
-        morphRelationsCreationPayload:
-          fieldMetadataInput.morphRelationsCreationPayload,
-        objectMetadata,
-        fieldMetadataRepository,
-        objectMetadataMaps,
+        universalIdentifiers: allTranspiledTranspilationInputs.map(
+          ({
+            result: {
+              flatFieldMetadatas: [firstCreatedFlatFieldMetadata],
+            },
+          }) =>
+            firstCreatedFlatFieldMetadata.type ===
+              FieldMetadataType.MORPH_RELATION &&
+            isDefined(firstCreatedFlatFieldMetadata.morphId)
+              ? firstCreatedFlatFieldMetadata.morphId
+              : firstCreatedFlatFieldMetadata.universalIdentifier,
+        ),
+        flatEntityMaps: recomputedFlatFieldMetadataMaps,
       },
-    );
-  }
-
-  private async getAllMorphFieldMetadatasByMorphId({
-    morphId,
-    objectMetadataId,
-    workspaceId,
-    fieldMetadataRepository,
-  }: {
-    morphId: string;
-    objectMetadataId: string;
-    workspaceId: string;
-    fieldMetadataRepository: Repository<FieldMetadataEntity>;
-  }): Promise<FieldMetadataEntity<FieldMetadataType.MORPH_RELATION>[]> {
-    const fieldMetadatas = await fieldMetadataRepository.find({
-      where: {
-        morphId,
-        objectMetadataId,
-        workspaceId,
-      },
-      relations: [
-        'object',
-        'relationTargetFieldMetadata',
-        'relationTargetObjectMetadata',
-      ],
-    });
-
-    if (
-      !areFieldMetadatasOfType(fieldMetadatas, FieldMetadataType.MORPH_RELATION)
-    ) {
-      throw new FieldMetadataException(
-        `Encountered a non morph relation morphId related flat field metadata type`,
-        FieldMetadataExceptionCode.INTERNAL_SERVER_ERROR,
-      );
-    }
-
-    return fieldMetadatas;
-  }
-
-  private async generateDeleteRelationMigration({
-    fieldMetadata,
-    workspaceId,
-    queryRunner,
-  }: GenerateMigrationArgs) {
-    if (fieldMetadata.settings?.relationType === RelationType.ONE_TO_MANY) {
-      await this.generateDeleteOneToManyRelationMigration({
-        fieldMetadata,
-        workspaceId,
-        queryRunner,
-      });
-    } else {
-      await this.generateDeleteManyToOneRelationMigration({
-        fieldMetadata,
-        workspaceId,
-        queryRunner,
-      });
-    }
-  }
-
-  private async generateDeleteManyToOneRelationMigration({
-    fieldMetadata,
-    workspaceId,
-    queryRunner,
-  }: GenerateMigrationArgs) {
-    if (fieldMetadata.settings?.relationType !== RelationType.MANY_TO_ONE) {
-      throw new FieldMetadataException(
-        'Field metadata is not a many to one relation',
-        FieldMetadataExceptionCode.INTERNAL_SERVER_ERROR,
-      );
-    }
-
-    await this.workspaceMigrationService.createCustomMigration(
-      generateMigrationName(`delete-${fieldMetadata.name}`),
-      workspaceId,
-      [
-        {
-          name: computeObjectTargetTable(fieldMetadata.object),
-          action: WorkspaceMigrationTableActionType.ALTER,
-          columns: [
-            {
-              action: WorkspaceMigrationColumnActionType.DROP,
-              columnName: `${fieldMetadata.settings?.joinColumnName}`,
-            } satisfies WorkspaceMigrationColumnDrop,
-          ],
-        } satisfies WorkspaceMigrationTableAction,
-      ],
-      queryRunner,
-    );
-  }
-
-  private async generateDeleteOneToManyRelationMigration({
-    fieldMetadata,
-    workspaceId,
-    queryRunner,
-  }: GenerateMigrationArgs) {
-    if (fieldMetadata.settings?.relationType !== RelationType.ONE_TO_MANY) {
-      throw new FieldMetadataException(
-        'Field metadata is not a one to many relation',
-        FieldMetadataExceptionCode.INTERNAL_SERVER_ERROR,
-      );
-    }
-
-    await this.workspaceMigrationService.createCustomMigration(
-      generateMigrationName(`delete-${fieldMetadata.name}`),
-      workspaceId,
-      [
-        {
-          name: computeObjectTargetTable(
-            fieldMetadata.relationTargetObjectMetadata as ObjectMetadataEntity,
-          ),
-          action: WorkspaceMigrationTableActionType.ALTER,
-          columns: [
-            {
-              action: WorkspaceMigrationColumnActionType.DROP,
-              columnName: `${(fieldMetadata.relationTargetFieldMetadata as FieldMetadataEntity<FieldMetadataType.RELATION>).settings?.joinColumnName}`,
-            } satisfies WorkspaceMigrationColumnDrop,
-          ],
-        } satisfies WorkspaceMigrationTableAction,
-      ],
-      queryRunner,
+    ).map((flatFieldMetadata) =>
+      this.resolveFlatFieldMetadataWithOptions({
+        flatFieldMetadata,
+        flatFieldMetadataOptionMaps: recomputedFlatFieldMetadataOptionMaps,
+      }),
     );
   }
 }

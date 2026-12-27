@@ -1,17 +1,26 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
 
 import { isNonEmptyString, isNull } from '@sniptt/guards';
 import chunk from 'lodash.chunk';
 import compact from 'lodash.compact';
-import { ConnectedAccountProvider } from 'twenty-shared/types';
-import { isDefined } from 'twenty-shared/utils';
-import { type DeepPartial } from 'typeorm';
+import {
+  ConnectedAccountProvider,
+  FieldActorSource,
+  type FullNameMetadata,
+} from 'twenty-shared/types';
+import { isDefined, isWorkDomain, isWorkEmail } from 'twenty-shared/utils';
+import { type DeepPartial, type Repository } from 'typeorm';
 import { v4 } from 'uuid';
 
 import { ExceptionHandlerService } from 'src/engine/core-modules/exception-handler/exception-handler.service';
-import { type FieldActorSource } from 'src/engine/metadata-modules/field-metadata/composite-types/actor.composite-type';
-import { TwentyORMGlobalManager } from 'src/engine/twenty-orm/twenty-orm-global.manager';
-import { type ConnectedAccountWorkspaceEntity } from 'src/modules/connected-account/standard-objects/connected-account.workspace-entity';
+import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
+import { WorkspaceInternalImportService } from 'src/engine/core-modules/workspace/services/workspace-internal-import.service';
+import { type ConnectedAccountEntity } from 'src/engine/metadata-modules/connected-account/entities/connected-account.entity';
+import { WorkspaceOrmManager } from 'src/engine/twenty-orm/workspace-orm.manager';
+import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
+import { isDuplicateEntryError } from 'src/engine/twenty-orm/utils/is-duplicate-entry-error.util';
+import { shouldCaptureException } from 'src/engine/utils/global-exception-handler.util';
 import { CONTACTS_CREATION_BATCH_SIZE } from 'src/modules/contact-creation-manager/constants/contacts-creation-batch-size.constant';
 import { CreateCompanyService } from 'src/modules/contact-creation-manager/services/create-company.service';
 import { CreatePersonService } from 'src/modules/contact-creation-manager/services/create-person.service';
@@ -24,120 +33,139 @@ import { addPersonEmailFiltersToQueryBuilder } from 'src/modules/match-participa
 import { PersonWorkspaceEntity } from 'src/modules/person/standard-objects/person.workspace-entity';
 import { WorkspaceMemberWorkspaceEntity } from 'src/modules/workspace-member/standard-objects/workspace-member.workspace-entity';
 import { computeDisplayName } from 'src/utils/compute-display-name';
-import { isWorkDomain, isWorkEmail } from 'src/utils/is-work-email';
+
 @Injectable()
 export class CreateCompanyAndPersonService {
+  private readonly logger = new Logger(CreateCompanyAndPersonService.name);
+
   constructor(
     private readonly createPersonService: CreatePersonService,
     private readonly createCompaniesService: CreateCompanyService,
-    private readonly twentyORMGlobalManager: TwentyORMGlobalManager,
+    private readonly workspaceOrmManager: WorkspaceOrmManager,
     private readonly exceptionHandlerService: ExceptionHandlerService,
+    @InjectRepository(UserWorkspaceEntity)
+    private readonly userWorkspaceRepository: Repository<UserWorkspaceEntity>,
+    private readonly workspaceInternalImportService: WorkspaceInternalImportService,
   ) {}
 
   async createCompaniesAndPeople(
-    connectedAccount: ConnectedAccountWorkspaceEntity,
+    connectedAccount: ConnectedAccountEntity,
     contactsToCreate: Contact[],
     workspaceId: string,
     source: FieldActorSource,
+    accountOwner: WorkspaceMemberWorkspaceEntity | null,
   ): Promise<DeepPartial<PersonWorkspaceEntity>[]> {
     if (!contactsToCreate || contactsToCreate.length === 0) {
       return [];
     }
 
-    const personRepository =
-      await this.twentyORMGlobalManager.getRepositoryForWorkspace(
-        workspaceId,
-        PersonWorkspaceEntity,
-        {
-          shouldBypassPermissionChecks: true,
-        },
+    const authContext = buildSystemAuthContext(workspaceId);
+
+    return this.workspaceOrmManager.executeInWorkspaceContext(async () => {
+      const personRepository =
+        this.workspaceOrmManager.getRepositoryWithoutPermissionChecks(
+          PersonWorkspaceEntity,
+        );
+
+      const workspaceMemberRepository =
+        this.workspaceOrmManager.getRepositoryWithoutPermissionChecks(
+          WorkspaceMemberWorkspaceEntity,
+        );
+
+      const workspaceMembers = await workspaceMemberRepository.find();
+
+      const isInternalImportEnabled =
+        await this.workspaceInternalImportService.isInternalImportEnabled({
+          workspaceId,
+        });
+
+      const peopleToCreateFromOtherCompanies =
+        filterOutContactsThatBelongToSelfOrWorkspaceMembers(
+          contactsToCreate,
+          connectedAccount,
+          workspaceMembers,
+          isInternalImportEnabled,
+        );
+
+      const { uniqueContacts, uniqueHandles } = getUniqueContactsAndHandles(
+        peopleToCreateFromOtherCompanies,
       );
 
-    const workspaceMemberRepository =
-      await this.twentyORMGlobalManager.getRepositoryForWorkspace(
-        workspaceId,
-        WorkspaceMemberWorkspaceEntity,
-      );
+      if (uniqueHandles.length === 0) {
+        return [];
+      }
 
-    const workspaceMembers = await workspaceMemberRepository.find();
+      const queryBuilder = addPersonEmailFiltersToQueryBuilder({
+        queryBuilder: personRepository.createQueryBuilder('person'),
+        emails: uniqueHandles,
+      });
 
-    const peopleToCreateFromOtherCompanies =
-      filterOutContactsThatBelongToSelfOrWorkspaceMembers(
-        contactsToCreate,
-        connectedAccount,
-        workspaceMembers,
-      );
+      const alreadyCreatedPeople = await queryBuilder
+        .orderBy('person.deletedAt', 'ASC', 'NULLS FIRST')
+        .addOrderBy('person.createdAt', 'ASC')
+        .withDeleted()
+        .getMany<PersonWorkspaceEntity>();
 
-    const { uniqueContacts, uniqueHandles } = getUniqueContactsAndHandles(
-      peopleToCreateFromOtherCompanies,
-    );
-
-    if (uniqueHandles.length === 0) {
-      return [];
-    }
-
-    const queryBuilder = addPersonEmailFiltersToQueryBuilder({
-      queryBuilder: personRepository.createQueryBuilder('person'),
-      emails: uniqueHandles,
-    });
-
-    const alreadyCreatedPeople = await queryBuilder
-      .orderBy('person.createdAt', 'ASC')
-      .withDeleted()
-      .getMany();
-
-    const {
-      contactsThatNeedPersonCreate,
-      contactsThatNeedPersonRestore,
-      workDomainNamesToCreate,
-      shouldCreateOrRestorePeopleByHandleMap,
-    } =
-      this.computeContactsThatNeedPersonCreateAndRestoreAndWorkDomainNamesToCreate(
-        uniqueContacts,
-        alreadyCreatedPeople,
-        source,
-        connectedAccount,
-      );
-
-    const companiesMap =
-      await this.createCompaniesService.createOrRestoreCompanies(
+      const {
+        contactsThatNeedPersonCreate,
+        contactsThatNeedPersonRestore,
+        peopleToEnrichNames,
         workDomainNamesToCreate,
+        shouldCreateOrRestorePeopleByHandleMap,
+      } =
+        this.computeContactsThatNeedPersonCreateAndRestoreAndWorkDomainNamesToCreate(
+          uniqueContacts,
+          alreadyCreatedPeople,
+          source,
+          connectedAccount,
+          accountOwner,
+        );
+
+      const companiesMap =
+        await this.createCompaniesService.createOrRestoreCompanies(
+          workDomainNamesToCreate,
+          workspaceId,
+        );
+
+      const peopleToCreate = this.formatPeopleToCreateFromContacts({
+        contactsToCreate: contactsThatNeedPersonCreate,
+        createdBy: {
+          source: source,
+          workspaceMember: accountOwner,
+          context: {
+            provider: connectedAccount.provider,
+          },
+        },
+        companiesMap,
+      });
+
+      const createdPeople = await this.createPersonService.createPeople(
+        peopleToCreate,
         workspaceId,
       );
 
-    const peopleToCreate = this.formatPeopleToCreateFromContacts({
-      contactsToCreate: contactsThatNeedPersonCreate,
-      createdBy: {
-        source: source,
-        workspaceMember: connectedAccount.accountOwner,
-        context: {
-          provider: connectedAccount.provider,
-        },
-      },
-      companiesMap,
-    });
+      const peopleToRestore = this.formatPeopleToRestoreFromContacts({
+        contactsToRestore: contactsThatNeedPersonRestore,
+        companiesMap,
+        shouldCreateOrRestorePeopleByHandleMap,
+      });
 
-    const createdPeople = await this.createPersonService.createPeople(
-      peopleToCreate,
-      workspaceId,
-    );
+      const restoredPeople = await this.createPersonService.restorePeople(
+        peopleToRestore,
+        workspaceId,
+      );
 
-    const peopleToRestore = this.formatPeopleToRestoreFromContacts({
-      contactsToRestore: contactsThatNeedPersonRestore,
-      companiesMap,
-      shouldCreateOrRestorePeopleByHandleMap,
-    });
+      await this.createPersonService.enrichPeopleNames(
+        peopleToEnrichNames,
+        workspaceId,
+      );
 
-    const restoredPeople = await this.createPersonService.restorePeople(
-      peopleToRestore,
-      workspaceId,
-    );
-
-    return { ...createdPeople, ...restoredPeople };
+      return { ...createdPeople, ...restoredPeople };
+    }, authContext);
   }
 
   async createCompaniesAndPeopleAndUpdateParticipants(
-    connectedAccount: ConnectedAccountWorkspaceEntity,
+    connectedAccount: ConnectedAccountEntity,
     contactsToCreate: Contact[],
     workspaceId: string,
     source: FieldActorSource,
@@ -147,42 +175,71 @@ export class CreateCompanyAndPersonService {
       CONTACTS_CREATION_BATCH_SIZE,
     );
 
-    if (!connectedAccount.accountOwner) {
-      const workspaceMemberRepository =
-        await this.twentyORMGlobalManager.getRepositoryForWorkspace(
-          workspaceId,
-          WorkspaceMemberWorkspaceEntity,
-        );
+    const authContext = buildSystemAuthContext(workspaceId);
 
-      const workspaceMember = await workspaceMemberRepository.findOne({
-        where: {
-          id: connectedAccount.accountOwnerId,
-        },
-      });
+    const userWorkspace = await this.userWorkspaceRepository.findOne({
+      where: { id: connectedAccount.userWorkspaceId },
+    });
 
-      if (!workspaceMember) {
-        throw new Error(
-          `Workspace member with id ${connectedAccount.accountOwnerId} not found in workspace ${workspaceId}`,
-        );
-      }
+    if (!isDefined(userWorkspace)) {
+      this.logger.warn(
+        `Skipping contact creation for connected account ${connectedAccount.id} in workspace ${workspaceId}: userWorkspace ${connectedAccount.userWorkspaceId} not found`,
+      );
 
-      connectedAccount.accountOwner = workspaceMember;
+      return;
     }
 
-    for (const contactsBatch of contactsBatches) {
+    const accountOwner =
+      await this.workspaceOrmManager.executeInWorkspaceContext(async () => {
+        const workspaceMemberRepository =
+          this.workspaceOrmManager.getRepositoryWithoutPermissionChecks(
+            WorkspaceMemberWorkspaceEntity,
+          );
+
+        return workspaceMemberRepository.findOne({
+          where: { userId: userWorkspace.userId },
+        });
+      }, authContext);
+
+    const createCompaniesAndPeopleIgnoringDuplicates = async (
+      contacts: Contact[],
+    ): Promise<{ hasHitDuplicateEntry: boolean }> => {
       try {
         await this.createCompaniesAndPeople(
           connectedAccount,
-          contactsBatch,
+          contacts,
           workspaceId,
           source,
+          accountOwner,
         );
       } catch (error) {
-        this.exceptionHandlerService.captureExceptions([error], {
-          workspace: {
-            id: workspaceId,
-          },
-        });
+        // Concurrent imports can race on a unique company domain or person email; the record exists either way
+        if (isDuplicateEntryError(error)) {
+          return { hasHitDuplicateEntry: true };
+        }
+
+        if (shouldCaptureException(error)) {
+          this.exceptionHandlerService.captureExceptions([error], {
+            workspace: {
+              id: workspaceId,
+            },
+          });
+        }
+      }
+
+      return { hasHitDuplicateEntry: false };
+    };
+
+    for (const contactsBatch of contactsBatches) {
+      const { hasHitDuplicateEntry } =
+        await createCompaniesAndPeopleIgnoringDuplicates(contactsBatch);
+
+      if (!hasHitDuplicateEntry || contactsBatch.length === 1) {
+        continue;
+      }
+
+      for (const contact of contactsBatch) {
+        await createCompaniesAndPeopleIgnoringDuplicates([contact]);
       }
     }
   }
@@ -191,7 +248,8 @@ export class CreateCompanyAndPersonService {
     uniqueContacts: Contact[],
     alreadyCreatedPeople: PersonWorkspaceEntity[],
     source: FieldActorSource,
-    connectedAccount: ConnectedAccountWorkspaceEntity,
+    connectedAccount: ConnectedAccountEntity,
+    accountOwner: WorkspaceMemberWorkspaceEntity | null,
   ) {
     const shouldCreateOrRestorePeopleByHandleMap = new Map<
       string,
@@ -234,7 +292,9 @@ export class CreateCompanyAndPersonService {
         },
       );
 
-      if (!isDefined(existingPersonOnAdditionalEmails)) continue;
+      if (!isDefined(existingPersonOnAdditionalEmails)) {
+        continue;
+      }
 
       shouldCreateOrRestorePeopleByHandleMap.set(contact.handle.toLowerCase(), {
         existingPerson: existingPersonOnAdditionalEmails,
@@ -260,6 +320,11 @@ export class CreateCompanyAndPersonService {
       return !isNull(existingPerson.deletedAt);
     });
 
+    const peopleToEnrichNames = this.computePeopleToEnrichNames(
+      uniqueContacts,
+      shouldCreateOrRestorePeopleByHandleMap,
+    );
+
     const workDomainNamesToCreate = compact(
       [...contactsThatNeedPersonCreate, ...contactsThatNeedPersonRestore]
         .map((contact) => {
@@ -267,13 +332,17 @@ export class CreateCompanyAndPersonService {
             ? getDomainNameFromHandle(contact.handle)
             : undefined;
 
-          if (!isDefined(companyDomainName) || !isWorkDomain(companyDomainName))
+          if (
+            !isDefined(companyDomainName) ||
+            !isWorkDomain(companyDomainName)
+          ) {
             return undefined;
+          }
 
           return {
             domainName: companyDomainName,
             createdBySource: source,
-            createdByWorkspaceMember: connectedAccount.accountOwner,
+            createdByWorkspaceMember: accountOwner,
             createdByContext: {
               provider: connectedAccount.provider,
             },
@@ -285,9 +354,86 @@ export class CreateCompanyAndPersonService {
     return {
       contactsThatNeedPersonCreate,
       contactsThatNeedPersonRestore,
+      peopleToEnrichNames,
       workDomainNamesToCreate,
       shouldCreateOrRestorePeopleByHandleMap,
     };
+  }
+
+  private computePeopleToEnrichNames(
+    uniqueContacts: Contact[],
+    shouldCreateOrRestorePeopleByHandleMap: Map<
+      string,
+      { existingPerson: PersonWorkspaceEntity }
+    >,
+  ): { personId: string; name: FullNameMetadata }[] {
+    const enrichmentByPersonId = new Map<
+      string,
+      { firstName: string; lastName: string }
+    >();
+
+    for (const contact of uniqueContacts) {
+      const existingPerson = shouldCreateOrRestorePeopleByHandleMap.get(
+        contact.handle.toLowerCase(),
+      )?.existingPerson;
+
+      if (!isDefined(existingPerson)) {
+        continue;
+      }
+
+      // Soft-deleted matches were already restored earlier in this job
+      const existingSource = existingPerson.createdBy?.source;
+
+      if (
+        existingSource !== FieldActorSource.CALENDAR &&
+        existingSource !== FieldActorSource.EMAIL
+      ) {
+        continue;
+      }
+
+      const staged = enrichmentByPersonId.get(existingPerson.id);
+      const currentFirstName =
+        staged?.firstName ?? existingPerson.name?.firstName ?? '';
+      const currentLastName =
+        staged?.lastName ?? existingPerson.name?.lastName ?? '';
+      const firstNameIsEmpty = !isNonEmptyString(currentFirstName);
+      const lastNameIsEmpty = !isNonEmptyString(currentLastName);
+
+      if (!firstNameIsEmpty && !lastNameIsEmpty) {
+        continue;
+      }
+
+      const { firstName: parsedFirstName, lastName: parsedLastName } =
+        getFirstNameAndLastNameFromHandleAndDisplayName(
+          contact.handle,
+          contact.displayName,
+        );
+
+      const enrichedFirstName =
+        firstNameIsEmpty && isNonEmptyString(parsedFirstName)
+          ? parsedFirstName
+          : currentFirstName;
+      const enrichedLastName =
+        lastNameIsEmpty && isNonEmptyString(parsedLastName)
+          ? parsedLastName
+          : currentLastName;
+
+      if (
+        enrichedFirstName === currentFirstName &&
+        enrichedLastName === currentLastName
+      ) {
+        continue;
+      }
+
+      enrichmentByPersonId.set(existingPerson.id, {
+        firstName: enrichedFirstName,
+        lastName: enrichedLastName,
+      });
+    }
+
+    return Array.from(enrichmentByPersonId.entries()).map(
+      ([personId, name]) => ({ personId, name }),
+    );
   }
 
   formatPeopleToCreateFromContacts({
@@ -364,8 +510,9 @@ export class CreateCompanyAndPersonService {
         handle.toLowerCase(),
       )?.existingPerson;
 
-      if (!isDefined(existingPerson) || isNull(existingPerson.deletedAt))
+      if (!isDefined(existingPerson) || isNull(existingPerson.deletedAt)) {
         continue;
+      }
 
       const companyId = companiesMap[getDomainNameFromHandle(handle)];
 

@@ -1,11 +1,11 @@
-import styled from '@emotion/styled';
+import { styled } from '@linaria/react';
 
 import { useObjectMetadataItems } from '@/object-metadata/hooks/useObjectMetadataItems';
 import { type FieldMetadataItem } from '@/object-metadata/types/FieldMetadataItem';
+import { SettingsDataModelPreviewMiniCard } from '@/settings/data-model/components/SettingsDataModelPreviewMiniCard';
 import { SettingsDataModelRelationFieldPreview } from '@/settings/data-model/fields/preview/components/SettingsDataModelRelationFieldPreview';
 import { SettingsDataModelObjectPreview } from '@/settings/data-model/objects/components/SettingsDataModelObjectSummary';
 import { isDefined } from 'twenty-shared/utils';
-import { Card, CardContent } from 'twenty-ui/layout';
 
 export type SettingsDataModelRelationFieldPreviewSubWidgetProps = {
   fieldMetadataItem: Pick<
@@ -14,19 +14,15 @@ export type SettingsDataModelRelationFieldPreviewSubWidgetProps = {
   >;
   objectNameSingulars: string[];
   fieldPreviewTargetObjectNameSingular: string;
-  shrink?: boolean;
   withFieldLabel?: boolean;
   className?: string;
   pluralizeLabel?: boolean;
 };
 
-const StyledCard = styled(Card)`
-  border-radius: ${({ theme }) => theme.border.radius.md};
-  color: ${({ theme }) => theme.font.color.primary};
-`;
-
-const StyledCardContent = styled(CardContent)`
-  padding: ${({ theme }) => theme.spacing(2)};
+const StyledCardContainer = styled.div`
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
 `;
 
 export const SettingsDataModelRelationFieldPreviewSubWidget = ({
@@ -34,7 +30,6 @@ export const SettingsDataModelRelationFieldPreviewSubWidget = ({
   fieldMetadataItem,
   objectNameSingulars,
   fieldPreviewTargetObjectNameSingular,
-  shrink,
   withFieldLabel = true,
   pluralizeLabel = false,
 }: SettingsDataModelRelationFieldPreviewSubWidgetProps) => {
@@ -47,21 +42,24 @@ export const SettingsDataModelRelationFieldPreviewSubWidget = ({
     .filter(isDefined);
 
   return (
-    <StyledCard className={className} fullWidth>
-      <StyledCardContent>
-        <SettingsDataModelObjectPreview
-          objectMetadataItems={targetObjectMetadataItems}
-          pluralizeLabel={pluralizeLabel}
-        />
+    <StyledCardContainer className={className}>
+      <SettingsDataModelPreviewMiniCard
+        isFramed
+        header={
+          <SettingsDataModelObjectPreview
+            objectMetadataItems={targetObjectMetadataItems}
+            pluralizeLabel={pluralizeLabel}
+          />
+        }
+      >
         <SettingsDataModelRelationFieldPreview
           fieldMetadataItem={fieldMetadataItem}
           relationTargetObjectNameSingular={
             fieldPreviewTargetObjectNameSingular
           }
-          shrink={shrink}
           withFieldLabel={withFieldLabel}
         />
-      </StyledCardContent>
-    </StyledCard>
+      </SettingsDataModelPreviewMiniCard>
+    </StyledCardContainer>
   );
 };

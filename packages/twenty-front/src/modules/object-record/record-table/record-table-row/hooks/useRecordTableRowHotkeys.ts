@@ -1,33 +1,34 @@
-import { useOpenRecordInCommandMenu } from '@/command-menu/hooks/useOpenRecordInCommandMenu';
+import { useOpenRecordInSidePanel } from '@/side-panel/hooks/useOpenRecordInSidePanel';
 import { useRecordTableContextOrThrow } from '@/object-record/record-table/contexts/RecordTableContext';
 import { useRecordTableRowContextOrThrow } from '@/object-record/record-table/contexts/RecordTableRowContext';
-import { useResetTableRowSelection } from '@/object-record/record-table/hooks/internal/useResetTableRowSelection';
-import { useSelectAllRows } from '@/object-record/record-table/hooks/internal/useSelectAllRows';
+import { useResetRecordSelection } from '@/object-record/record-selection/hooks/useResetRecordSelection';
+import { useRecordTableSelectAllHotkeys } from '@/object-record/record-table/hooks/useRecordTableSelectAllHotkeys';
 import { useActiveRecordTableRow } from '@/object-record/record-table/hooks/useActiveRecordTableRow';
 import { useFocusedRecordTableRow } from '@/object-record/record-table/hooks/useFocusedRecordTableRow';
 import { useFocusRecordTableCell } from '@/object-record/record-table/record-table-cell/hooks/useFocusRecordTableCell';
 import { getRecordTableCellFocusId } from '@/object-record/record-table/record-table-cell/utils/getRecordTableCellFocusId';
-import { useSetCurrentRowSelected } from '@/object-record/record-table/record-table-row/hooks/useSetCurrentRowSelected';
-import { isAtLeastOneTableRowSelectedSelector } from '@/object-record/record-table/record-table-row/states/isAtLeastOneTableRowSelectedSelector';
+import { useToggleRecordSelection } from '@/object-record/record-selection/hooks/useToggleRecordSelection';
 import { isRecordTableRowFocusActiveComponentState } from '@/object-record/record-table/states/isRecordTableRowFocusActiveComponentState';
 import { usePushFocusItemToFocusStack } from '@/ui/utilities/focus/hooks/usePushFocusItemToFocusStack';
 import { FocusComponentType } from '@/ui/utilities/focus/types/FocusComponentType';
 import { useHotkeysOnFocusedElement } from '@/ui/utilities/hotkey/hooks/useHotkeysOnFocusedElement';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
-import { useSetRecoilComponentState } from '@/ui/utilities/state/component-state/hooks/useSetRecoilComponentState';
+import { useSetAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentState';
 import { Key } from 'ts-key-enum';
+import { isDefined } from 'twenty-shared/utils';
+import { useGetRecordTableRowIndex } from '@/object-record/record-table/record-table-row/hooks/useGetRecordTableRowIndex';
 
 export const useRecordTableRowHotkeys = (focusId: string) => {
-  const { isSelected, recordId, objectNameSingular, rowIndex } =
-    useRecordTableRowContextOrThrow();
+  const { recordId, objectNameSingular } = useRecordTableRowContextOrThrow();
 
-  const { setCurrentRowSelected } = useSetCurrentRowSelected();
+  const { getRecordTableRowIndex } = useGetRecordTableRowIndex();
 
-  const { openRecordInCommandMenu } = useOpenRecordInCommandMenu();
+  const { toggleRecordSelection } = useToggleRecordSelection();
+
+  const { openRecordInSidePanel } = useOpenRecordInSidePanel();
 
   const { activateRecordTableRow } = useActiveRecordTableRow();
 
-  const setIsRowFocusActive = useSetRecoilComponentState(
+  const setIsRecordTableRowFocusActive = useSetAtomComponentState(
     isRecordTableRowFocusActiveComponentState,
   );
 
@@ -38,30 +39,35 @@ export const useRecordTableRowHotkeys = (focusId: string) => {
   const { recordTableId } = useRecordTableContextOrThrow();
 
   const handleSelectRow = () => {
-    setCurrentRowSelected({
-      newSelectedState: !isSelected,
-    });
+    toggleRecordSelection({ recordId });
   };
 
   const handleSelectRowWithShift = () => {
-    setCurrentRowSelected({
-      newSelectedState: !isSelected,
-      shouldSelectRange: true,
-    });
+    toggleRecordSelection({ recordId, shouldSelectRange: true });
   };
 
-  const handleOpenRecordInCommandMenu = () => {
-    openRecordInCommandMenu({
+  const handleOpenRecordInSidePanel = () => {
+    openRecordInSidePanel({
       recordId: recordId,
       objectNameSingular: objectNameSingular,
       isNewRecord: false,
     });
 
-    activateRecordTableRow(rowIndex);
+    const rowIndex = getRecordTableRowIndex();
+
+    if (isDefined(rowIndex)) {
+      activateRecordTableRow(rowIndex);
+    }
   };
 
   const handleEnterRow = () => {
-    setIsRowFocusActive(false);
+    const rowIndex = getRecordTableRowIndex();
+
+    if (!isDefined(rowIndex)) {
+      return;
+    }
+
+    setIsRecordTableRowFocusActive(false);
     const cellPosition = {
       row: rowIndex,
       column: 0,
@@ -82,19 +88,13 @@ export const useRecordTableRowHotkeys = (focusId: string) => {
     });
   };
 
-  const { resetTableRowSelection } = useResetTableRowSelection(recordTableId);
+  const { resetRecordSelection } = useResetRecordSelection(recordTableId);
 
   const { unfocusRecordTableRow } = useFocusedRecordTableRow(recordTableId);
 
-  const isAtLeastOneRecordSelected = useRecoilComponentValue(
-    isAtLeastOneTableRowSelectedSelector,
-  );
-
   const handleEscape = () => {
     unfocusRecordTableRow();
-    if (isAtLeastOneRecordSelected) {
-      resetTableRowSelection();
-    }
+    resetRecordSelection();
   };
 
   useHotkeysOnFocusedElement({
@@ -113,9 +113,9 @@ export const useRecordTableRowHotkeys = (focusId: string) => {
 
   useHotkeysOnFocusedElement({
     keys: [`${Key.Control}+${Key.Enter}`, `${Key.Meta}+${Key.Enter}`],
-    callback: handleOpenRecordInCommandMenu,
+    callback: handleOpenRecordInSidePanel,
     focusId,
-    dependencies: [handleOpenRecordInCommandMenu],
+    dependencies: [handleOpenRecordInSidePanel],
   });
 
   useHotkeysOnFocusedElement({
@@ -132,19 +132,5 @@ export const useRecordTableRowHotkeys = (focusId: string) => {
     dependencies: [handleEscape],
   });
 
-  const { selectAllRows } = useSelectAllRows();
-
-  const handleSelectAllRows = () => {
-    selectAllRows();
-  };
-
-  useHotkeysOnFocusedElement({
-    keys: ['ctrl+a,meta+a'],
-    callback: handleSelectAllRows,
-    focusId,
-    dependencies: [handleSelectAllRows],
-    options: {
-      enableOnFormTags: false,
-    },
-  });
+  useRecordTableSelectAllHotkeys({ focusId });
 };

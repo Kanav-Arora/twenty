@@ -1,8 +1,9 @@
 import { SettingsTextInput } from '@/ui/input/components/SettingsTextInput';
-import styled from '@emotion/styled';
+import { styled } from '@linaria/react';
 import { useLingui } from '@lingui/react/macro';
-import { IconCopy } from 'twenty-ui/display';
-import { Button } from 'twenty-ui/input';
+import { IconCopy } from 'twenty-ui/icon';
+import { Button } from 'twenty-ui/primitives/input';
+import { themeCssVariables } from 'twenty-ui/theme';
 import { useCopyToClipboard } from '~/hooks/useCopyToClipboard';
 
 const StyledContainer = styled.div`
@@ -12,7 +13,7 @@ const StyledContainer = styled.div`
 
 const StyledLinkContainer = styled.div`
   flex: 1;
-  margin-right: ${({ theme }) => theme.spacing(2)};
+  margin-right: ${themeCssVariables.spacing[2]};
 `;
 
 type ApiKeyInputProps = { apiKey: string };
@@ -30,12 +31,11 @@ export const ApiKeyInput = ({ apiKey }: ApiKeyInputProps) => {
         />
       </StyledLinkContainer>
       <Button
-        Icon={IconCopy}
-        title={t`Copy`}
+        startIcon={<IconCopy />}
         onClick={() => {
           copyToClipboard(apiKey, t`API Key copied to clipboard`);
         }}
-      />
+      >{t`Copy`}</Button>
     </StyledContainer>
   );
 };

@@ -1,22 +1,24 @@
 import { SettingsAdminHealthAccountSyncCountersTable } from '@/settings/admin-panel/health-status/components/SettingsAdminHealthAccountSyncCountersTable';
 import { SettingsAdminIndicatorHealthContext } from '@/settings/admin-panel/health-status/contexts/SettingsAdminIndicatorHealthContext';
-import styled from '@emotion/styled';
-import { t } from '@lingui/core/macro';
+import { styled } from '@linaria/react';
 import { useContext } from 'react';
-import { AdminPanelHealthServiceStatus } from '~/generated-metadata/graphql';
+import { themeCssVariables } from 'twenty-ui/theme';
+import { AdminPanelHealthServiceStatus } from '~/generated-admin/graphql';
+import { useLingui } from '@lingui/react/macro';
 
 const StyledErrorMessage = styled.div`
-  color: ${({ theme }) => theme.color.red};
-  margin-top: ${({ theme }) => theme.spacing(2)};
+  color: ${themeCssVariables.color.red};
+  margin-top: ${themeCssVariables.spacing[2]};
 `;
 
 const StyledContainer = styled.div`
   display: flex;
   flex-direction: column;
-  gap: ${({ theme }) => theme.spacing(8)};
+  gap: ${themeCssVariables.spacing[8]};
 `;
 
 export const SettingsAdminConnectedAccountHealthStatus = () => {
+  const { t } = useLingui();
   const { indicatorHealth } = useContext(SettingsAdminIndicatorHealthContext);
   const details = indicatorHealth.details;
   if (!details) {

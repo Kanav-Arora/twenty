@@ -1,29 +1,32 @@
 import { SettingsRolePermissions } from '@/settings/roles/role-permissions/components/SettingsRolePermissions';
 import { settingsDraftRoleFamilyState } from '@/settings/roles/states/settingsDraftRoleFamilyState';
-import { type Meta, type StoryObj } from '@storybook/react';
-import { useSetRecoilState } from 'recoil';
+import { useSetAtomFamilyState } from '@/ui/utilities/state/jotai/hooks/useSetAtomFamilyState';
+import { type Meta, type StoryObj } from '@storybook/react-vite';
+import { expect, within } from 'storybook/test';
 import { isDefined } from 'twenty-shared/utils';
-import { ComponentDecorator, RouterDecorator } from 'twenty-ui/testing';
-import { I18nFrontDecorator } from '~/testing/decorators/I18nFrontDecorator';
-import { getRolesMock } from '~/testing/mock-data/roles';
+import { ComponentDecorator } from 'twenty-ui/testing';
+import { mockedRoles } from '~/testing/mock-data/generated/metadata/roles/mock-roles-data';
+import { MemoryRouterDecorator } from '~/testing/decorators/MemoryRouterDecorator';
 
 const SettingsRolePermissionsWrapper = (
   args: React.ComponentProps<typeof SettingsRolePermissions>,
 ) => {
-  const setDraftRole = useSetRecoilState(
-    settingsDraftRoleFamilyState(args.roleId),
+  const setSettingsDraftRole = useSetAtomFamilyState(
+    settingsDraftRoleFamilyState,
+    args.roleId,
   );
 
-  const role = getRolesMock().find((role) => role.id === args.roleId);
+  const role = mockedRoles.find((role) => role.id === args.roleId);
 
   if (isDefined(role)) {
-    setDraftRole(role);
+    setSettingsDraftRole(role.manifest);
   }
 
   return (
     <SettingsRolePermissions
       roleId={args.roleId}
-      isEditable={args.isEditable}
+      areRecordPermissionsEditable={args.areRecordPermissionsEditable}
+      arePermissionFlagsEditable={args.arePermissionFlagsEditable}
     />
   );
 };
@@ -31,7 +34,7 @@ const SettingsRolePermissionsWrapper = (
 const meta: Meta<typeof SettingsRolePermissionsWrapper> = {
   title: 'Modules/Settings/Roles/RolePermissions/SettingsRolePermissions',
   component: SettingsRolePermissionsWrapper,
-  decorators: [RouterDecorator, ComponentDecorator, I18nFrontDecorator],
+  decorators: [MemoryRouterDecorator, ComponentDecorator],
 };
 
 export default meta;
@@ -39,21 +42,38 @@ type Story = StoryObj<typeof SettingsRolePermissionsWrapper>;
 
 export const Default: Story = {
   args: {
-    roleId: '1',
-    isEditable: true,
+    roleId: mockedRoles[0].id,
+    areRecordPermissionsEditable: true,
+    arePermissionFlagsEditable: true,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const settingsPages = await canvas.findByRole('link', {
+      name: /Settings pages/,
+    });
+
+    await expect(
+      within(settingsPages).getByText('All, including later ones'),
+    ).toBeVisible();
+    await expect(canvas.getByRole('link', { name: /Actions/ })).toBeVisible();
+    await expect(
+      canvas.getByRole('switch', { name: 'All apps' }),
+    ).toBeChecked();
   },
 };
 
 export const ReadOnly: Story = {
   args: {
-    roleId: '1',
-    isEditable: false,
+    roleId: mockedRoles[0].id,
+    areRecordPermissionsEditable: false,
+    arePermissionFlagsEditable: false,
   },
 };
 
 export const PendingRole: Story = {
   args: {
     roleId: 'newRoleId',
-    isEditable: true,
+    areRecordPermissionsEditable: true,
+    arePermissionFlagsEditable: true,
   },
 };

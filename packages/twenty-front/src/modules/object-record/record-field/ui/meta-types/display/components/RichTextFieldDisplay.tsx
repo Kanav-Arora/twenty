@@ -1,12 +1,9 @@
 import { useRichTextFieldDisplay } from '@/object-record/record-field/ui/meta-types/hooks/useRichTextFieldDisplay';
-import { getFirstNonEmptyLineOfRichText } from '@/ui/input/editor/utils/getFirstNonEmptyLineOfRichText';
+import { getRichTextFieldTextLines } from '@/object-record/record-field/ui/utils/getRichTextFieldTextLines';
+import { TextDisplay } from '@/ui/field/display/components/TextDisplay/TextDisplay';
 
 export const RichTextFieldDisplay = () => {
   const { fieldValue } = useRichTextFieldDisplay();
 
-  return (
-    <div>
-      <span>{getFirstNonEmptyLineOfRichText(fieldValue)}</span>
-    </div>
-  );
+  return <TextDisplay text={getRichTextFieldTextLines(fieldValue)[0] ?? ''} />;
 };

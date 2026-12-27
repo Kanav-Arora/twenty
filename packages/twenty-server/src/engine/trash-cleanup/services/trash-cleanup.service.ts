@@ -6,7 +6,9 @@ import { In, LessThan } from 'typeorm';
 import { WorkspaceManyOrAllFlatEntityMapsCacheService } from 'src/engine/metadata-modules/flat-entity/services/workspace-many-or-all-flat-entity-maps-cache.service';
 import { TRASH_CLEANUP_BATCH_SIZE } from 'src/engine/trash-cleanup/constants/trash-cleanup-batch-size.constant';
 import { TRASH_CLEANUP_MAX_RECORDS_PER_WORKSPACE } from 'src/engine/trash-cleanup/constants/trash-cleanup-max-records-per-workspace.constant';
-import { TwentyORMGlobalManager } from 'src/engine/twenty-orm/twenty-orm-global.manager';
+import { computeTrashCleanupCutoffDate } from 'src/engine/trash-cleanup/utils/compute-trash-cleanup-cutoff-date.util';
+import { WorkspaceOrmManager } from 'src/engine/twenty-orm/workspace-orm.manager';
+import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
 
 export type TrashCleanupInput = {
   workspaceId: string;
@@ -22,7 +24,7 @@ export class TrashCleanupService {
 
   constructor(
     private readonly flatEntityMapsCacheService: WorkspaceManyOrAllFlatEntityMapsCacheService,
-    private readonly twentyORMGlobalManager: TwentyORMGlobalManager,
+    private readonly workspaceOrmManager: WorkspaceOrmManager,
   ) {}
 
   async cleanupWorkspaceTrash(input: TrashCleanupInput): Promise<number> {
@@ -36,7 +38,9 @@ export class TrashCleanupService {
         },
       );
 
-    const objectNames = Object.values(flatObjectMetadataMaps.byId ?? {})
+    const objectNames = Object.values(
+      flatObjectMetadataMaps.byUniversalIdentifier ?? {},
+    )
       .map((metadata) => metadata?.nameSingular)
       .filter(isDefined);
 
@@ -46,7 +50,10 @@ export class TrashCleanupService {
       return 0;
     }
 
-    const cutoffDate = this.calculateCutoffDate(trashRetentionDays);
+    const cutoffDate = computeTrashCleanupCutoffDate({
+      now: new Date(),
+      trashRetentionDays,
+    });
     let deletedCount = 0;
 
     for (const objectName of objectNames) {
@@ -96,49 +103,41 @@ export class TrashCleanupService {
       return 0;
     }
 
-    const repository =
-      await this.twentyORMGlobalManager.getRepositoryForWorkspace(
-        workspaceId,
-        objectName,
-        { shouldBypassPermissionChecks: true },
-      );
+    const authContext = buildSystemAuthContext(workspaceId);
 
-    let deleted = 0;
+    return this.workspaceOrmManager.executeInWorkspaceContext(async () => {
+      const repository =
+        this.workspaceOrmManager.getRepositoryWithoutPermissionChecks(
+          objectName,
+        );
 
-    while (deleted < remainingQuota) {
-      const take = Math.min(this.batchSize, remainingQuota - deleted);
+      let deleted = 0;
 
-      const recordsToDelete = await repository.find({
-        withDeleted: true,
-        select: ['id'],
-        where: {
-          deletedAt: LessThan(cutoffDate),
-        },
-        order: { deletedAt: 'ASC' },
-        take,
-        loadEagerRelations: false,
-      });
+      while (deleted < remainingQuota) {
+        const take = Math.min(this.batchSize, remainingQuota - deleted);
 
-      if (recordsToDelete.length === 0) {
-        break;
+        const recordsToDelete = await repository.find({
+          withDeleted: true,
+          select: ['id'],
+          where: {
+            deletedAt: LessThan(cutoffDate),
+          },
+          order: { deletedAt: 'ASC' },
+          take,
+        });
+
+        if (recordsToDelete.length === 0) {
+          break;
+        }
+
+        await repository.delete({
+          id: In(recordsToDelete.map((record) => record.id)),
+        });
+
+        deleted += recordsToDelete.length;
       }
 
-      await repository.delete({
-        id: In(recordsToDelete.map((record) => record.id)),
-      });
-
-      deleted += recordsToDelete.length;
-    }
-
-    return deleted;
-  }
-
-  private calculateCutoffDate(trashRetentionDays: number): Date {
-    const cutoffDate = new Date();
-
-    cutoffDate.setUTCHours(0, 0, 0, 0);
-    cutoffDate.setDate(cutoffDate.getDate() - trashRetentionDays + 1);
-
-    return cutoffDate;
+      return deleted;
+    }, authContext);
   }
 }

@@ -1,5 +1,6 @@
 import { type FlatObjectMetadata } from 'src/engine/metadata-modules/flat-object-metadata/types/flat-object-metadata.type';
 import { type ObjectMetadataDTO } from 'src/engine/metadata-modules/object-metadata/dtos/object-metadata.dto';
+import { resolveEffectiveFlatEntityProperty } from 'src/engine/metadata-modules/overrides/utils/resolve-effective-flat-entity-property.util';
 
 export const fromFlatObjectMetadataToObjectMetadataDto = (
   flatObjectMetadata: FlatObjectMetadata,
@@ -7,19 +8,23 @@ export const fromFlatObjectMetadataToObjectMetadataDto = (
   const {
     createdAt,
     updatedAt,
+    color,
     description,
     icon,
-    standardOverrides,
+    overrides,
     shortcut,
     duplicateCriteria,
     id,
-    isActive,
-    isCustom,
+    universalIdentifier,
     isLabelSyncedWithName,
     isRemote,
     isSearchable,
+    openRecordIn,
+    disabledObjectPermissionActions,
     isSystem,
-    isUIReadOnly,
+    isAuditLogged,
+    isUIEditable,
+    isUICreatable,
     labelPlural,
     labelSingular,
     namePlural,
@@ -27,17 +32,27 @@ export const fromFlatObjectMetadataToObjectMetadataDto = (
     workspaceId,
     imageIdentifierFieldMetadataId,
     labelIdentifierFieldMetadataId,
+    applicationId,
   } = flatObjectMetadata;
 
   return {
     id,
-    isActive,
-    isCustom,
+    universalIdentifier,
+    isActive: resolveEffectiveFlatEntityProperty({
+      metadataName: 'objectMetadata',
+      flatEntity: flatObjectMetadata,
+      property: 'isActive',
+    }),
     isLabelSyncedWithName,
     isRemote,
     isSearchable,
+    openRecordIn,
+    disabledObjectPermissionActions,
     isSystem,
-    isUIReadOnly,
+    isAuditLogged,
+    isUIEditable,
+    isUICreatable,
+    isUIReadOnly: !isUIEditable,
     labelPlural,
     labelSingular,
     namePlural,
@@ -47,10 +62,12 @@ export const fromFlatObjectMetadataToObjectMetadataDto = (
     labelIdentifierFieldMetadataId,
     createdAt: new Date(createdAt),
     updatedAt: new Date(updatedAt),
+    color: color ?? undefined,
     description: description ?? undefined,
     icon: icon ?? undefined,
-    standardOverrides: standardOverrides ?? undefined,
+    overrides: overrides ?? undefined,
     shortcut: shortcut ?? undefined,
     duplicateCriteria: duplicateCriteria ?? undefined,
+    applicationId,
   };
 };

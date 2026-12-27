@@ -1,78 +1,43 @@
-import { useTheme } from '@emotion/react';
-import styled from '@emotion/styled';
-import { isDefined } from 'twenty-shared/utils';
-import { Banner, IconChevronDown, IconInfoCircle } from 'twenty-ui/display';
+import { styled } from '@linaria/react';
+import { InlineBanner } from 'twenty-ui/components/feedback';
+import { ExpansionChevron } from 'twenty-ui/icon';
+import { Collapsible } from 'twenty-ui/primitives/layout';
+import { themeCssVariables, useTheme } from 'twenty-ui/theme';
 
-const StyledBanner = styled(Banner)<{ allMatched: boolean }>`
-  background: ${({ allMatched, theme }) =>
-    allMatched ? theme.accent.secondary : theme.background.transparent.light};
-  border-radius: ${({ theme }) => theme.spacing(2)};
-  padding: ${({ theme }) => theme.spacing(2) + ' ' + theme.spacing(2.5)};
+const StyledTriggerButton = styled.button`
+  align-items: center;
+  display: flex;
+  gap: ${themeCssVariables.spacing[2]};
+  text-align: start;
+  width: 100%;
 `;
 
-const StyledText = styled.div<{ allMatched: boolean }>`
-  color: ${({ allMatched, theme }) =>
-    allMatched ? theme.color.blue : theme.font.color.secondary};
+const StyledText = styled.span`
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 `;
 
-const StyledTransitionedIconChevronDown = styled(IconChevronDown)<{
-  isExpanded: boolean;
+type UnmatchColumnBannerProps = {
+  message: string;
   allMatched: boolean;
-}>`
-  color: ${({ allMatched, theme }) =>
-    allMatched ? theme.color.blue : theme.font.color.secondary};
-  transform: ${({ isExpanded }) =>
-    isExpanded ? 'rotate(180deg)' : 'rotate(0deg)'};
-  transition: ${({ theme }) =>
-    `transform ${theme.animation.duration.normal}s ease`};
-  cursor: pointer;
-`;
-
-const StyledClickableContainer = styled.div`
-  cursor: pointer;
-  display: flex;
-
-  flex-direction: row;
-  width: 100%;
-  justify-content: center;
-  align-items: center;
-`;
+  isExpanded: boolean;
+};
 
 export const UnmatchColumnBanner = ({
   message,
-  isExpanded,
-  buttonOnClick,
   allMatched,
-}: {
-  message: string;
-  isExpanded: boolean;
-  buttonOnClick?: () => void;
-  allMatched: boolean;
-}) => {
+  isExpanded,
+}: UnmatchColumnBannerProps) => {
   const theme = useTheme();
 
   return (
-    <StyledBanner allMatched={allMatched}>
-      <IconInfoCircle
-        color={allMatched ? theme.color.blue : theme.font.color.secondary}
-        size={theme.icon.size.md}
-      />
-      {isDefined(buttonOnClick) ? (
-        <StyledClickableContainer onClick={buttonOnClick}>
-          <StyledText allMatched={allMatched}>{message}</StyledText>
-          <StyledTransitionedIconChevronDown
-            isExpanded={isExpanded}
-            allMatched={allMatched}
-            size={theme.icon.size.md}
-          />
-        </StyledClickableContainer>
-      ) : (
-        <StyledText allMatched={allMatched}>{message}</StyledText>
-      )}
-    </StyledBanner>
+    <InlineBanner embedded color={allMatched ? 'blue' : 'gray'}>
+      <Collapsible.Trigger render={<StyledTriggerButton />}>
+        <StyledText>{message}</StyledText>
+        <ExpansionChevron isExpanded={isExpanded} size={theme.icon.size.md} />
+      </Collapsible.Trigger>
+    </InlineBanner>
   );
 };

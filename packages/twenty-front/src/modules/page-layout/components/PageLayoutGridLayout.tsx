@@ -1,65 +1,121 @@
+import { DashboardWidgetLoadingEffect } from '@/page-layout/components/DashboardWidgetLoadingEffect';
+import { DeferredDashboardWidget } from '@/page-layout/components/DeferredDashboardWidget';
 import { PageLayoutGridLayoutDragSelector } from '@/page-layout/components/PageLayoutGridLayoutDragSelector';
 import { PageLayoutGridOverlay } from '@/page-layout/components/PageLayoutGridOverlay';
 import { PageLayoutGridResizeHandle } from '@/page-layout/components/PageLayoutGridResizeHandle';
+import { ReactGridLayoutCardWrapper } from '@/page-layout/components/ReactGridLayoutCardWrapper';
 import { EMPTY_LAYOUT } from '@/page-layout/constants/EmptyLayout';
 import {
   PAGE_LAYOUT_CONFIG,
   type PageLayoutBreakpoint,
 } from '@/page-layout/constants/PageLayoutBreakpoints';
-import { useCurrentPageLayout } from '@/page-layout/hooks/useCurrentPageLayout';
+import { PAGE_LAYOUT_GRID_ITEM_DRAGGING_Z_INDEX } from '@/page-layout/constants/PageLayoutGridItemDraggingZIndex';
+import { PAGE_LAYOUT_GRID_ITEM_Z_INDEX } from '@/page-layout/constants/PageLayoutGridItemZIndex';
+import { PAGE_LAYOUT_GRID_MARGIN } from '@/page-layout/constants/PageLayoutGridMargin';
+import { PAGE_LAYOUT_GRID_ROW_HEIGHT } from '@/page-layout/constants/PageLayoutGridRowHeight';
+import { useIsPageLayoutInEditMode } from '@/page-layout/hooks/useIsPageLayoutInEditMode';
+import { usePageLayoutGridCrossTabDrop } from '@/page-layout/hooks/usePageLayoutGridCrossTabDrop';
 import { usePageLayoutHandleLayoutChange } from '@/page-layout/hooks/usePageLayoutHandleLayoutChange';
-import { isPageLayoutInEditModeComponentState } from '@/page-layout/states/isPageLayoutInEditModeComponentState';
+import { usePageLayoutTabWithVisibleWidgetsOrThrow } from '@/page-layout/hooks/usePageLayoutTabWithVisibleWidgetsOrThrow';
+import { PageLayoutComponentInstanceContext } from '@/page-layout/states/contexts/PageLayoutComponentInstanceContext';
 import { pageLayoutCurrentBreakpointComponentState } from '@/page-layout/states/pageLayoutCurrentBreakpointComponentState';
 import { pageLayoutCurrentLayoutsComponentState } from '@/page-layout/states/pageLayoutCurrentLayoutsComponentState';
+import { pageLayoutDraggedAreaComponentState } from '@/page-layout/states/pageLayoutDraggedAreaComponentState';
+import { pageLayoutDraggingWidgetIdComponentState } from '@/page-layout/states/pageLayoutDraggingWidgetIdComponentState';
+import { pageLayoutResizingWidgetIdComponentState } from '@/page-layout/states/pageLayoutResizingWidgetIdComponentState';
+import { addPendingPlaceholderToLayouts } from '@/page-layout/utils/addPendingPlaceholderToLayouts';
+import { filterPendingPlaceholderFromLayouts } from '@/page-layout/utils/filterPendingPlaceholderFromLayouts';
+import { prepareGridLayoutItemsWithPlaceholders } from '@/page-layout/utils/prepareGridLayoutItemsWithPlaceholders';
 import { WidgetPlaceholder } from '@/page-layout/widgets/components/WidgetPlaceholder';
 import { WidgetRenderer } from '@/page-layout/widgets/components/WidgetRenderer';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
-import { useSetRecoilComponentState } from '@/ui/utilities/state/component-state/hooks/useSetRecoilComponentState';
-import { useIsFeatureEnabled } from '@/workspace/hooks/useIsFeatureEnabled';
-import styled from '@emotion/styled';
-import { useRef } from 'react';
+import { useLayoutRenderingContext } from '@/ui/layout/contexts/LayoutRenderingContext';
+import { TabListComponentInstanceContext } from '@/ui/layout/tab-list/states/contexts/TabListComponentInstanceContext';
+import { useAvailableComponentInstanceIdOrThrow } from '@/ui/utilities/state/component-state/hooks/useAvailableComponentInstanceIdOrThrow';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
+import { useSetAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentState';
+import { css } from '@linaria/core';
+import { styled } from '@linaria/react';
+import { useMemo, useState } from 'react';
 import {
+  type Layout,
   Responsive,
-  WidthProvider,
-  type ResponsiveProps,
+  type ResponsiveLayouts,
+  useContainerWidth,
+  verticalCompactor,
 } from 'react-grid-layout';
 import { isDefined } from 'twenty-shared/utils';
-import { FeatureFlagKey } from '~/generated/graphql';
+import { themeCssVariables } from 'twenty-ui/theme';
+import { PageLayoutType } from '~/generated-metadata/graphql';
+
+const disabledTransitionsClass = css`
+  .react-grid-layout {
+    transition: none !important;
+  }
+
+  .react-grid-item {
+    transition: none !important;
+  }
+
+  .react-grid-item.cssTransforms {
+    transition-property: none !important;
+  }
+`;
 
 const StyledGridContainer = styled.div`
-  background: ${({ theme }) => theme.background.primary};
   box-sizing: border-box;
   flex: 1;
   min-height: 100%;
+  padding: ${themeCssVariables.spacing[2]};
   position: relative;
-  padding: ${({ theme }) => theme.spacing(2)};
-  width: 100%;
   user-select: none;
+  width: 100%;
 
   .react-grid-placeholder {
-    background: ${({ theme }) => theme.adaptiveColors.blue3} !important;
+    background: ${themeCssVariables.accent.accent7} !important;
 
-    border-radius: ${({ theme }) => theme.border.radius.sm};
+    border-radius: ${themeCssVariables.border.radius.md};
   }
 
   .react-grid-item:not(.react-draggable-dragging) {
     user-select: auto;
   }
-`;
 
-type ExtendedResponsiveProps = ResponsiveProps & {
-  maxCols?: number;
-  preventCollision?: boolean;
-};
+  .react-grid-item {
+    z-index: ${PAGE_LAYOUT_GRID_ITEM_Z_INDEX};
+  }
 
-const ResponsiveGridLayout = WidthProvider(
-  Responsive,
-) as React.ComponentType<ExtendedResponsiveProps>;
+  .react-grid-item.react-draggable-dragging {
+    z-index: ${PAGE_LAYOUT_GRID_ITEM_DRAGGING_Z_INDEX};
+  }
 
-const StyledVerticalListContainer = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.spacing(2)};
+  .react-grid-item:hover .widget-card-resize-handle {
+    display: block !important;
+  }
+
+  @media print {
+    min-height: auto;
+    padding: 0;
+    user-select: auto;
+
+    .react-grid-layout {
+      height: auto !important;
+    }
+
+    // Keep react-grid-layout's inline size: resize-observed charts would re-measure mid-print and render blank.
+    .react-grid-item {
+      break-inside: avoid;
+      margin-bottom: ${themeCssVariables.spacing[4]};
+      page-break-inside: avoid;
+      position: static !important;
+      transform: none !important;
+    }
+
+    .react-grid-placeholder,
+    .react-resizable-handle,
+    .widget-card-resize-handle {
+      display: none !important;
+    }
+  }
 `;
 
 type PageLayoutGridLayoutProps = {
@@ -67,103 +123,199 @@ type PageLayoutGridLayoutProps = {
 };
 
 export const PageLayoutGridLayout = ({ tabId }: PageLayoutGridLayoutProps) => {
-  const isRecordPageEnabled = useIsFeatureEnabled(
-    FeatureFlagKey.IS_RECORD_PAGE_LAYOUT_ENABLED,
+  const pageLayoutId = useAvailableComponentInstanceIdOrThrow(
+    PageLayoutComponentInstanceContext,
   );
 
-  const setPageLayoutCurrentBreakpoint = useSetRecoilComponentState(
+  const tabListInstanceId = useAvailableComponentInstanceIdOrThrow(
+    TabListComponentInstanceContext,
+  );
+
+  const setPageLayoutCurrentBreakpoint = useSetAtomComponentState(
     pageLayoutCurrentBreakpointComponentState,
   );
 
-  const { handleLayoutChange } = usePageLayoutHandleLayoutChange();
-
-  const gridContainerRef = useRef<HTMLDivElement>(null);
-
-  const isPageLayoutInEditMode = useRecoilComponentValue(
-    isPageLayoutInEditModeComponentState,
+  const setPageLayoutDraggingWidgetId = useSetAtomComponentState(
+    pageLayoutDraggingWidgetIdComponentState,
   );
 
-  const pageLayoutCurrentLayouts = useRecoilComponentValue(
+  const setPageLayoutResizingWidgetId = useSetAtomComponentState(
+    pageLayoutResizingWidgetIdComponentState,
+  );
+
+  const { handleLayoutChange } = usePageLayoutHandleLayoutChange({
+    pageLayoutId,
+    tabListInstanceId,
+  });
+
+  const {
+    handleGridDrag,
+    handleGridDragStop,
+    consumeShouldIgnoreNextGridLayoutChange,
+  } = usePageLayoutGridCrossTabDrop({
+    tabId,
+  });
+
+  const {
+    width,
+    containerRef: gridContainerRef,
+    mounted,
+  } = useContainerWidth();
+
+  const isPageLayoutInEditMode = useIsPageLayoutInEditMode();
+  const { layoutType } = useLayoutRenderingContext();
+  const isDashboard = layoutType === PageLayoutType.DASHBOARD;
+  const [shouldLoadAllWidgets, setShouldLoadAllWidgets] = useState(
+    () =>
+      isPageLayoutInEditMode ||
+      (window.matchMedia?.('print')?.matches ?? false),
+  );
+
+  const pageLayoutCurrentLayouts = useAtomComponentStateValue(
     pageLayoutCurrentLayoutsComponentState,
   );
 
-  const { currentPageLayout } = useCurrentPageLayout();
+  const pageLayoutDraggedArea = useAtomComponentStateValue(
+    pageLayoutDraggedAreaComponentState,
+  );
+  const pageLayoutDraggingWidgetId = useAtomComponentStateValue(
+    pageLayoutDraggingWidgetIdComponentState,
+  );
 
-  const activeTab = currentPageLayout?.tabs.find((tab) => tab.id === tabId);
-
-  if (!isDefined(currentPageLayout) || !isDefined(activeTab)) {
-    return null;
-  }
+  const activeTab = usePageLayoutTabWithVisibleWidgetsOrThrow(tabId);
 
   const activeTabWidgets = activeTab.widgets;
 
   const isLayoutEmpty =
     !isDefined(activeTabWidgets) || activeTabWidgets.length === 0;
 
-  const layouts = isLayoutEmpty
+  const hasPendingPlaceholder = isDefined(pageLayoutDraggedArea);
+
+  const handleLayoutChangeWithoutPendingPlaceholder = (
+    currentLayout: Layout,
+    allLayouts: ResponsiveLayouts,
+  ) => {
+    if (consumeShouldIgnoreNextGridLayoutChange()) {
+      return;
+    }
+
+    handleLayoutChange(
+      currentLayout,
+      filterPendingPlaceholderFromLayouts(allLayouts),
+    );
+  };
+
+  const baseLayouts = isLayoutEmpty
     ? EMPTY_LAYOUT
     : (pageLayoutCurrentLayouts[tabId] ?? EMPTY_LAYOUT);
 
-  const Widgets = isLayoutEmpty ? (
-    <div key="empty-placeholder" data-select-disable="true">
-      <WidgetPlaceholder />
-    </div>
-  ) : (
-    activeTabWidgets?.map((widget) => (
-      <div key={widget.id} data-select-disable="true">
-        <WidgetRenderer widget={widget} />
-      </div>
-    ))
+  const layouts = hasPendingPlaceholder
+    ? addPendingPlaceholderToLayouts(baseLayouts, pageLayoutDraggedArea)
+    : baseLayouts;
+
+  const gridLayoutItems = useMemo(
+    () =>
+      prepareGridLayoutItemsWithPlaceholders(
+        activeTabWidgets,
+        hasPendingPlaceholder,
+      ),
+    [activeTabWidgets, hasPendingPlaceholder],
   );
 
-  return (
-    <>
-      <StyledGridContainer ref={gridContainerRef}>
-        {isPageLayoutInEditMode && (
-          <>
-            <PageLayoutGridOverlay />
-            <PageLayoutGridLayoutDragSelector
-              gridContainerRef={gridContainerRef}
-            />
-          </>
-        )}
+  const shouldDisableTransitions = !isDefined(pageLayoutDraggingWidgetId);
 
-        {isRecordPageEnabled &&
-        !isPageLayoutInEditMode &&
-        activeTab.layoutMode === 'vertical-list' ? (
-          <StyledVerticalListContainer>{Widgets}</StyledVerticalListContainer>
-        ) : (
-          <ResponsiveGridLayout
-            className="layout"
-            layouts={layouts}
-            breakpoints={PAGE_LAYOUT_CONFIG.breakpoints}
-            cols={PAGE_LAYOUT_CONFIG.columns}
-            rowHeight={55}
-            maxCols={12}
-            containerPadding={[0, 0]}
-            margin={[8, 8]}
-            isDraggable={isPageLayoutInEditMode}
-            isResizable={isPageLayoutInEditMode}
-            draggableHandle=".drag-handle"
-            compactType="vertical"
-            preventCollision={false}
-            resizeHandle={
-              isPageLayoutInEditMode ? (
+  return (
+    <StyledGridContainer
+      ref={gridContainerRef}
+      className={
+        shouldDisableTransitions ? disabledTransitionsClass : undefined
+      }
+    >
+      {isDashboard && !shouldLoadAllWidgets && (
+        <DashboardWidgetLoadingEffect
+          setShouldLoadAllWidgets={setShouldLoadAllWidgets}
+        />
+      )}
+      {isPageLayoutInEditMode && (
+        <>
+          <PageLayoutGridOverlay />
+          <PageLayoutGridLayoutDragSelector
+            gridContainerRef={gridContainerRef}
+          />
+        </>
+      )}
+
+      {mounted && (
+        <Responsive
+          className="layout"
+          width={width}
+          layouts={layouts}
+          breakpoints={PAGE_LAYOUT_CONFIG.breakpoints}
+          cols={PAGE_LAYOUT_CONFIG.columns}
+          rowHeight={PAGE_LAYOUT_GRID_ROW_HEIGHT}
+          containerPadding={[0, 0]}
+          margin={[PAGE_LAYOUT_GRID_MARGIN, PAGE_LAYOUT_GRID_MARGIN]}
+          compactor={verticalCompactor}
+          dragConfig={{
+            enabled: isPageLayoutInEditMode && !isLayoutEmpty,
+            handle: '.drag-handle',
+          }}
+          resizeConfig={{
+            enabled: isPageLayoutInEditMode && !isLayoutEmpty,
+            handles: ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'],
+            handleComponent:
+              isPageLayoutInEditMode && !isLayoutEmpty ? (
                 <PageLayoutGridResizeHandle />
-              ) : undefined
+              ) : undefined,
+          }}
+          onDragStart={(_layout, _oldItem, newItem) => {
+            if (isDefined(newItem)) {
+              setPageLayoutDraggingWidgetId(newItem.i);
             }
-            resizeHandles={['se']}
-            onLayoutChange={handleLayoutChange}
-            onBreakpointChange={(newBreakpoint) =>
-              setPageLayoutCurrentBreakpoint(
-                newBreakpoint as PageLayoutBreakpoint,
-              )
+          }}
+          onDrag={(_layout, _oldItem, _newItem, _placeholder, event) => {
+            handleGridDrag(event);
+          }}
+          onDragStop={(_layout, _oldItem, newItem, _placeholder, event) => {
+            if (isDefined(newItem)) {
+              handleGridDragStop(newItem.i, event);
             }
-          >
-            {Widgets}
-          </ResponsiveGridLayout>
-        )}
-      </StyledGridContainer>
-    </>
+            setPageLayoutDraggingWidgetId(null);
+          }}
+          onResizeStart={(_layout, _oldItem, newItem) => {
+            if (isDefined(newItem)) {
+              setPageLayoutResizingWidgetId(newItem.i);
+            }
+          }}
+          onResizeStop={() => {
+            setPageLayoutResizingWidgetId(null);
+          }}
+          onLayoutChange={handleLayoutChangeWithoutPendingPlaceholder}
+          onBreakpointChange={(newBreakpoint) =>
+            setPageLayoutCurrentBreakpoint(
+              newBreakpoint as PageLayoutBreakpoint,
+            )
+          }
+        >
+          {gridLayoutItems.map((item) => (
+            <ReactGridLayoutCardWrapper key={item.id}>
+              {item.type === 'placeholder' ? (
+                <WidgetPlaceholder />
+              ) : isDashboard ? (
+                <DeferredDashboardWidget
+                  shouldLoadImmediately={
+                    isPageLayoutInEditMode || shouldLoadAllWidgets
+                  }
+                >
+                  <WidgetRenderer widget={item.widget} />
+                </DeferredDashboardWidget>
+              ) : (
+                <WidgetRenderer widget={item.widget} />
+              )}
+            </ReactGridLayoutCardWrapper>
+          ))}
+        </Responsive>
+      )}
+    </StyledGridContainer>
   );
 };

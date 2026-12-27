@@ -1,38 +1,30 @@
-import {
-  TEST_NOT_EXISTING_VIEW_GROUP_ID,
-  TEST_VIEW_1_ID,
-} from 'test/integration/constants/test-view-ids.constants';
 import { createOneFieldMetadata } from 'test/integration/metadata/suites/field-metadata/utils/create-one-field-metadata.util';
 import { createOneObjectMetadata } from 'test/integration/metadata/suites/object-metadata/utils/create-one-object-metadata.util';
 import { deleteOneObjectMetadata } from 'test/integration/metadata/suites/object-metadata/utils/delete-one-object-metadata.util';
 import { updateOneObjectMetadata } from 'test/integration/metadata/suites/object-metadata/utils/update-one-object-metadata.util';
-import { makeRestAPIRequest } from 'test/integration/rest/utils/make-rest-api-request.util';
+import { destroyOneViewGroup } from 'test/integration/metadata/suites/view-group/utils/destroy-one-view-group.util';
+import { makeRestApiRequest } from 'test/integration/rest/utils/make-rest-api-request.util';
 import {
+  assertMetadataRestListResponse,
   assertRestApiErrorNotFoundResponse,
-  assertRestApiErrorResponse,
   assertRestApiSuccessfulResponse,
 } from 'test/integration/rest/utils/rest-test-assertions.util';
 import {
   createTestViewGroupWithRestApi,
   createTestViewWithRestApi,
-  deleteTestViewGroupWithRestApi,
 } from 'test/integration/rest/utils/view-rest-api.util';
-import { generateRecordName } from 'test/integration/utils/generate-record-name';
-import {
-  assertViewGroupStructure,
-  cleanupViewRecords,
-} from 'test/integration/utils/view-test.util';
+import { assertViewGroupStructure } from 'test/integration/utils/view-test.util';
+import { extractRecordIdsAndDatesAsExpectAny } from 'test/utils/extract-record-ids-and-dates-as-expect-any';
+import { jestExpectToBeDefined } from 'test/utils/jest-expect-to-be-defined.util.test';
 import { FieldMetadataType } from 'twenty-shared/types';
 
-import { type ViewGroupEntity } from 'src/engine/metadata-modules/view-group/entities/view-group.entity';
-import {
-  generateViewGroupExceptionMessage,
-  ViewGroupExceptionMessageKey,
-} from 'src/engine/metadata-modules/view-group/exceptions/view-group.exception';
+import { type ViewGroupDTO } from 'src/engine/metadata-modules/view-group/dtos/view-group.dto';
 
 describe('View Group REST API', () => {
   let testObjectMetadataId: string;
   let testFieldMetadataId: string;
+  let testViewId: string;
+  let testViewGroupId: string | undefined;
 
   beforeAll(async () => {
     const {
@@ -42,11 +34,11 @@ describe('View Group REST API', () => {
     } = await createOneObjectMetadata({
       expectToFail: false,
       input: {
-        nameSingular: 'myTestObject',
-        namePlural: 'myTestObjects',
-        labelSingular: 'My Test Object',
-        labelPlural: 'My Test Objects',
-        icon: 'Icon123',
+        nameSingular: 'testViewGroupObject',
+        namePlural: 'testViewGroupObjects',
+        labelSingular: 'Test View Group Object',
+        labelPlural: 'Test View Group Objects',
+        icon: 'IconGroup',
       },
     });
 
@@ -55,9 +47,14 @@ describe('View Group REST API', () => {
     const createFieldInput = {
       name: 'testField',
       label: 'Test Field',
-      type: FieldMetadataType.TEXT,
+      type: FieldMetadataType.SELECT,
       objectMetadataId: testObjectMetadataId,
       isLabelSyncedWithName: true,
+      options: [
+        { label: 'Option 1', value: 'OPTION_1', color: 'blue', position: 0 },
+        { label: 'Option 2', value: 'OPTION_2', color: 'red', position: 1 },
+        { label: 'Option 3', value: 'OPTION_3', color: 'green', position: 2 },
+      ],
     };
 
     const {
@@ -76,6 +73,14 @@ describe('View Group REST API', () => {
     });
 
     testFieldMetadataId = fieldMetadataId;
+
+    const testView = await createTestViewWithRestApi({
+      name: 'Test View for Group Integration',
+      objectMetadataId: testObjectMetadataId,
+      mainGroupByFieldMetadataId: testFieldMetadataId,
+    });
+
+    testViewId = testView.id;
   });
 
   afterAll(async () => {
@@ -94,127 +99,115 @@ describe('View Group REST API', () => {
     });
   });
 
-  beforeEach(async () => {
-    await cleanupViewRecords();
+  afterEach(async () => {
+    if (!testViewGroupId) {
+      return;
+    }
 
-    await createTestViewWithRestApi({
-      name: generateRecordName('Test View for Groups'),
-      objectMetadataId: testObjectMetadataId,
+    await destroyOneViewGroup({
+      input: {
+        id: testViewGroupId,
+      },
+      expectToFail: false,
     });
-  });
-
-  afterAll(async () => {
-    await cleanupViewRecords();
+    testViewGroupId = undefined;
   });
 
   describe('GET /metadata/viewGroups', () => {
-    it('should return empty array when no view groups exist', async () => {
-      const response = await makeRestAPIRequest({
-        method: 'get',
-        path: `/metadata/viewGroups?viewId=${TEST_VIEW_1_ID}`,
-        bearer: APPLE_JANE_ADMIN_ACCESS_TOKEN,
-      });
-
-      assertRestApiSuccessfulResponse(response);
-      expect(response.body).toEqual([]);
-    });
-
     it('should return all view groups for workspace when no viewId provided', async () => {
-      const response = await makeRestAPIRequest({
+      const response = await makeRestApiRequest({
         method: 'get',
         path: '/metadata/viewGroups',
         bearer: APPLE_JANE_ADMIN_ACCESS_TOKEN,
       });
 
-      assertRestApiSuccessfulResponse(response);
-      expect(Array.isArray(response.body)).toBe(true);
+      assertMetadataRestListResponse<ViewGroupDTO>(response);
     });
 
     it('should return view groups for a specific view after creating one', async () => {
-      const viewGroup = await createTestViewGroupWithRestApi({
-        fieldValue: 'test-field-value',
-        isVisible: true,
-        position: 0,
-        fieldMetadataId: testFieldMetadataId,
-      });
-
-      const response = await makeRestAPIRequest({
+      const response = await makeRestApiRequest({
         method: 'get',
-        path: `/metadata/viewGroups?viewId=${TEST_VIEW_1_ID}`,
+        path: `/metadata/viewGroups?viewId=${testViewId}`,
         bearer: APPLE_JANE_ADMIN_ACCESS_TOKEN,
       });
 
-      assertRestApiSuccessfulResponse(response);
-      expect(Array.isArray(response.body)).toBe(true);
-      expect(response.body).toHaveLength(1);
+      const returnedViewGroups =
+        assertMetadataRestListResponse<ViewGroupDTO>(response);
 
-      const returnedViewGroup = response.body[0];
+      expect(returnedViewGroups).toHaveLength(4);
+      // For a nullable field with three options, we expect groups for OPTION_1, OPTION_2, OPTION_3, and '' (empty string)
+      const expectedFieldValues = ['OPTION_1', 'OPTION_2', 'OPTION_3', ''];
 
-      assertViewGroupStructure(returnedViewGroup, {
-        id: viewGroup.id,
-        viewId: TEST_VIEW_1_ID,
-        fieldValue: 'test-field-value',
-        isVisible: true,
-        position: 0,
+      expectedFieldValues.forEach((expectedFieldValue) => {
+        const group = returnedViewGroups.find(
+          (group) => group.fieldValue === expectedFieldValue,
+        );
+
+        jestExpectToBeDefined(group);
+        expect(group.isVisible).toBe(true);
+        expect(group.viewId).toBe(testViewId);
       });
-
-      await deleteTestViewGroupWithRestApi(viewGroup.id);
     });
 
-    it('should return multiple view groups for a view', async () => {
-      const viewGroup1 = await createTestViewGroupWithRestApi({
-        fieldValue: 'group-1',
-        position: 0,
-        fieldMetadataId: testFieldMetadataId,
-      });
-
-      const viewGroup2 = await createTestViewGroupWithRestApi({
-        fieldValue: 'group-2',
-        position: 1,
-        fieldMetadataId: testFieldMetadataId,
-      });
-
-      const response = await makeRestAPIRequest({
+    it('paginates the position-ordered result in both directions', async () => {
+      const firstResponse = await makeRestApiRequest({
         method: 'get',
-        path: `/metadata/viewGroups?viewId=${TEST_VIEW_1_ID}`,
+        path: `/metadata/viewGroups?viewId=${testViewId}&limit=2`,
         bearer: APPLE_JANE_ADMIN_ACCESS_TOKEN,
       });
+      const firstPage =
+        assertMetadataRestListResponse<ViewGroupDTO>(firstResponse);
 
-      assertRestApiSuccessfulResponse(response);
-      expect(Array.isArray(response.body)).toBe(true);
-      expect(response.body).toHaveLength(2);
-
-      const group1 = response.body.find(
-        (group: ViewGroupEntity) => group.id === viewGroup1.id,
-      );
-      const group2 = response.body.find(
-        (group: ViewGroupEntity) => group.id === viewGroup2.id,
-      );
-
-      assertViewGroupStructure(group1, {
-        fieldValue: 'group-1',
-        position: 0,
+      expect(firstPage).toHaveLength(2);
+      expect(firstResponse.body.totalCount).toBe(4);
+      expect(firstResponse.body.pageInfo).toMatchObject({
+        hasNextPage: true,
+        hasPreviousPage: false,
       });
 
-      assertViewGroupStructure(group2, {
-        fieldValue: 'group-2',
-        position: 1,
+      const secondResponse = await makeRestApiRequest({
+        method: 'get',
+        path: `/metadata/viewGroups?viewId=${testViewId}&limit=2&starting_after=${firstResponse.body.pageInfo.endCursor}`,
+        bearer: APPLE_JANE_ADMIN_ACCESS_TOKEN,
+      });
+      const secondPage =
+        assertMetadataRestListResponse<ViewGroupDTO>(secondResponse);
+
+      expect(secondPage).toHaveLength(2);
+      expect(secondResponse.body.pageInfo).toMatchObject({
+        hasNextPage: false,
+        hasPreviousPage: true,
       });
 
-      await deleteTestViewGroupWithRestApi(viewGroup1.id);
-      await deleteTestViewGroupWithRestApi(viewGroup2.id);
+      const previousResponse = await makeRestApiRequest({
+        method: 'get',
+        path: `/metadata/viewGroups?viewId=${testViewId}&limit=2&ending_before=${secondResponse.body.pageInfo.startCursor}`,
+        bearer: APPLE_JANE_ADMIN_ACCESS_TOKEN,
+      });
+      const previousPage =
+        assertMetadataRestListResponse<ViewGroupDTO>(previousResponse);
+
+      expect(previousPage.map(({ id }) => id)).toEqual(
+        firstPage.map(({ id }) => id),
+      );
     });
   });
 
   describe('GET /metadata/viewGroups/:id', () => {
     it('should return a specific view group by id', async () => {
-      const viewGroup = await createTestViewGroupWithRestApi({
-        fieldValue: 'specific-group',
-        isVisible: false,
-        fieldMetadataId: testFieldMetadataId,
+      const viewGroupsFromViewResponse = await makeRestApiRequest({
+        method: 'get',
+        path: `/metadata/viewGroups?viewId=${testViewId}`,
+        bearer: APPLE_JANE_ADMIN_ACCESS_TOKEN,
       });
 
-      const response = await makeRestAPIRequest({
+      const viewGroup = assertMetadataRestListResponse<ViewGroupDTO>(
+        viewGroupsFromViewResponse,
+      ).find((group) => group.fieldValue === 'OPTION_1');
+
+      jestExpectToBeDefined(viewGroup);
+
+      const response = await makeRestApiRequest({
         method: 'get',
         path: `/metadata/viewGroups/${viewGroup.id}`,
         bearer: APPLE_JANE_ADMIN_ACCESS_TOKEN,
@@ -223,26 +216,25 @@ describe('View Group REST API', () => {
       assertRestApiSuccessfulResponse(response);
       assertViewGroupStructure(response.body, {
         id: viewGroup.id,
-        viewId: TEST_VIEW_1_ID,
-        fieldValue: 'specific-group',
-        isVisible: false,
+        viewId: testViewId,
+        fieldValue: 'OPTION_1',
+        isVisible: true,
       });
 
-      await deleteTestViewGroupWithRestApi(viewGroup.id);
+      testViewGroupId = viewGroup.id;
     });
   });
 
   describe('POST /metadata/viewGroups', () => {
     it('should create a new view group', async () => {
       const viewGroupData = {
-        viewId: TEST_VIEW_1_ID,
-        fieldMetadataId: testFieldMetadataId,
+        viewId: testViewId,
         fieldValue: 'new-group-value',
         isVisible: true,
         position: 5,
       };
 
-      const response = await makeRestAPIRequest({
+      const response = await makeRestApiRequest({
         method: 'post',
         path: '/metadata/viewGroups',
         body: viewGroupData,
@@ -251,23 +243,23 @@ describe('View Group REST API', () => {
 
       assertRestApiSuccessfulResponse(response, 201);
       assertViewGroupStructure(response.body, {
-        viewId: TEST_VIEW_1_ID,
+        viewId: testViewId,
         fieldValue: 'new-group-value',
         isVisible: true,
         position: 5,
       });
 
-      await deleteTestViewGroupWithRestApi(response.body.id);
+      testViewGroupId = response.body.id;
     });
 
     it('should create view group with minimal required fields', async () => {
       const viewGroupData = {
-        viewId: TEST_VIEW_1_ID,
+        viewId: testViewId,
         fieldMetadataId: testFieldMetadataId,
         fieldValue: 'minimal-group',
       };
 
-      const response = await makeRestAPIRequest({
+      const response = await makeRestApiRequest({
         method: 'post',
         path: '/metadata/viewGroups',
         body: viewGroupData,
@@ -276,33 +268,33 @@ describe('View Group REST API', () => {
 
       assertRestApiSuccessfulResponse(response, 201);
       assertViewGroupStructure(response.body, {
-        viewId: TEST_VIEW_1_ID,
+        viewId: testViewId,
         fieldValue: 'minimal-group',
         isVisible: true,
         position: 0,
       });
 
-      await deleteTestViewGroupWithRestApi(response.body.id);
+      testViewGroupId = response.body.id;
     });
 
     it('should fail to create view group with missing required fields', async () => {
       const invalidData = {
-        viewId: TEST_VIEW_1_ID,
+        viewId: testViewId,
       };
 
-      const response = await makeRestAPIRequest({
+      const response = await makeRestApiRequest({
         method: 'post',
         path: '/metadata/viewGroups',
         body: invalidData,
         bearer: APPLE_JANE_ADMIN_ACCESS_TOKEN,
       });
 
-      assertRestApiErrorResponse(
-        response,
-        400,
-        generateViewGroupExceptionMessage(
-          ViewGroupExceptionMessageKey.INVALID_VIEW_GROUP_DATA,
-        ),
+      expect(response.status).toBe(400);
+
+      const errorResponse = JSON.parse(response.text);
+
+      expect(errorResponse).toMatchSnapshot(
+        extractRecordIdsAndDatesAsExpectAny(errorResponse),
       );
     });
   });
@@ -310,11 +302,14 @@ describe('View Group REST API', () => {
   describe('PATCH /metadata/viewGroups/:id', () => {
     it('should update an existing view group', async () => {
       const viewGroup = await createTestViewGroupWithRestApi({
+        viewId: testViewId,
+        fieldMetadataId: testFieldMetadataId,
         fieldValue: 'original-value',
         isVisible: true,
         position: 1,
-        fieldMetadataId: testFieldMetadataId,
       });
+
+      testViewGroupId = viewGroup.id;
 
       const updateData = {
         fieldValue: 'updated-value',
@@ -322,7 +317,7 @@ describe('View Group REST API', () => {
         position: 2,
       };
 
-      const response = await makeRestAPIRequest({
+      const response = await makeRestApiRequest({
         method: 'patch',
         path: `/metadata/viewGroups/${viewGroup.id}`,
         body: updateData,
@@ -332,28 +327,29 @@ describe('View Group REST API', () => {
       assertRestApiSuccessfulResponse(response);
       assertViewGroupStructure(response.body, {
         id: viewGroup.id,
-        viewId: TEST_VIEW_1_ID,
+        viewId: testViewId,
         fieldValue: 'updated-value',
         isVisible: false,
         position: 2,
       });
-
-      await deleteTestViewGroupWithRestApi(viewGroup.id);
     });
 
     it('should update only specific fields', async () => {
       const viewGroup = await createTestViewGroupWithRestApi({
+        viewId: testViewId,
+        fieldMetadataId: testFieldMetadataId,
         fieldValue: 'original-value',
         isVisible: true,
         position: 1,
-        fieldMetadataId: testFieldMetadataId,
       });
+
+      testViewGroupId = viewGroup.id;
 
       const updateData = {
         fieldValue: 'partially-updated',
       };
 
-      const response = await makeRestAPIRequest({
+      const response = await makeRestApiRequest({
         method: 'patch',
         path: `/metadata/viewGroups/${viewGroup.id}`,
         body: updateData,
@@ -367,8 +363,6 @@ describe('View Group REST API', () => {
         isVisible: true,
         position: 1,
       });
-
-      await deleteTestViewGroupWithRestApi(viewGroup.id);
     });
 
     it('should return 404 for non-existent view group', async () => {
@@ -376,9 +370,9 @@ describe('View Group REST API', () => {
         fieldValue: 'test-update',
       };
 
-      const response = await makeRestAPIRequest({
+      const response = await makeRestApiRequest({
         method: 'patch',
-        path: `/metadata/viewGroups/${TEST_NOT_EXISTING_VIEW_GROUP_ID}`,
+        path: `/metadata/viewGroups/20202020-9c8b-4a7e-9f2d-1a2b3c4d5e6f`,
         body: updateData,
         bearer: APPLE_JANE_ADMIN_ACCESS_TOKEN,
       });
@@ -390,11 +384,14 @@ describe('View Group REST API', () => {
   describe('DELETE /metadata/viewGroups/:id', () => {
     it('should delete an existing view group', async () => {
       const viewGroup = await createTestViewGroupWithRestApi({
-        fieldValue: 'to-be-deleted',
+        viewId: testViewId,
         fieldMetadataId: testFieldMetadataId,
+        fieldValue: 'to-be-deleted',
       });
 
-      const deleteResponse = await makeRestAPIRequest({
+      testViewGroupId = viewGroup.id;
+
+      const deleteResponse = await makeRestApiRequest({
         method: 'delete',
         path: `/metadata/viewGroups/${viewGroup.id}`,
         bearer: APPLE_JANE_ADMIN_ACCESS_TOKEN,
@@ -402,25 +399,27 @@ describe('View Group REST API', () => {
 
       assertRestApiSuccessfulResponse(deleteResponse);
       expect(deleteResponse.body).toEqual({ success: true });
+      testViewGroupId = undefined;
     });
 
     it('should return 404 for non-existent view group', async () => {
-      const response = await makeRestAPIRequest({
+      const response = await makeRestApiRequest({
         method: 'delete',
-        path: `/metadata/viewGroups/${TEST_NOT_EXISTING_VIEW_GROUP_ID}`,
+        path: `/metadata/viewGroups/20202020-9c8b-4a7e-9f2d-1a2b3c4d5e6f`,
         bearer: APPLE_JANE_ADMIN_ACCESS_TOKEN,
       });
 
       assertRestApiErrorNotFoundResponse(response);
     });
 
-    it('should return success even when group is already deleted', async () => {
+    it('should return 404 when the view group is already deleted', async () => {
       const viewGroup = await createTestViewGroupWithRestApi({
-        fieldValue: 'double-delete-test',
+        viewId: testViewId,
         fieldMetadataId: testFieldMetadataId,
+        fieldValue: 'double-delete-test',
       });
 
-      const deleteResponse = await makeRestAPIRequest({
+      const deleteResponse = await makeRestApiRequest({
         method: 'delete',
         path: `/metadata/viewGroups/${viewGroup.id}`,
         bearer: APPLE_JANE_ADMIN_ACCESS_TOKEN,
@@ -428,13 +427,13 @@ describe('View Group REST API', () => {
 
       assertRestApiSuccessfulResponse(deleteResponse);
 
-      const deleteResponse2 = await makeRestAPIRequest({
+      const secondDeleteResponse = await makeRestApiRequest({
         method: 'delete',
         path: `/metadata/viewGroups/${viewGroup.id}`,
         bearer: APPLE_JANE_ADMIN_ACCESS_TOKEN,
       });
 
-      assertRestApiErrorNotFoundResponse(deleteResponse2);
+      assertRestApiErrorNotFoundResponse(secondDeleteResponse);
     });
   });
 });

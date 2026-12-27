@@ -2,102 +2,89 @@ import { FieldInputEventContext } from '@/object-record/record-field/ui/contexts
 import { useClearField } from '@/object-record/record-field/ui/hooks/useClearField';
 import { useAddSelectOption } from '@/object-record/record-field/ui/meta-types/hooks/useAddSelectOption';
 import { useCanAddSelectOption } from '@/object-record/record-field/ui/meta-types/hooks/useCanAddSelectOption';
+import { useFilteredSelectOptionsFromRLSPredicates } from '@/object-record/record-field/ui/meta-types/hooks/useFilteredSelectOptionsFromRLSPredicates';
+import { useFilteredSelectOptionsFromValidationRules } from '@/object-record/record-field/ui/meta-types/hooks/useFilteredSelectOptionsFromValidationRules';
 import { useSelectField } from '@/object-record/record-field/ui/meta-types/hooks/useSelectField';
-import { SELECT_FIELD_INPUT_SELECTABLE_LIST_COMPONENT_INSTANCE_ID } from '@/object-record/record-field/ui/meta-types/input/constants/SelectFieldInputSelectableListComponentInstanceId';
-import { RecordFieldComponentInstanceContext } from '@/object-record/record-field/ui/states/contexts/RecordFieldComponentInstanceContext';
-import { SelectInput } from '@/ui/field/input/components/SelectInput';
-import { useSelectableList } from '@/ui/layout/selectable-list/hooks/useSelectableList';
-import { useHotkeysOnFocusedElement } from '@/ui/utilities/hotkey/hooks/useHotkeysOnFocusedElement';
-import { useAvailableComponentInstanceIdOrThrow } from '@/ui/utilities/state/component-state/hooks/useAvailableComponentInstanceIdOrThrow';
-import { useContext, useState } from 'react';
-import { Key } from 'ts-key-enum';
-import { isDefined } from 'twenty-shared/utils';
-import { type SelectOption } from 'twenty-ui/input';
+import { FieldInputDropdown } from '@/object-record/record-field/ui/meta-types/input/components/FieldInputDropdown';
+import { SelectInput } from '@/ui/input/components/SelectInput';
+import { isSelectOptionNameTaken } from '@/object-record/record-field/ui/utils/isSelectOptionNameTaken';
+import { useContext } from 'react';
+import { isFieldMetadataOptionActive } from 'twenty-shared/utils';
+import { type SelectOption } from 'twenty-ui/primitives/input';
 
 export const SelectFieldInput = () => {
-  const { fieldDefinition, fieldValue } = useSelectField();
+  const { recordId, fieldDefinition, fieldValue } = useSelectField();
   const { addSelectOption } = useAddSelectOption(
-    fieldDefinition?.metadata?.fieldName,
+    fieldDefinition.fieldMetadataId,
   );
   const { canAddSelectOption } = useCanAddSelectOption(
-    fieldDefinition?.metadata?.fieldName,
+    fieldDefinition.fieldMetadataId,
   );
 
   const { onCancel, onSubmit } = useContext(FieldInputEventContext);
 
-  const instanceId = useAvailableComponentInstanceIdOrThrow(
-    RecordFieldComponentInstanceContext,
-  );
+  const {
+    filteredOptions: optionsAllowedByPermissions,
+    canSelectEmpty: canSelectEmptyByPermissions,
+  } = useFilteredSelectOptionsFromRLSPredicates({
+    fieldMetadataId: fieldDefinition.fieldMetadataId,
+    objectMetadataNameSingular:
+      fieldDefinition.metadata.objectMetadataNameSingular,
+    options: fieldDefinition.metadata.options.filter(
+      isFieldMetadataOptionActive,
+    ),
+  });
 
-  const [filteredOptions, setFilteredOptions] = useState<SelectOption[]>([]);
+  const {
+    filteredOptions: selectOptions,
+    canSelectEmpty: canSelectEmptyByValidationRules,
+  } = useFilteredSelectOptionsFromValidationRules({
+    recordId,
+    fieldMetadataId: fieldDefinition.fieldMetadataId,
+    objectMetadataNameSingular:
+      fieldDefinition.metadata.objectMetadataNameSingular,
+    options: optionsAllowedByPermissions,
+    currentValue: fieldValue,
+  });
 
-  const { resetSelectedItem } = useSelectableList(
-    SELECT_FIELD_INPUT_SELECTABLE_LIST_COMPONENT_INSTANCE_ID,
-  );
+  const canSelectEmpty =
+    canSelectEmptyByPermissions && canSelectEmptyByValidationRules;
+
   const clearField = useClearField();
 
-  const selectedOption = fieldDefinition.metadata.options.find(
-    (option) => option.value === fieldValue,
-  );
-  // handlers
+  const handleCancel = () => {
+    onCancel?.();
+  };
+
   const handleClearField = () => {
     clearField();
     onCancel?.();
   };
 
-  const handleAddSelectOption = (optionName: string) => {
-    if (!canAddSelectOption) {
-      return;
-    }
-    addSelectOption(optionName);
-  };
-
   const handleSubmit = (option: SelectOption) => {
     onSubmit?.({ newValue: option.value });
-
-    resetSelectedItem();
   };
 
-  useHotkeysOnFocusedElement({
-    keys: [Key.Escape],
-    callback: () => {
-      onCancel?.();
-      resetSelectedItem();
-    },
-    focusId: instanceId,
-    dependencies: [onCancel, resetSelectedItem],
-  });
-
-  const optionIds = [
-    `No ${fieldDefinition.label}`,
-    ...filteredOptions.map((option) => option.value),
-  ];
-
   return (
-    <SelectInput
-      selectableListComponentInstanceId={
-        SELECT_FIELD_INPUT_SELECTABLE_LIST_COMPONENT_INSTANCE_ID
-      }
-      selectableItemIdArray={optionIds}
-      focusId={instanceId}
-      onEnter={(itemId) => {
-        const option = filteredOptions.find(
-          (option) => option.value === itemId,
-        );
-        if (isDefined(option)) {
-          handleSubmit(option);
+    <FieldInputDropdown value={fieldValue} onDismiss={handleCancel}>
+      <SelectInput
+        onOptionSelected={handleSubmit}
+        options={selectOptions}
+        value={fieldValue}
+        onClear={
+          fieldDefinition.metadata.isNullable && canSelectEmpty
+            ? handleClearField
+            : undefined
         }
-      }}
-      onOptionSelected={handleSubmit}
-      options={fieldDefinition.metadata.options}
-      onCancel={onCancel}
-      defaultOption={selectedOption}
-      onFilterChange={setFilteredOptions}
-      onClear={
-        fieldDefinition.metadata.isNullable ? handleClearField : undefined
-      }
-      clearLabel={fieldDefinition.label}
-      onAddSelectOption={handleAddSelectOption}
-    />
+        clearLabel={fieldDefinition.label}
+        onAddSelectOption={canAddSelectOption ? addSelectOption : undefined}
+        isExistingOptionName={(optionName) =>
+          isSelectOptionNameTaken({
+            options: fieldDefinition.metadata.options,
+            optionName,
+          })
+        }
+      />
+    </FieldInputDropdown>
   );
 };

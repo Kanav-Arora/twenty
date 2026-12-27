@@ -1,13 +1,21 @@
-import { type Meta, type StoryObj } from '@storybook/react';
-
+import { type Meta, type StoryObj } from '@storybook/react-vite';
 import { type ComponentProps } from 'react';
+
+import { GraphWidgetTestWrapper } from '@/page-layout/widgets/graph/__tests__/GraphWidgetTestWrapper';
+import { GraphWidgetLineChart } from '@/page-layout/widgets/graph/graph-widget-line-chart/components/GraphWidgetLineChart';
 import { CatalogDecorator, ComponentDecorator } from 'twenty-ui/testing';
-import { GraphWidgetLineChart } from '@/page-layout/widgets/graph/graphWidgetLineChart/components/GraphWidgetLineChart';
 
 const meta: Meta<typeof GraphWidgetLineChart> = {
   title: 'Modules/PageLayout/Widgets/GraphWidgetLineChart',
   component: GraphWidgetLineChart,
-  decorators: [ComponentDecorator],
+  decorators: [
+    (Story) => (
+      <GraphWidgetTestWrapper>
+        <Story />
+      </GraphWidgetTestWrapper>
+    ),
+    ComponentDecorator,
+  ],
   parameters: {
     layout: 'centered',
   },
@@ -34,8 +42,12 @@ const meta: Meta<typeof GraphWidgetLineChart> = {
     showGrid: {
       control: 'boolean',
     },
-    enablePoints: {
+    enablePointLabel: {
       control: 'boolean',
+    },
+    groupMode: {
+      control: 'select',
+      options: ['stacked', undefined],
     },
     xAxisLabel: {
       control: 'text',
@@ -43,30 +55,26 @@ const meta: Meta<typeof GraphWidgetLineChart> = {
     yAxisLabel: {
       control: 'text',
     },
-    enableArea: {
-      control: 'boolean',
-    },
-    stackedArea: {
-      control: 'boolean',
-    },
-    curve: {
-      control: 'select',
-      options: [
-        'linear',
-        'monotoneX',
-        'step',
-        'stepBefore',
-        'stepAfter',
-        'natural',
-      ],
-    },
-    lineWidth: {
+    rangeMin: {
       control: 'number',
     },
-    enableSlices: {
-      control: 'select',
-      options: ['x', 'y', false],
+    rangeMax: {
+      control: 'number',
     },
+    omitNullValues: {
+      control: 'boolean',
+    },
+    colorMode: {
+      control: 'select',
+      options: [
+        'automaticPalette',
+        'explicitSingleColor',
+        'selectFieldOptionColors',
+      ],
+    },
+  },
+  args: {
+    colorMode: 'automaticPalette',
   },
 };
 
@@ -85,20 +93,18 @@ const renderChart = (args: ChartArgs) => (
       data={args.data}
       showLegend={args.showLegend}
       showGrid={args.showGrid}
-      enablePoints={args.enablePoints}
+      enablePointLabel={args.enablePointLabel}
+      groupMode={args.groupMode}
       xAxisLabel={args.xAxisLabel}
       yAxisLabel={args.yAxisLabel}
+      rangeMin={args.rangeMin}
+      rangeMax={args.rangeMax}
+      omitNullValues={args.omitNullValues}
       displayType={args.displayType}
       prefix={args.prefix}
       suffix={args.suffix}
       decimals={args.decimals}
-      enableArea={args.enableArea}
-      stackedArea={args.stackedArea}
-      curve={args.curve}
-      lineWidth={args.lineWidth}
-      enableSlices={args.enableSlices}
-      xScale={args.xScale}
-      yScale={args.yScale}
+      colorMode={args.colorMode}
     />
   </Container>
 );
@@ -106,7 +112,7 @@ const renderChart = (args: ChartArgs) => (
 const generateLinearData = (points: number = 10) => {
   return Array.from({ length: points }, (_, i) => ({
     x: i,
-    y: Math.floor(Math.random() * 100) + 20,
+    y: 20 + ((i * 37 + 13) % 80),
   }));
 };
 
@@ -115,13 +121,13 @@ export const Default: Story = {
     id: 'line-chart-default',
     data: [
       {
-        id: 'series1',
+        key: 'series1',
         label: 'Revenue',
         color: 'blue',
         data: generateLinearData(12),
       },
       {
-        id: 'series2',
+        key: 'series2',
         label: 'Profit',
         color: 'turquoise',
         data: generateLinearData(12),
@@ -129,7 +135,6 @@ export const Default: Story = {
     ],
     showLegend: true,
     showGrid: true,
-    enablePoints: false,
     xAxisLabel: 'Month',
     yAxisLabel: 'Value',
     displayType: 'shortNumber',
@@ -144,22 +149,20 @@ export const WithArea: Story = {
     id: 'line-chart-area',
     data: [
       {
-        id: 'sales',
+        key: 'sales',
         label: 'Sales',
         color: 'purple',
         data: generateLinearData(12),
       },
       {
-        id: 'costs',
+        key: 'costs',
         label: 'Costs',
         color: 'orange',
         data: generateLinearData(12),
       },
     ],
-    enableArea: true,
     showLegend: true,
     showGrid: true,
-    enablePoints: false,
     xAxisLabel: 'Period',
     yAxisLabel: 'Amount',
     displayType: 'currency',
@@ -172,61 +175,67 @@ export const StackedArea: Story = {
     id: 'line-chart-stacked',
     data: [
       {
-        id: 'product-a',
+        key: 'product-a',
         label: 'Product A',
         color: 'blue',
         data: generateLinearData(8),
       },
       {
-        id: 'product-b',
+        key: 'product-b',
         label: 'Product B',
         color: 'turquoise',
         data: generateLinearData(8),
       },
       {
-        id: 'product-c',
+        key: 'product-c',
         label: 'Product C',
         color: 'purple',
         data: generateLinearData(8),
       },
     ],
-    enableArea: true,
-    stackedArea: true,
     showLegend: true,
     showGrid: true,
-    enablePoints: false,
-    curve: 'monotoneX',
     xAxisLabel: 'Quarter',
     yAxisLabel: 'Revenue',
-    yScale: {
-      type: 'linear',
-      min: 0,
-      max: 'auto',
-    },
     displayType: 'shortNumber',
     prefix: '$',
+    groupMode: 'stacked',
   },
 };
 
-export const WithPoints: Story = {
+export const StackedWithNegativeValues: Story = {
   render: renderChart,
   args: {
-    id: 'line-chart-points',
+    id: 'line-chart-stacked-negative',
     data: [
       {
-        id: 'performance',
-        label: 'Performance',
-        color: 'pink',
-        data: generateLinearData(8),
+        key: 'series-positive',
+        label: 'Positive Series',
+        color: 'blue',
+        data: [
+          { x: 'Jan', y: 10 },
+          { x: 'Feb', y: -5 },
+          { x: 'Mar', y: 15 },
+        ],
+      },
+      {
+        key: 'series-negative',
+        label: 'Negative Series',
+        color: 'red',
+        data: [
+          { x: 'Jan', y: 5 },
+          { x: 'Feb', y: -10 },
+          { x: 'Mar', y: 5 },
+        ],
       },
     ],
     showLegend: true,
     showGrid: true,
-    enablePoints: true,
-    lineWidth: 3,
-    xAxisLabel: 'Week',
-    yAxisLabel: 'Score',
-    displayType: 'percentage',
+    xAxisLabel: 'Month',
+    yAxisLabel: 'Net Value',
+    displayType: 'number',
+    enablePointLabel: true,
+    groupMode: 'stacked',
   },
 };
 
@@ -236,17 +245,14 @@ export const StepChart: Story = {
     id: 'line-chart-step',
     data: [
       {
-        id: 'inventory',
+        key: 'inventory',
         label: 'Inventory Level',
         color: 'orange',
         data: generateLinearData(10),
       },
     ],
-    curve: 'step',
     showLegend: true,
     showGrid: true,
-    enablePoints: false,
-    lineWidth: 2,
     xAxisLabel: 'Day',
     yAxisLabel: 'Units',
     displayType: 'number',
@@ -259,7 +265,7 @@ export const LogScaleDemo: Story = {
     id: 'line-chart-log-scale',
     data: [
       {
-        id: 'exponential',
+        key: 'exponential',
         label: 'Exponential Growth',
         color: 'purple',
         data: [
@@ -272,7 +278,7 @@ export const LogScaleDemo: Story = {
         ],
       },
       {
-        id: 'linear',
+        key: 'linear',
         label: 'Linear Growth',
         color: 'turquoise',
         data: [
@@ -287,15 +293,8 @@ export const LogScaleDemo: Story = {
     ],
     showLegend: true,
     showGrid: true,
-    enablePoints: true,
     xAxisLabel: 'Time',
     yAxisLabel: 'Value (log scale)',
-    yScale: {
-      type: 'log',
-      base: 10,
-      min: 'auto',
-      max: 'auto',
-    },
     displayType: 'shortNumber',
   },
 };
@@ -306,7 +305,7 @@ export const WithNullValues: Story = {
     id: 'line-chart-nulls',
     data: [
       {
-        id: 'incomplete',
+        key: 'incomplete',
         label: 'With Gaps',
         color: 'blue',
         data: [
@@ -322,39 +321,9 @@ export const WithNullValues: Story = {
     ],
     showLegend: true,
     showGrid: true,
-    enablePoints: true,
     xAxisLabel: 'Time',
     yAxisLabel: 'Measurement',
     displayType: 'number',
-  },
-};
-
-export const InteractiveWithLinks: Story = {
-  render: renderChart,
-  args: {
-    id: 'line-chart-interactive',
-    data: [
-      {
-        id: 'clickable',
-        label: 'Click Points',
-        color: 'turquoise',
-        data: [
-          { x: 0, y: 30, to: '#point-0' },
-          { x: 1, y: 45, to: '#point-1' },
-          { x: 2, y: 38, to: '#point-2' },
-          { x: 3, y: 52, to: '#point-3' },
-          { x: 4, y: 48, to: '#point-4' },
-          { x: 5, y: 60, to: '#point-5' },
-        ],
-      },
-    ],
-    showLegend: true,
-    showGrid: true,
-    enablePoints: true,
-    enableSlices: false,
-    xAxisLabel: 'Step',
-    yAxisLabel: 'Progress',
-    displayType: 'percentage',
   },
 };
 
@@ -364,36 +333,32 @@ export const MultiSeriesMixed: Story = {
     id: 'line-chart-mixed',
     data: [
       {
-        id: 'actual',
+        key: 'actual',
         label: 'Actual',
         color: 'blue',
         data: generateLinearData(12),
-        enableArea: true,
       },
       {
-        id: 'forecast',
+        key: 'forecast',
         label: 'Forecast',
         color: 'purple',
         data: generateLinearData(12),
-        enableArea: false,
       },
       {
-        id: 'target',
+        key: 'target',
         label: 'Target',
         color: 'orange',
-        data: generateLinearData(12).map((d) => ({ ...d, y: 75 })),
-        enableArea: false,
+        data: generateLinearData(12).map((dataPoint) => ({
+          ...dataPoint,
+          y: 75,
+        })),
       },
     ],
-    enableArea: false,
     showLegend: true,
     showGrid: true,
-    enablePoints: false,
-    curve: 'monotoneX',
     xAxisLabel: 'Month',
     yAxisLabel: 'Value',
     displayType: 'shortNumber',
-    enableSlices: 'x',
   },
 };
 
@@ -403,7 +368,7 @@ export const OverlappingGradientBlend: Story = {
     id: 'line-chart-blend',
     data: [
       {
-        id: 'red-series',
+        key: 'red-series',
         label: 'Red Wave',
         color: 'red',
         data: [
@@ -418,7 +383,7 @@ export const OverlappingGradientBlend: Story = {
         ],
       },
       {
-        id: 'blue-series',
+        key: 'blue-series',
         label: 'Blue Wave',
         color: 'blue',
         data: [
@@ -433,7 +398,7 @@ export const OverlappingGradientBlend: Story = {
         ],
       },
       {
-        id: 'green-series',
+        key: 'green-series',
         label: 'Green Wave',
         color: 'turquoise',
         data: [
@@ -448,11 +413,8 @@ export const OverlappingGradientBlend: Story = {
         ],
       },
     ],
-    enableArea: true,
     showLegend: true,
     showGrid: true,
-    enablePoints: false,
-    curve: 'monotoneX',
     xAxisLabel: 'Time',
     yAxisLabel: 'Value',
     displayType: 'number',
@@ -465,7 +427,7 @@ export const HighContrastOverlap: Story = {
     id: 'line-chart-contrast',
     data: [
       {
-        id: 'yellow-series',
+        key: 'yellow-series',
         label: 'Yellow',
         color: 'yellow',
         data: [
@@ -479,7 +441,7 @@ export const HighContrastOverlap: Story = {
         ],
       },
       {
-        id: 'purple-series',
+        key: 'purple-series',
         label: 'Purple',
         color: 'purple',
         data: [
@@ -493,11 +455,8 @@ export const HighContrastOverlap: Story = {
         ],
       },
     ],
-    enableArea: true,
     showLegend: true,
     showGrid: true,
-    enablePoints: true,
-    curve: 'natural',
     xAxisLabel: 'Day',
     yAxisLabel: 'Score',
     displayType: 'number',
@@ -510,7 +469,7 @@ export const CurveComparison: Story = {
     id: 'line-chart-curves',
     data: [
       {
-        id: 'dataset',
+        key: 'dataset',
         label: 'Same Data',
         color: 'orange',
         data: [
@@ -526,8 +485,6 @@ export const CurveComparison: Story = {
     ],
     showLegend: true,
     showGrid: true,
-    enablePoints: true,
-    curve: 'linear',
     xAxisLabel: 'X Axis',
     yAxisLabel: 'Y Axis',
     displayType: 'number',
@@ -540,7 +497,7 @@ export const StepInterpolations: Story = {
     id: 'line-chart-steps',
     data: [
       {
-        id: 'step-normal',
+        key: 'step-normal',
         label: 'Step',
         color: 'blue',
         data: [
@@ -553,7 +510,7 @@ export const StepInterpolations: Story = {
         ],
       },
       {
-        id: 'step-before',
+        key: 'step-before',
         label: 'Step Before',
         color: 'purple',
         data: [
@@ -566,7 +523,7 @@ export const StepInterpolations: Story = {
         ],
       },
       {
-        id: 'step-after',
+        key: 'step-after',
         label: 'Step After',
         color: 'turquoise',
         data: [
@@ -581,8 +538,6 @@ export const StepInterpolations: Story = {
     ],
     showLegend: true,
     showGrid: true,
-    enablePoints: true,
-    curve: 'step',
     xAxisLabel: 'Time',
     yAxisLabel: 'Value',
     displayType: 'number',
@@ -595,7 +550,7 @@ export const NaturalVsMonotone: Story = {
     id: 'line-chart-smooth',
     data: [
       {
-        id: 'natural',
+        key: 'natural',
         label: 'Natural Curve',
         color: 'pink',
         data: [
@@ -609,7 +564,7 @@ export const NaturalVsMonotone: Story = {
         ],
       },
       {
-        id: 'monotone',
+        key: 'monotone',
         label: 'Monotone X',
         color: 'orange',
         data: [
@@ -623,11 +578,8 @@ export const NaturalVsMonotone: Story = {
         ],
       },
     ],
-    enableArea: true,
     showLegend: true,
     showGrid: true,
-    enablePoints: true,
-    curve: 'natural',
     xAxisLabel: 'Sample',
     yAxisLabel: 'Measurement',
     displayType: 'number',
@@ -640,7 +592,7 @@ export const SliceTooltipDemo: Story = {
     id: 'line-chart-slice-tooltip',
     data: [
       {
-        id: 'revenue',
+        key: 'revenue',
         label: 'Revenue',
         color: 'blue',
         data: [
@@ -653,7 +605,7 @@ export const SliceTooltipDemo: Story = {
         ],
       },
       {
-        id: 'costs',
+        key: 'costs',
         label: 'Costs',
         color: 'red',
         data: [
@@ -666,7 +618,7 @@ export const SliceTooltipDemo: Story = {
         ],
       },
       {
-        id: 'profit',
+        key: 'profit',
         label: 'Profit',
         color: 'turquoise',
         data: [
@@ -681,9 +633,6 @@ export const SliceTooltipDemo: Story = {
     ],
     showLegend: true,
     showGrid: true,
-    enablePoints: false,
-    enableSlices: 'x',
-    xScale: { type: 'point' },
     xAxisLabel: 'Month',
     yAxisLabel: 'Amount ($)',
     displayType: 'shortNumber',
@@ -697,7 +646,7 @@ export const PointTooltipDemo: Story = {
     id: 'line-chart-point-tooltip',
     data: [
       {
-        id: 'revenue',
+        key: 'revenue',
         label: 'Revenue',
         color: 'blue',
         data: [
@@ -710,7 +659,7 @@ export const PointTooltipDemo: Story = {
         ],
       },
       {
-        id: 'costs',
+        key: 'costs',
         label: 'Costs',
         color: 'red',
         data: [
@@ -723,7 +672,7 @@ export const PointTooltipDemo: Story = {
         ],
       },
       {
-        id: 'profit',
+        key: 'profit',
         label: 'Profit',
         color: 'turquoise',
         data: [
@@ -738,69 +687,10 @@ export const PointTooltipDemo: Story = {
     ],
     showLegend: true,
     showGrid: true,
-    enablePoints: true,
-    enableSlices: false,
-    xScale: { type: 'point' },
     xAxisLabel: 'Month',
     yAxisLabel: 'Amount ($)',
     displayType: 'shortNumber',
     prefix: '$',
-  },
-};
-
-export const IntenseOverlapRGB: Story = {
-  render: renderChart,
-  args: {
-    id: 'line-chart-rgb',
-    data: [
-      {
-        id: 'red',
-        label: 'Red Channel',
-        color: 'red',
-        data: [
-          { x: 0, y: 70 },
-          { x: 1, y: 85 },
-          { x: 2, y: 75 },
-          { x: 3, y: 90 },
-          { x: 4, y: 80 },
-          { x: 5, y: 85 },
-        ],
-      },
-      {
-        id: 'green',
-        label: 'Green Channel',
-        color: 'turquoise',
-        data: [
-          { x: 0, y: 65 },
-          { x: 1, y: 75 },
-          { x: 2, y: 85 },
-          { x: 3, y: 80 },
-          { x: 4, y: 75 },
-          { x: 5, y: 70 },
-        ],
-      },
-      {
-        id: 'blue',
-        label: 'Blue Channel',
-        color: 'blue',
-        data: [
-          { x: 0, y: 60 },
-          { x: 1, y: 70 },
-          { x: 2, y: 80 },
-          { x: 3, y: 75 },
-          { x: 4, y: 85 },
-          { x: 5, y: 80 },
-        ],
-      },
-    ],
-    enableArea: true,
-    showLegend: true,
-    showGrid: true,
-    enablePoints: false,
-    curve: 'monotoneX',
-    xAxisLabel: 'Position',
-    yAxisLabel: 'Intensity',
-    displayType: 'percentage',
   },
 };
 
@@ -810,13 +700,13 @@ export const Catalog: Story = {
     id: 'line-chart-catalog',
     data: [
       {
-        id: 'series1',
+        key: 'series1',
         label: 'Series 1',
         color: 'blue',
         data: generateLinearData(8),
       },
       {
-        id: 'series2',
+        key: 'series2',
         label: 'Series 2',
         color: 'purple',
         data: generateLinearData(8),
@@ -824,8 +714,6 @@ export const Catalog: Story = {
     ],
     showLegend: true,
     showGrid: true,
-    enablePoints: false,
-    enableArea: true,
   },
   decorators: [CatalogDecorator],
   parameters: {
@@ -848,7 +736,7 @@ export const Catalog: Story = {
           props: (color: string) => ({
             data: [
               {
-                id: 'series',
+                key: 'series',
                 label: `${color} Series`,
                 color,
                 data: generateLinearData(8),

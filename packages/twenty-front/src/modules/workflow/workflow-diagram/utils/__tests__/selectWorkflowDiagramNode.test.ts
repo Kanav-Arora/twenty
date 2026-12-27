@@ -1,5 +1,5 @@
 import { type WorkflowDiagram } from '@/workflow/workflow-diagram/types/WorkflowDiagram';
-import { selectWorkflowDiagramNode } from '../selectWorkflowDiagramNode';
+import { selectWorkflowDiagramNode } from '@/workflow/workflow-diagram/utils/selectWorkflowDiagramNode';
 
 describe('selectWorkflowDiagramNode', () => {
   it('should select the specified node', () => {
@@ -14,7 +14,6 @@ describe('selectWorkflowDiagramNode', () => {
             nodeType: 'action',
             actionType: 'CODE',
             hasNextStepIds: false,
-            position: { x: 0, y: 0 },
             stepId: '1',
           },
         },
@@ -27,7 +26,6 @@ describe('selectWorkflowDiagramNode', () => {
             nodeType: 'action',
             actionType: 'CODE',
             hasNextStepIds: false,
-            position: { x: 0, y: 150 },
             stepId: '2',
           },
         },
@@ -56,7 +54,6 @@ describe('selectWorkflowDiagramNode', () => {
             nodeType: 'action',
             actionType: 'CODE',
             hasNextStepIds: false,
-            position: { x: 0, y: 0 },
             stepId: '1',
           },
         },
@@ -84,7 +81,6 @@ describe('selectWorkflowDiagramNode', () => {
             nodeType: 'action',
             actionType: 'CODE',
             hasNextStepIds: false,
-            position: { x: 0, y: 0 },
             stepId: '1',
           },
         },

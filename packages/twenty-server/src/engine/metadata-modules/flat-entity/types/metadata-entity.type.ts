@@ -1,5 +1,7 @@
-import { type AllFlatEntityTypesByMetadataName } from 'src/engine/metadata-modules/flat-entity/types/all-flat-entity-types-by-metadata-name';
-import { type AllMetadataName } from 'src/engine/metadata-modules/flat-entity/types/all-metadata-name.type';
+import { type AllMetadataName } from 'twenty-shared/metadata';
 
-export type MetadataEntity<T extends AllMetadataName> =
-  AllFlatEntityTypesByMetadataName[T]['entity'];
+import { type ALL_METADATA_ENTITY_BY_METADATA_NAME } from 'src/engine/metadata-modules/flat-entity/constant/all-metadata-entity-by-metadata-name.constant';
+
+export type MetadataEntity<K extends AllMetadataName> = InstanceType<
+  (typeof ALL_METADATA_ENTITY_BY_METADATA_NAME)[K]
+>;

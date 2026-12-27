@@ -1,5 +1,4 @@
-import { useLazyQuery } from '@apollo/client';
-import { useRecoilCallback } from 'recoil';
+import { useCallback } from 'react';
 
 import { useApolloCoreClient } from '@/object-metadata/hooks/useApolloCoreClient';
 import { useObjectMetadataItem } from '@/object-metadata/hooks/useObjectMetadataItem';
@@ -10,9 +9,10 @@ import { useFindManyRecordsQuery } from '@/object-record/hooks/useFindManyRecord
 import { useHandleFindManyRecordsError } from '@/object-record/hooks/useHandleFindManyRecordsError';
 import { useObjectPermissionsForObject } from '@/object-record/hooks/useObjectPermissionsForObject';
 
-import { useRecordsFieldVisibleGqlFields } from '@/object-record/record-field/hooks/useRecordsFieldVisibleGqlFields';
+import { useRelevantRecordsGqlFields } from '@/object-record/record-field/hooks/useRelevantRecordsGqlFields';
 import { useFindManyRecordIndexTableParams } from '@/object-record/record-index/hooks/useFindManyRecordIndexTableParams';
 import { type ObjectRecord } from '@/object-record/types/ObjectRecord';
+import { canAccessThroughAllRecordsOrRlsPermission } from 'twenty-shared/utils';
 
 type UseLazyFindManyRecordsWithOffsetParams = Pick<
   UseFindManyRecordsParams<ObjectRecord>,
@@ -28,16 +28,18 @@ export const useLazyFindManyRecordsWithOffset = ({
 
   const params = useFindManyRecordIndexTableParams(objectNameSingular);
 
-  const recordGqlFields = useRecordsFieldVisibleGqlFields({
+  const recordGqlFields = useRelevantRecordsGqlFields({
     objectMetadataItem,
   });
 
   const apolloCoreClient = useApolloCoreClient();
 
-  const { findManyRecordsQuery } = useFindManyRecordsQuery({
-    objectNameSingular,
-    recordGqlFields,
-  });
+  const { findManyRecordsQuery, relationsWithArgumentsVariables } =
+    useFindManyRecordsQuery({
+      objectNameSingular,
+      recordGqlFields,
+      shouldIncludeTotalCount: false,
+    });
 
   const { handleFindManyRecordsError } = useHandleFindManyRecordsError({
     objectMetadataItem,
@@ -47,36 +49,35 @@ export const useLazyFindManyRecordsWithOffset = ({
     objectMetadataItem.id,
   );
 
-  const hasReadPermission = objectPermissions.canReadObjectRecords;
+  const hasReadPermission = canAccessThroughAllRecordsOrRlsPermission({
+    objectRecordsPermissions: objectPermissions,
+    operationType: 'read',
+  });
 
-  const [findManyRecords] = useLazyQuery<RecordGqlOperationFindManyResult>(
-    findManyRecordsQuery,
-    {
-      variables: {
-        ...params,
-      },
-      onError: handleFindManyRecordsError,
-      client: apolloCoreClient,
-    },
-  );
-
-  const findManyRecordsLazyWithOffset = useRecoilCallback(
-    () => async (limit: number, offset: number) => {
+  const findManyRecordsLazyWithOffset = useCallback(
+    async (limit: number, offset: number) => {
       if (!hasReadPermission) {
         return {
           data: null,
           records: null,
-          totalCount: 0,
           error: undefined,
         };
       }
 
-      const result = await findManyRecords({
-        variables: {
-          limit,
-          offset,
-        },
-      });
+      const result =
+        await apolloCoreClient.query<RecordGqlOperationFindManyResult>({
+          query: findManyRecordsQuery,
+          variables: {
+            ...params,
+            limit,
+            offset,
+            ...relationsWithArgumentsVariables,
+          },
+        });
+
+      if (result?.error) {
+        handleFindManyRecordsError(result.error);
+      }
 
       const records = getRecordsFromRecordConnection({
         recordConnection: {
@@ -96,7 +97,15 @@ export const useLazyFindManyRecordsWithOffset = ({
         error: result?.error,
       };
     },
-    [hasReadPermission, findManyRecords, objectMetadataItem.namePlural],
+    [
+      hasReadPermission,
+      apolloCoreClient,
+      findManyRecordsQuery,
+      params,
+      relationsWithArgumentsVariables,
+      objectMetadataItem.namePlural,
+      handleFindManyRecordsError,
+    ],
   );
 
   return {

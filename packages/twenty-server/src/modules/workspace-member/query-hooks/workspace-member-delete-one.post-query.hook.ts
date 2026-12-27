@@ -7,33 +7,42 @@ import { type WorkspacePostQueryHookInstance } from 'src/engine/api/graphql/work
 
 import { WorkspaceQueryHook } from 'src/engine/api/graphql/workspace-query-runner/workspace-query-hook/decorators/workspace-query-hook.decorator';
 import { WorkspaceQueryHookType } from 'src/engine/api/graphql/workspace-query-runner/workspace-query-hook/types/workspace-query-hook.type';
-import { type AuthContext } from 'src/engine/core-modules/auth/types/auth-context.type';
+import { UserWorkspaceSuccessorTransferService } from 'src/engine/core-modules/user-workspace/services/user-workspace-successor-transfer.service';
+import { type WorkspaceAuthContext } from 'src/engine/core-modules/auth/types/workspace-auth-context.type';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
+import { UserWorkspaceService } from 'src/engine/core-modules/user-workspace/user-workspace.service';
 import { WorkspaceNotFoundDefaultError } from 'src/engine/core-modules/workspace/workspace.exception';
+import { InboxChannelThreadDetachService } from 'src/engine/metadata-modules/ai/ai-history/services/inbox-channel-thread-detach.service';
+import { InboxThreadWorkspaceEntity } from 'src/engine/metadata-modules/ai/ai-history/standard-objects/inbox-thread.workspace-entity';
+import { AgentHistoryRepository } from 'src/engine/metadata-modules/ai/ai-history/repositories/agent-history-repository';
+import { InjectAgentHistoryRepository } from 'src/engine/metadata-modules/ai/ai-history/repositories/inject-agent-history-repository.decorator';
 import {
   PermissionsException,
   PermissionsExceptionCode,
-} from 'src/engine/metadata-modules/permissions/permissions.exception';
-import { TwentyORMManager } from 'src/engine/twenty-orm/twenty-orm.manager';
-import { WorkspaceMemberPreQueryHookService } from 'src/modules/workspace-member/query-hooks/workspace-member-pre-query-hook.service';
+} from 'src/engine/permissions/permissions.exception';
+import { WorkspaceOrmManager } from 'src/engine/twenty-orm/workspace-orm.manager';
+import { WorkspaceCacheService } from 'src/engine/workspace-cache/services/workspace-cache.service';
 import { WorkspaceMemberWorkspaceEntity } from 'src/modules/workspace-member/standard-objects/workspace-member.workspace-entity';
 
 @WorkspaceQueryHook({
   key: `workspaceMember.deleteOne`,
   type: WorkspaceQueryHookType.POST_HOOK,
 })
-export class WorkspaceMemberDeleteOnePostQueryHook
-  implements WorkspacePostQueryHookInstance
-{
+export class WorkspaceMemberDeleteOnePostQueryHook implements WorkspacePostQueryHookInstance {
   constructor(
-    private readonly twentyORMManager: TwentyORMManager,
+    private readonly workspaceOrmManager: WorkspaceOrmManager,
     @InjectRepository(UserWorkspaceEntity)
     private readonly userWorkspaceRepository: Repository<UserWorkspaceEntity>,
-    private readonly workspaceMemberPreQueryHookService: WorkspaceMemberPreQueryHookService,
+    private readonly userWorkspaceService: UserWorkspaceService,
+    private readonly userWorkspaceSuccessorTransferService: UserWorkspaceSuccessorTransferService,
+    @InjectAgentHistoryRepository('inboxThread')
+    private readonly inboxThreadRepository: AgentHistoryRepository<InboxThreadWorkspaceEntity>,
+    private readonly workspaceCacheService: WorkspaceCacheService,
+    private readonly inboxChannelThreadDetachService: InboxChannelThreadDetachService,
   ) {}
 
   async execute(
-    authContext: AuthContext,
+    authContext: WorkspaceAuthContext,
     _objectName: string,
     payload: WorkspaceMemberWorkspaceEntity[],
   ): Promise<void> {
@@ -42,33 +51,26 @@ export class WorkspaceMemberDeleteOnePostQueryHook
     }
 
     const deletedWorkspaceMember = payload[0];
-    const targettedWorkspaceMemberId = deletedWorkspaceMember.id;
+    const targetedWorkspaceMemberId = deletedWorkspaceMember.id;
 
     const workspace = authContext.workspace;
 
     assertIsDefinedOrThrow(workspace, WorkspaceNotFoundDefaultError);
 
-    await this.workspaceMemberPreQueryHookService.validateWorkspaceMemberUpdatePermissionOrThrow(
-      {
-        userWorkspaceId: authContext.userWorkspaceId,
-        workspaceMemberId: authContext.workspaceMemberId,
-        targettedWorkspaceMemberId,
-        workspaceId: workspace.id,
-        apiKey: authContext.apiKey,
-      },
-    );
+    const workspaceMember =
+      await this.workspaceOrmManager.executeInWorkspaceContext(async () => {
+        const workspaceMemberRepository =
+          this.workspaceOrmManager.getRepositoryWithoutPermissionChecks<WorkspaceMemberWorkspaceEntity>(
+            'workspaceMember',
+          );
 
-    const workspaceMemberRepository =
-      await this.twentyORMManager.getRepository<WorkspaceMemberWorkspaceEntity>(
-        'workspaceMember',
-      );
-
-    const workspaceMember = await workspaceMemberRepository.findOne({
-      where: {
-        id: targettedWorkspaceMemberId,
-      },
-      withDeleted: true,
-    });
+        return workspaceMemberRepository.findOne({
+          where: {
+            id: targetedWorkspaceMemberId,
+          },
+          withDeleted: true,
+        });
+      }, authContext);
 
     if (!isDefined(workspaceMember)) {
       throw new PermissionsException(
@@ -91,6 +93,32 @@ export class WorkspaceMemberDeleteOnePostQueryHook
       );
     }
 
-    await this.userWorkspaceRepository.delete(userWorkspace.id);
+    await this.userWorkspaceSuccessorTransferService.transferToSuccessor({
+      removedUserWorkspace: userWorkspace,
+      removedWorkspaceMemberId: workspaceMember.id,
+      actingUserWorkspaceId:
+        'userWorkspaceId' in authContext
+          ? authContext.userWorkspaceId
+          : undefined,
+    });
+
+    await this.userWorkspaceService.deleteUserWorkspace({
+      userWorkspaceId: userWorkspace.id,
+      workspaceId: workspace.id,
+    });
+
+    await this.workspaceCacheService.invalidateAndRecompute(workspace.id, [
+      'flatWorkspaceMemberMaps',
+    ]);
+
+    await this.inboxChannelThreadDetachService.detachFromWorkspaceMember({
+      workspaceId: workspace.id,
+      workspaceMemberId: workspaceMember.id,
+    });
+
+    // After the membership is gone, so a failed removal keeps the history and racing threads are cleaned too
+    await this.inboxThreadRepository.delete(workspace.id, {
+      workspaceMemberId: workspaceMember.id,
+    });
   }
 }

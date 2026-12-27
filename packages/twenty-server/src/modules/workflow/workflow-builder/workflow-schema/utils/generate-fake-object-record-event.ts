@@ -1,5 +1,5 @@
-import { DatabaseEventAction } from 'src/engine/api/graphql/graphql-query-runner/enums/database-event-action';
-import { type ObjectMetadataInfo } from 'src/modules/workflow/common/workspace-services/workflow-common.workspace-service';
+import { DatabaseEventAction } from 'src/engine/workspace-event-emitter/enums/database-event-action';
+import { type ObjectMetadataInfo } from 'src/modules/workflow/common/workspace-services/workflow-metadata-read.workspace-service';
 import {
   type FieldOutputSchema,
   type RecordOutputSchema,
@@ -13,7 +13,10 @@ const generateFakeObjectRecordEventWithPrefix = ({
   objectMetadataInfo: ObjectMetadataInfo;
   prefix: string;
 }): RecordOutputSchema => {
-  const recordFields = generateObjectRecordFields({ objectMetadataInfo });
+  const { flatObjectMetadata } = objectMetadataInfo;
+  const recordFields = generateObjectRecordFields({
+    objectMetadataInfo,
+  });
   const prefixedRecordFields = Object.entries(recordFields).reduce(
     (acc, [key, value]) => {
       acc[`${prefix}.${key}`] = value;
@@ -26,12 +29,11 @@ const generateFakeObjectRecordEventWithPrefix = ({
   return {
     object: {
       isLeaf: true,
-      icon:
-        objectMetadataInfo.objectMetadataItemWithFieldsMaps.icon ?? undefined,
-      label: objectMetadataInfo.objectMetadataItemWithFieldsMaps.labelSingular,
-      value: objectMetadataInfo.objectMetadataItemWithFieldsMaps.description,
+      icon: flatObjectMetadata.icon ?? undefined,
+      label: flatObjectMetadata.labelSingular,
+      value: flatObjectMetadata.description,
       fieldIdName: `${prefix}.id`,
-      objectMetadataId: objectMetadataInfo.objectMetadataItemWithFieldsMaps.id,
+      objectMetadataId: flatObjectMetadata.id,
     },
     fields: prefixedRecordFields,
     _outputSchemaType: 'RECORD',
@@ -46,6 +48,7 @@ export const generateFakeObjectRecordEvent = (
     case DatabaseEventAction.CREATED:
     case DatabaseEventAction.UPDATED:
     case DatabaseEventAction.UPSERTED:
+    case DatabaseEventAction.RESTORED:
       return generateFakeObjectRecordEventWithPrefix({
         objectMetadataInfo,
         prefix: 'properties.after',

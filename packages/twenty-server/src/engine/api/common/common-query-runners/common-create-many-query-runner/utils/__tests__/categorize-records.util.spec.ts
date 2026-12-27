@@ -1,20 +1,36 @@
-import { type ObjectRecord } from 'twenty-shared/types';
+import { FieldMetadataType, type ObjectRecord } from 'twenty-shared/types';
 
+import { type ConflictingFieldGroup } from 'src/engine/api/common/common-query-runners/common-create-many-query-runner/types/conflicting-field-group.type';
 import { type PartialObjectRecordWithId } from 'src/engine/api/common/common-query-runners/common-create-many-query-runner/types/partial-object-record-with-id.type';
 import { categorizeRecords } from 'src/engine/api/common/common-query-runners/common-create-many-query-runner/utils/categorize-records.util';
 
 describe('categorizeRecords', () => {
-  const conflictingFields = [
-    { baseField: 'id', fullPath: 'id', column: 'id' },
+  const conflictingFieldGroups: ConflictingFieldGroup[] = [
     {
-      baseField: 'uniqueText',
-      fullPath: 'uniqueText',
-      column: 'uniqueText',
+      baseFields: ['id'],
+      conflictingProperties: [
+        { fullPath: 'id', column: 'id', fieldType: FieldMetadataType.UUID },
+      ],
     },
     {
-      baseField: 'emailsField',
-      fullPath: 'emailsField.primaryEmail',
-      column: 'emailsFieldPrimaryEmail',
+      baseFields: ['uniqueText'],
+      conflictingProperties: [
+        {
+          fullPath: 'uniqueText',
+          column: 'uniqueText',
+          fieldType: FieldMetadataType.TEXT,
+        },
+      ],
+    },
+    {
+      baseFields: ['emailsField'],
+      conflictingProperties: [
+        {
+          fullPath: 'emailsField.primaryEmail',
+          column: 'emailsFieldPrimaryEmail',
+          fieldType: FieldMetadataType.EMAILS,
+        },
+      ],
     },
   ];
 
@@ -39,7 +55,7 @@ describe('categorizeRecords', () => {
 
     const { recordsToInsert, recordsToUpdate } = categorizeRecords(
       records,
-      conflictingFields,
+      conflictingFieldGroups,
       existingRecords,
     );
 
@@ -56,7 +72,7 @@ describe('categorizeRecords', () => {
 
     const { recordsToInsert, recordsToUpdate } = categorizeRecords(
       records,
-      conflictingFields,
+      conflictingFieldGroups,
       existingRecords,
     );
 
@@ -88,7 +104,7 @@ describe('categorizeRecords', () => {
 
     const { recordsToInsert, recordsToUpdate } = categorizeRecords(
       records,
-      conflictingFields,
+      conflictingFieldGroups,
       existingRecords,
     );
 

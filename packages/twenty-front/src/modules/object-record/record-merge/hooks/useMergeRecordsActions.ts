@@ -1,14 +1,16 @@
 import { useLingui } from '@lingui/react/macro';
-import { useRecoilValue, useSetRecoilState } from 'recoil';
 
-import { useCommandMenu } from '@/command-menu/hooks/useCommandMenu';
-import { useFindManyRecordsSelectedInContextStore } from '@/context-store/hooks/useFindManyRecordsSelectedInContextStore';
+import { getToastOptionsFromError } from '@/error-handler/utils/getToastOptionsFromError';
 import { useMergeManyRecords } from '@/object-record/hooks/useMergeManyRecords';
-import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
+import { useMergeRecordsSelectedRecords } from '@/object-record/record-merge/hooks/useMergeRecordsSelectedRecords';
+import { isMergeInProgressState } from '@/object-record/record-merge/states/mergeInProgressState';
+import { mergeSettingsState } from '@/object-record/record-merge/states/mergeSettingsState';
+import { useSidePanelMenu } from '@/side-panel/hooks/useSidePanelMenu';
+import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
+import { useSetAtomState } from '@/ui/utilities/state/jotai/hooks/useSetAtomState';
 import { AppPath } from 'twenty-shared/types';
+import { useToast } from 'twenty-ui/components/feedback';
 import { useNavigateApp } from '~/hooks/useNavigateApp';
-import { isMergeInProgressState } from '../states/mergeInProgressState';
-import { mergeSettingsState } from '../states/mergeSettingsState';
 
 type UseMergeRecordsActionsProps = {
   objectNameSingular: string;
@@ -17,26 +19,23 @@ type UseMergeRecordsActionsProps = {
 export const useMergeRecordsActions = ({
   objectNameSingular,
 }: UseMergeRecordsActionsProps) => {
-  const mergeSettings = useRecoilValue(mergeSettingsState);
-  const { records: selectedRecords } = useFindManyRecordsSelectedInContextStore(
-    {
-      limit: 10,
-    },
-  );
+  const mergeSettings = useAtomStateValue(mergeSettingsState);
+
+  const { selectedRecords } = useMergeRecordsSelectedRecords();
 
   const { mergeManyRecords, loading: isMerging } = useMergeManyRecords({
     objectNameSingular,
   });
 
-  const setMergeInProgress = useSetRecoilState(isMergeInProgressState);
+  const setIsMergeInProgress = useSetAtomState(isMergeInProgressState);
 
   const { t } = useLingui();
-  const { enqueueSuccessSnackBar, enqueueErrorSnackBar } = useSnackBar();
-  const { closeCommandMenu } = useCommandMenu();
+  const { enqueueToast } = useToast();
+  const { closeSidePanelMenu } = useSidePanelMenu();
 
   const navigate = useNavigateApp();
   const handleMergeRecords = async () => {
-    setMergeInProgress(true);
+    setIsMergeInProgress(true);
     try {
       const mergedRecord = await mergeManyRecords({
         recordIds: selectedRecords.map((record) => record.id),
@@ -45,29 +44,25 @@ export const useMergeRecordsActions = ({
       });
 
       if (!mergedRecord) {
-        throw new Error('Failed to merge records');
+        throw new Error(t`Failed to merge records`);
       }
 
       const recordCount = selectedRecords.length;
 
-      enqueueSuccessSnackBar({
-        message: t`Successfully merged ${recordCount} records`,
+      enqueueToast({
+        status: 'success',
+        children: t`Successfully merged ${recordCount} records`,
       });
-      closeCommandMenu();
+      closeSidePanelMenu();
 
       navigate(AppPath.RecordShowPage, {
         objectNameSingular,
         objectRecordId: mergedRecord.id,
       });
     } catch (error) {
-      enqueueErrorSnackBar({
-        message:
-          error instanceof Error
-            ? error.message
-            : 'Failed to merge records. Please try again.',
-      });
+      enqueueToast(getToastOptionsFromError({ error }));
     } finally {
-      setMergeInProgress(false);
+      setIsMergeInProgress(false);
     }
   };
 

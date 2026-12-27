@@ -1,172 +1,165 @@
-import { useRecoilCallback } from 'recoil';
+import { useStore } from 'jotai';
+import { useCallback } from 'react';
 
 import { contextStoreCurrentViewIdComponentState } from '@/context-store/states/contextStoreCurrentViewIdComponentState';
-import { useRecoilComponentCallbackState } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentCallbackState';
-import { usePersistViewGroupRecords } from '@/views/hooks/internal/usePersistViewGroupRecords';
-import { useGetViewFromPrefetchState } from '@/views/hooks/useGetViewFromPrefetchState';
+import { useAtomComponentStateCallbackState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateCallbackState';
+import { usePerformViewGroupApiPersist } from '@/views/hooks/internal/usePerformViewGroupApiPersist';
+import { useCanPersistViewChanges } from '@/views/hooks/useCanPersistViewChanges';
+import { useGetViewFromState } from '@/views/hooks/useGetViewFromState';
 import { type ViewGroup } from '@/views/types/ViewGroup';
 import { isDefined } from 'twenty-shared/utils';
+import { doNotTranslate } from 'twenty-shared/i18n';
 import { isDeeplyEqual } from '~/utils/isDeeplyEqual';
-import { isUndefinedOrNull } from '~/utils/isUndefinedOrNull';
 
 export const useSaveCurrentViewGroups = () => {
-  const { createViewGroupRecords, updateViewGroupRecords } =
-    usePersistViewGroupRecords();
+  const { canPersistChanges } = useCanPersistViewChanges();
+  const { performViewGroupApiUpdate } = usePerformViewGroupApiPersist();
 
-  const { getViewFromPrefetchState } = useGetViewFromPrefetchState();
+  const { getViewFromState } = useGetViewFromState();
 
-  const currentViewIdCallbackState = useRecoilComponentCallbackState(
+  const currentViewIdCallbackState = useAtomComponentStateCallbackState(
     contextStoreCurrentViewIdComponentState,
   );
 
-  const saveViewGroup = useRecoilCallback(
-    ({ snapshot }) =>
-      async (viewGroupToSave: ViewGroup) => {
-        const currentViewId = snapshot
-          .getLoadable(currentViewIdCallbackState)
-          .getValue();
+  const store = useStore();
 
-        if (!currentViewId) {
-          return;
-        }
+  const saveViewGroup = useCallback(
+    async (viewGroupToSave: ViewGroup) => {
+      if (!canPersistChanges) {
+        return;
+      }
 
-        const view = getViewFromPrefetchState(currentViewId);
+      const currentViewId = store.get(currentViewIdCallbackState);
 
-        if (isUndefinedOrNull(view)) {
-          return;
-        }
+      if (!currentViewId) {
+        return;
+      }
 
-        const currentViewGroups = view.viewGroups;
+      const view = getViewFromState(currentViewId);
 
-        const existingField = currentViewGroups.find(
-          (currentViewGroup) =>
-            currentViewGroup.fieldValue === viewGroupToSave.fieldValue,
-        );
+      if (!isDefined(view)) {
+        return;
+      }
 
-        if (isUndefinedOrNull(existingField)) {
-          return;
-        }
+      const currentViewGroups = view.viewGroups;
 
-        if (
-          isDeeplyEqual(
-            {
-              position: existingField.position,
-              isVisible: existingField.isVisible,
-            },
-            {
-              position: viewGroupToSave.position,
-              isVisible: viewGroupToSave.isVisible,
-            },
-          )
-        ) {
-          return;
-        }
+      const existingField = currentViewGroups.find(
+        (currentViewGroup) =>
+          currentViewGroup.fieldValue === viewGroupToSave.fieldValue,
+      );
 
-        await updateViewGroupRecords([
+      if (!isDefined(existingField)) {
+        return;
+      }
+
+      if (
+        isDeeplyEqual(
           {
-            input: {
-              id: existingField.id,
-              update: {
-                isVisible: viewGroupToSave.isVisible,
-                position: viewGroupToSave.position,
-                fieldMetadataId: viewGroupToSave.fieldMetadataId,
-                fieldValue: viewGroupToSave.fieldValue,
-              },
+            position: existingField.position,
+            isVisible: existingField.isVisible,
+          },
+          {
+            position: viewGroupToSave.position,
+            isVisible: viewGroupToSave.isVisible,
+          },
+        )
+      ) {
+        return;
+      }
+
+      await performViewGroupApiUpdate({
+        inputs: [
+          {
+            id: existingField.id,
+            update: {
+              isVisible: viewGroupToSave.isVisible,
+              position: viewGroupToSave.position,
+              fieldValue: viewGroupToSave.fieldValue,
             },
           },
-        ]);
-      },
+        ],
+      });
+    },
     [
+      store,
+      canPersistChanges,
       currentViewIdCallbackState,
-      getViewFromPrefetchState,
-      updateViewGroupRecords,
+      getViewFromState,
+      performViewGroupApiUpdate,
     ],
   );
 
-  const saveViewGroups = useRecoilCallback(
-    ({ snapshot }) =>
-      async (viewGroupsToSave: ViewGroup[]) => {
-        const currentViewId = snapshot
-          .getLoadable(currentViewIdCallbackState)
-          .getValue();
+  const saveViewGroups = useCallback(
+    async (viewGroupsToSave: ViewGroup[]) => {
+      if (!canPersistChanges) {
+        return;
+      }
 
-        if (!currentViewId) {
-          return;
-        }
+      const currentViewId = store.get(currentViewIdCallbackState);
 
-        const view = await getViewFromPrefetchState(currentViewId);
+      if (!currentViewId) {
+        return;
+      }
 
-        if (isUndefinedOrNull(view)) {
-          return;
-        }
+      const view = getViewFromState(currentViewId);
 
-        const currentViewGroups = view.viewGroups;
+      if (!isDefined(view)) {
+        return;
+      }
 
-        const viewGroupsToUpdate = viewGroupsToSave
-          .map((viewGroupToSave) => {
-            const existingField = currentViewGroups.find(
-              (currentViewGroup) =>
-                currentViewGroup.fieldValue === viewGroupToSave.fieldValue,
-            );
+      const currentViewGroups = view.viewGroups;
 
-            if (isUndefinedOrNull(existingField)) {
-              return undefined;
-            }
+      const viewGroupInputsToUpdate = viewGroupsToSave
+        .map((viewGroupToSave) => {
+          const existingField = currentViewGroups.find(
+            (currentViewGroup) =>
+              currentViewGroup.fieldValue === viewGroupToSave.fieldValue,
+          );
 
-            if (
-              isDeeplyEqual(
-                {
-                  position: existingField.position,
-                  isVisible: existingField.isVisible,
-                },
-                {
-                  position: viewGroupToSave.position,
-                  isVisible: viewGroupToSave.isVisible,
-                },
-              )
-            ) {
-              return undefined;
-            }
+          if (!isDefined(existingField)) {
+            return undefined;
+          }
 
-            return {
-              input: {
-                id: existingField.id,
-                update: {
-                  isVisible: viewGroupToSave.isVisible,
-                  position: viewGroupToSave.position,
-                  fieldMetadataId: viewGroupToSave.fieldMetadataId,
-                  fieldValue: viewGroupToSave.fieldValue,
-                },
+          if (
+            isDeeplyEqual(
+              {
+                position: existingField.position,
+                isVisible: existingField.isVisible,
               },
-            };
-          })
-          .filter(isDefined);
+              {
+                position: viewGroupToSave.position,
+                isVisible: viewGroupToSave.isVisible,
+              },
+            )
+          ) {
+            return undefined;
+          }
 
-        const viewGroupsToCreate = viewGroupsToSave.filter(
-          (viewFieldToSave) =>
-            !currentViewGroups.some(
-              (currentViewGroup) =>
-                currentViewGroup.fieldValue === viewFieldToSave.fieldValue,
-            ),
+          return {
+            id: existingField.id,
+            update: {
+              isVisible: viewGroupToSave.isVisible,
+              position: viewGroupToSave.position,
+              fieldValue: viewGroupToSave.fieldValue,
+            },
+          };
+        })
+        .filter(isDefined);
+
+      if (!isDefined(view.mainGroupByFieldMetadataId)) {
+        throw new Error(
+          doNotTranslate('mainGroupByFieldMetadataId is required'),
         );
+      }
 
-        await Promise.all([
-          createViewGroupRecords(
-            viewGroupsToCreate.map(({ __typename, ...viewGroup }) => ({
-              input: {
-                ...viewGroup,
-                viewId: view.id,
-              },
-            })),
-          ),
-          updateViewGroupRecords(viewGroupsToUpdate),
-        ]);
-      },
+      await performViewGroupApiUpdate({ inputs: viewGroupInputsToUpdate });
+    },
     [
-      createViewGroupRecords,
+      store,
+      canPersistChanges,
       currentViewIdCallbackState,
-      getViewFromPrefetchState,
-      updateViewGroupRecords,
+      getViewFromState,
+      performViewGroupApiUpdate,
     ],
   );
 

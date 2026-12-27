@@ -9,7 +9,7 @@ import { type SpreadsheetColumns } from '@/spreadsheet-import/types/SpreadsheetC
 import { SpreadsheetColumnType } from '@/spreadsheet-import/types/SpreadsheetColumnType';
 import { setColumn } from '@/spreadsheet-import/utils/setColumn';
 import Fuse from 'fuse.js';
-import { isDefined } from 'twenty-shared/utils';
+import { isDefined, isNonEmptyArray } from 'twenty-shared/utils';
 
 export const getMatchedColumnsWithFuse = ({
   columns,
@@ -23,7 +23,15 @@ export const getMatchedColumnsWithFuse = ({
   const matchedColumns: SpreadsheetColumn[] = [];
 
   const fieldsToSearch = new Fuse(fields, {
-    keys: ['label'],
+    keys: [
+      {
+        name: 'label',
+        getFn: (field) =>
+          isNonEmptyArray(field.alternateMatches)
+            ? [field.label, ...field.alternateMatches]
+            : field.label,
+      },
+    ],
     includeScore: true,
     ignoreLocation: true,
     threshold: 0.3,
@@ -37,8 +45,8 @@ export const getMatchedColumnsWithFuse = ({
   for (const column of columns) {
     const fieldsThatMatch = fieldsToSearch.search(column.header);
 
-    const firstMatch = fieldsThatMatch[0] || null;
-    const secondMatch = fieldsThatMatch[1] || null;
+    const firstMatch = fieldsThatMatch[0] ?? null;
+    const secondMatch = fieldsThatMatch[1] ?? null;
 
     const isFirstMatchValid =
       isDefined(firstMatch?.item) &&

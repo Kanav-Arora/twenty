@@ -1,39 +1,30 @@
-import styled from '@emotion/styled';
-import { getWorkflowDiagramColors } from '@/workflow/workflow-diagram/utils/getWorkflowDiagramColors';
-import { css } from '@emotion/react';
 import type { WorkflowRunStepStatus } from '@/workflow/types/Workflow';
+import { getWorkflowDiagramColors } from '@/workflow/workflow-diagram/utils/getWorkflowDiagramColors';
+import { styled } from '@linaria/react';
+import { themeCssVariables } from 'twenty-ui/theme';
 
 const StyledNodeTitle = styled.div<{
   highlight?: boolean;
   runStatus?: WorkflowRunStepStatus;
+  selected: boolean;
 }>`
-  box-sizing: border-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 1;
   align-self: stretch;
-  display: -webkit-box;
-  font-size: ${({ theme }) => theme.font.size.md};
-  font-weight: ${({ theme }) => theme.font.weight.medium};
-  overflow: hidden;
-  text-overflow: ellipsis;
-
-  ${({ theme, highlight, runStatus }) => {
-    const colors = getWorkflowDiagramColors({ theme, runStatus });
-
-    if (true === highlight) {
-      return css`
-        color: ${colors.selected.titleColor};
-      `;
+  box-sizing: border-box;
+  color: ${({ highlight, runStatus, selected }) => {
+    const colors = getWorkflowDiagramColors({ runStatus });
+    if (highlight) {
+      return colors.selected.titleColor;
     }
+    return selected ? colors.selected.titleColor : colors.unselected.titleColor;
+  }};
+  display: -webkit-box;
+  font-size: ${themeCssVariables.font.size.md};
+  font-weight: ${themeCssVariables.font.weight.medium};
+  overflow: hidden;
 
-    return css`
-      color: ${colors.unselected.titleColor};
-
-      .selected & {
-        color: ${colors.selected.titleColor};
-      }
-    `;
-  }}
+  text-overflow: ellipsis;
 `;
 
 export { StyledNodeTitle as WorkflowNodeTitle };

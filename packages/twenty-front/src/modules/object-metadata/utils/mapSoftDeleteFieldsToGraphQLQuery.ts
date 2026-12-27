@@ -1,7 +1,8 @@
-import { type ObjectMetadataItem } from '@/object-metadata/types/ObjectMetadataItem';
+import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
+import { doNotTranslate } from 'twenty-shared/i18n';
 
 export const mapSoftDeleteFieldsToGraphQLQuery = (
-  objectMetadataItem: Pick<ObjectMetadataItem, 'readableFields'>,
+  objectMetadataItem: Pick<EnrichedObjectMetadataItem, 'readableFields'>,
 ): string => {
   const softDeleteFields = ['deletedAt', 'id'];
 
@@ -12,8 +13,8 @@ export const mapSoftDeleteFieldsToGraphQLQuery = (
         softDeleteFields.indexOf(a.name) - softDeleteFields.indexOf(b.name),
     );
 
-  return `{
+  return doNotTranslate(`{
       __typename
       ${fieldsThatShouldBeQueried.map((field) => field.name).join('\n')}
-    }`;
+    }`);
 };

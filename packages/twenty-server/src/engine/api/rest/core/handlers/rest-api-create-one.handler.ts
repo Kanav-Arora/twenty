@@ -1,22 +1,16 @@
-import {
-  BadRequestException,
-  Injectable,
-  InternalServerErrorException,
-} from '@nestjs/common';
-
-import isEmpty from 'lodash.isempty';
+import { Injectable } from '@nestjs/common';
 import { ObjectRecord } from 'twenty-shared/types';
-import { capitalize, isDefined } from 'twenty-shared/utils';
+import { capitalize } from 'twenty-shared/utils';
 
-import { RestApiBaseHandler } from 'src/engine/api/rest/core/interfaces/rest-api-base.handler';
-
+import { parseFieldsRestRequest } from 'src/engine/api/rest/input-request-parsers/fields-parser-utils/parse-fields-rest-request.util';
+import { type CommonSelectedFields } from 'src/engine/api/common/types/common-selected-fields-result.type';
+import { pickRestResponseFields } from 'src/engine/api/rest/core/utils/pick-rest-response-fields.util';
 import { CommonCreateOneQueryRunnerService } from 'src/engine/api/common/common-query-runners/common-create-one-query-runner.service';
-import { CommonQueryNames } from 'src/engine/api/common/types/common-query-args.type';
+import { RestApiBaseHandler } from 'src/engine/api/rest/core/handlers/rest-api-base.handler';
 import { parseDepthRestRequest } from 'src/engine/api/rest/input-request-parsers/depth-parser-utils/parse-depth-rest-request.util';
 import { parseUpsertRestRequest } from 'src/engine/api/rest/input-request-parsers/upsert-parser-utils/parse-upsert-rest-request.util';
-import { AuthenticatedRequest } from 'src/engine/api/rest/types/authenticated-request';
+import { AuthenticatedRequest } from 'src/engine/api/rest/types/authenticated-request.type';
 import { workspaceQueryRunnerRestApiExceptionHandler } from 'src/engine/api/rest/utils/workspace-query-runner-rest-api-exception-handler.util';
-import { getAllSelectableFields } from 'src/engine/api/utils/get-all-selectable-fields.utils';
 
 @Injectable()
 export class RestApiCreateOneHandler extends RestApiBaseHandler {
@@ -26,120 +20,77 @@ export class RestApiCreateOneHandler extends RestApiBaseHandler {
     super();
   }
 
-  async commonHandle(request: AuthenticatedRequest) {
+  async handle(request: AuthenticatedRequest) {
     try {
-      const { data, depth, upsert } = this.parseRequestArgs(request);
+      const { data, depth, requestedFields, upsert } =
+        this.parseRequestArgs(request);
 
       const {
         authContext,
-        objectMetadataItemWithFieldMaps,
-        objectMetadataMaps,
+        flatObjectMetadata,
+        flatObjectMetadataMaps,
+        flatFieldMetadataMaps,
+        flatIndexMaps,
+        objectIdByNameSingular,
       } = await this.buildCommonOptions(request);
 
-      const selectedFields = await this.computeSelectedFields({
+      const { selectedFields } = await this.computeRecordSelectedFields({
+        requestedFields,
         depth,
-        objectMetadataMapItem: objectMetadataItemWithFieldMaps,
-        objectMetadataMaps,
+        flatObjectMetadata,
+        flatObjectMetadataMaps,
+        flatFieldMetadataMaps,
         authContext,
       });
 
-      const record = await this.commonCreateOneQueryRunnerService.execute(
-        { data, selectedFields, upsert },
-        {
-          authContext,
-          objectMetadataMaps,
-          objectMetadataItemWithFieldMaps,
-        },
-        CommonQueryNames.CREATE_ONE,
-      );
+      const { results: record } =
+        await this.commonCreateOneQueryRunnerService.execute(
+          { data, selectedFields, upsert },
+          {
+            authContext,
+            flatObjectMetadata,
+            flatObjectMetadataMaps,
+            flatFieldMetadataMaps,
+            flatIndexMaps,
+            objectIdByNameSingular,
+          },
+        );
 
-      return this.formatRestResponse(
+      return this.formatRestResponse({
         record,
-        objectMetadataItemWithFieldMaps.nameSingular,
-      );
+        objectNameSingular: flatObjectMetadata.nameSingular,
+        selectedFields,
+      });
     } catch (error) {
-      workspaceQueryRunnerRestApiExceptionHandler(error);
+      return workspaceQueryRunnerRestApiExceptionHandler(error);
     }
   }
 
-  private formatRestResponse(record: ObjectRecord, objectNameSingular: string) {
-    return { data: { [`create${capitalize(objectNameSingular)}`]: record } };
+  private formatRestResponse({
+    record,
+    objectNameSingular,
+    selectedFields,
+  }: {
+    record: ObjectRecord;
+    objectNameSingular: string;
+    selectedFields: CommonSelectedFields;
+  }) {
+    return {
+      data: {
+        [`create${capitalize(objectNameSingular)}`]: pickRestResponseFields({
+          record,
+          selectedFields,
+        }),
+      },
+    };
   }
 
   private parseRequestArgs(request: AuthenticatedRequest) {
     return {
+      requestedFields: parseFieldsRestRequest(request),
       data: request.body,
       depth: parseDepthRestRequest(request),
       upsert: parseUpsertRestRequest(request),
     };
-  }
-
-  async handle(request: AuthenticatedRequest) {
-    const { objectMetadata, repository, restrictedFields } =
-      await this.getRepositoryAndMetadataOrFail(request);
-
-    const overriddenBody = await this.recordInputTransformerService.process({
-      recordInput: request.body,
-      objectMetadataMapItem: objectMetadata.objectMetadataMapItem,
-    });
-
-    const recordExists =
-      isDefined(overriddenBody.id) &&
-      (await repository.exists({
-        where: {
-          id: overriddenBody.id,
-        },
-      }));
-
-    if (recordExists) {
-      throw new BadRequestException('Record already exists');
-    }
-
-    const [recordToCreate] =
-      await this.createdByFromAuthContextService.injectCreatedBy(
-        [overriddenBody],
-        objectMetadata.objectMetadataMapItem.nameSingular,
-        this.getAuthContextFromRequest(request),
-      );
-
-    let selectedColumns = undefined;
-
-    if (!isEmpty(restrictedFields)) {
-      const selectableFields = getAllSelectableFields({
-        restrictedFields,
-        objectMetadata,
-      });
-
-      selectedColumns = Object.keys(selectableFields).filter(
-        (key) => selectableFields[key],
-      );
-    }
-
-    const createdRecordResult = await repository.insert(
-      recordToCreate,
-      undefined,
-      selectedColumns,
-    );
-    const createdRecord = createdRecordResult.identifiers[0];
-
-    const records = await this.getRecord({
-      recordIds: [createdRecord.id],
-      repository,
-      objectMetadata,
-      depth: parseDepthRestRequest(request),
-      restrictedFields,
-    });
-
-    const record = records[0];
-
-    if (!isDefined(record)) {
-      throw new InternalServerErrorException('Created record not found');
-    }
-
-    return this.formatResult({
-      operation: 'create',
-      objectNameSingular: objectMetadata.objectMetadataMapItem.nameSingular,
-      data: record,
-    });
   }
 }

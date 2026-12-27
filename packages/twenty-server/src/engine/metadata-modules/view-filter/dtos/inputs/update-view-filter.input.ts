@@ -1,5 +1,6 @@
-import { Field, InputType } from '@nestjs/graphql';
+import { Field, Float, InputType } from '@nestjs/graphql';
 
+import { Type } from 'class-transformer';
 import {
   IsEnum,
   IsNotEmpty,
@@ -11,7 +12,6 @@ import {
 } from 'class-validator';
 import GraphQLJSON from 'graphql-type-json';
 import { ViewFilterOperand } from 'twenty-shared/types';
-import { Type } from 'class-transformer';
 
 import { UUIDScalarType } from 'src/engine/api/graphql/workspace-schema-builder/graphql-types/scalars';
 import { ViewFilterValue } from 'src/engine/metadata-modules/view-filter/types/view-filter-value.type';
@@ -35,17 +35,22 @@ class UpdateViewFilterInputUpdates {
   @IsOptional()
   @IsUUID()
   @Field(() => UUIDScalarType, { nullable: true })
-  viewFilterGroupId?: string;
+  viewFilterGroupId?: string | null;
 
   @IsOptional()
   @IsNumber()
-  @Field({ nullable: true })
-  positionInViewFilterGroup?: number;
+  @Field(() => Float, { nullable: true })
+  positionInViewFilterGroup?: number | null;
 
   @IsOptional()
   @IsString()
   @Field({ nullable: true })
   subFieldName?: string;
+
+  @IsOptional()
+  @IsUUID()
+  @Field(() => UUIDScalarType, { nullable: true })
+  relationTargetFieldMetadataId?: string;
 }
 
 @InputType()

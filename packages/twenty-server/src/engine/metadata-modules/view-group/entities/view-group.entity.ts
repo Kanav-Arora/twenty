@@ -1,42 +1,38 @@
 import {
   Column,
   CreateDateColumn,
-  DeleteDateColumn,
   Entity,
   Index,
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
-  Relation,
+  type Relation,
   UpdateDateColumn,
 } from 'typeorm';
 
-import { SyncableEntity } from 'src/engine/workspace-manager/workspace-sync/interfaces/syncable-entity.interface';
-
-import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
-import { FieldMetadataEntity } from 'src/engine/metadata-modules/field-metadata/field-metadata.entity';
+import { ADD_OVERRIDES_TO_VIEW_CHILDREN_UPGRADE_COMMAND_NAME } from 'src/database/commands/upgrade-version-command/2-75/add-overrides-to-view-children-upgrade-command-name.constant';
+import { DROP_VIEW_DELETED_AT_UPGRADE_COMMAND_NAME } from 'src/database/commands/upgrade-version-command/2-66/drop-view-deleted-at-upgrade-command-name.constant';
+import { WasIntroducedInUpgrade } from 'src/engine/core-modules/upgrade/decorators/was-introduced-in-upgrade.decorator';
+import { WasRemovedInUpgrade } from 'src/engine/core-modules/upgrade/decorators/was-removed-in-upgrade.decorator';
 import { ViewEntity } from 'src/engine/metadata-modules/view/entities/view.entity';
+import { OverridableEntity } from 'src/engine/workspace-manager/types/overridable-entity.type';
+
+export type ViewGroupOverrides = {
+  isActive?: boolean;
+  isVisible?: boolean;
+  position?: number;
+};
 
 @Entity({ name: 'viewGroup', schema: 'core' })
+@Index('IDX_VIEW_GROUP_APPLICATION_ID', ['applicationId'])
 @Index('IDX_VIEW_GROUP_WORKSPACE_ID_VIEW_ID', ['workspaceId', 'viewId'])
-@Index('IDX_VIEW_GROUP_VIEW_ID', ['viewId'], {
-  where: '"deletedAt" IS NULL',
-})
+@Index('IDX_VIEW_GROUP_VIEW_ID', ['viewId'])
 export class ViewGroupEntity
-  extends SyncableEntity
+  extends OverridableEntity<ViewGroupOverrides>
   implements Required<ViewGroupEntity>
 {
   @PrimaryGeneratedColumn('uuid')
   id: string;
-
-  @Column({ nullable: false, type: 'uuid' })
-  fieldMetadataId: string;
-
-  @ManyToOne(() => FieldMetadataEntity, {
-    onDelete: 'CASCADE',
-  })
-  @JoinColumn({ name: 'fieldMetadataId' })
-  fieldMetadata: Relation<FieldMetadataEntity>;
 
   @Column({ nullable: false, default: true })
   isVisible: boolean;
@@ -50,21 +46,23 @@ export class ViewGroupEntity
   @Column({ nullable: false, type: 'uuid' })
   viewId: string;
 
-  @Column({ nullable: false, type: 'uuid' })
-  workspaceId: string;
-
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 
   @UpdateDateColumn({ type: 'timestamptz' })
   updatedAt: Date;
 
-  @DeleteDateColumn({ type: 'timestamptz' })
-  deletedAt: Date | null;
-
-  @ManyToOne(() => WorkspaceEntity, { onDelete: 'CASCADE' })
-  @JoinColumn({ name: 'workspaceId' })
-  workspace: Relation<WorkspaceEntity>;
+  @WasRemovedInUpgrade({
+    upgradeCommandName: DROP_VIEW_DELETED_AT_UPGRADE_COMMAND_NAME,
+  })
+  @Column({
+    nullable: true,
+    type: 'timestamptz',
+    select: false,
+    insert: false,
+    update: false,
+  })
+  deletedAt: WasRemovedInUpgrade<Date> | null;
 
   @ManyToOne(() => ViewEntity, (view) => view.viewGroups, {
     onDelete: 'CASCADE',
@@ -72,3 +70,10 @@ export class ViewGroupEntity
   @JoinColumn({ name: 'viewId' })
   view: Relation<ViewEntity>;
 }
+
+WasIntroducedInUpgrade({
+  upgradeCommandName: ADD_OVERRIDES_TO_VIEW_CHILDREN_UPGRADE_COMMAND_NAME,
+})(ViewGroupEntity.prototype, 'overrides');
+WasIntroducedInUpgrade({
+  upgradeCommandName: ADD_OVERRIDES_TO_VIEW_CHILDREN_UPGRADE_COMMAND_NAME,
+})(ViewGroupEntity.prototype, 'isActive');

@@ -1,54 +1,63 @@
-import { isObjectMetadataReadOnly } from '@/object-record/read-only/utils/isObjectMetadataReadOnly';
+import { isLayoutCustomizationModeEnabledState } from '@/layout-customization/states/isLayoutCustomizationModeEnabledState';
 import { hasAnySoftDeleteFilterOnViewComponentSelector } from '@/object-record/record-filter/states/hasAnySoftDeleteFilterOnView';
 import { useRecordTableContextOrThrow } from '@/object-record/record-table/contexts/RecordTableContext';
 import { useCreateNewIndexRecord } from '@/object-record/record-table/hooks/useCreateNewIndexRecord';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
-import styled from '@emotion/styled';
-import { IconPlus } from 'twenty-ui/display';
-import { LightIconButton } from 'twenty-ui/input';
+import { canCreateRecordsForObjectMetadataItem } from '@/object-record/utils/canCreateRecordsForObjectMetadataItem';
+import { useAtomComponentSelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentSelectorValue';
+import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
+import { styled } from '@linaria/react';
+import { LightIconButton } from 'twenty-ui/components/input';
+import { IconPlus } from 'twenty-ui/icon';
+import { themeCssVariables } from 'twenty-ui/theme';
 import { useIsMobile } from 'twenty-ui/utilities';
+import { useLingui } from '@lingui/react/macro';
 
 const StyledHeaderIcon = styled.div`
-  margin: ${({ theme }) => theme.spacing(1, 1, 1, 1.5)};
+  margin: ${themeCssVariables.spacing[1]} ${themeCssVariables.spacing[1]}
+    ${themeCssVariables.spacing[1]} ${themeCssVariables.spacing['1.5']};
 `;
 
 export const RecordTableHeaderLabelIdentifierCellPlusButton = () => {
+  const { t } = useLingui();
   const { objectMetadataItem, objectPermissions } =
     useRecordTableContextOrThrow();
 
   const isMobile = useIsMobile();
+  const isLayoutCustomizationModeEnabled = useAtomStateValue(
+    isLayoutCustomizationModeEnabledState,
+  );
 
   const { createNewIndexRecord } = useCreateNewIndexRecord({
     objectMetadataItem,
   });
 
   const handlePlusButtonClick = () => {
-    createNewIndexRecord();
+    createNewIndexRecord({
+      position: 'first',
+    });
   };
 
-  const isReadOnly = isObjectMetadataReadOnly({
-    objectPermissions,
-    objectMetadataItem,
-  });
-
-  const hasAnySoftDeleteFilterOnView = useRecoilComponentValue(
+  const hasAnySoftDeleteFilterOnView = useAtomComponentSelectorValue(
     hasAnySoftDeleteFilterOnViewComponentSelector,
   );
 
-  const hasObjectUpdatePermissions = objectPermissions.canUpdateObjectRecords;
-
   return (
     !isMobile &&
-    !isReadOnly &&
-    hasObjectUpdatePermissions &&
-    !hasAnySoftDeleteFilterOnView && (
+    !isLayoutCustomizationModeEnabled &&
+    !hasAnySoftDeleteFilterOnView &&
+    canCreateRecordsForObjectMetadataItem({
+      objectPermissions,
+      objectMetadataItem,
+    }) && (
       <StyledHeaderIcon>
         <LightIconButton
-          Icon={IconPlus}
-          size="small"
-          accent="tertiary"
+          size="sm"
+          emphasis="subtle"
           onClick={handlePlusButtonClick}
-        />
+          aria-label={t`Add field`}
+        >
+          <IconPlus />
+        </LightIconButton>
       </StyledHeaderIcon>
     )
   );

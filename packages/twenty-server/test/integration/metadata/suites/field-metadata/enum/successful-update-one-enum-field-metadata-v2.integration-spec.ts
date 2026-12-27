@@ -3,19 +3,19 @@ import { type CreateOneFieldFactoryInput } from 'test/integration/metadata/suite
 import { createOneFieldMetadata } from 'test/integration/metadata/suites/field-metadata/utils/create-one-field-metadata.util';
 import { deleteOneFieldMetadata } from 'test/integration/metadata/suites/field-metadata/utils/delete-one-field-metadata.util';
 import { updateOneFieldMetadata } from 'test/integration/metadata/suites/field-metadata/utils/update-one-field-metadata.util';
-import { CUSTOM_OBJECT_DISHES } from 'test/integration/metadata/suites/object-metadata/constants/custom-object-dishes.constants';
+import { CUSTOM_OBJECT_DISHES } from 'test/integration/metadata/suites/object-metadata/constants/custom-object-dishes.constant';
 import { createOneObjectMetadata } from 'test/integration/metadata/suites/object-metadata/utils/create-one-object-metadata.util';
 import { deleteOneObjectMetadata } from 'test/integration/metadata/suites/object-metadata/utils/delete-one-object-metadata.util';
 import { updateOneObjectMetadata } from 'test/integration/metadata/suites/object-metadata/utils/update-one-object-metadata.util';
 import { eachTestingContextFilter } from 'twenty-shared/testing';
-import { FieldMetadataType } from 'twenty-shared/types';
-import { isDefined } from 'twenty-shared/utils';
-
-import { fieldMetadataEnumTypes } from 'src/engine/metadata-modules/field-metadata/utils/is-enum-field-metadata-type.util';
 import {
   type FieldMetadataComplexOption,
   type FieldMetadataDefaultOption,
-} from 'src/engine/metadata-modules/field-metadata/dtos/options.input';
+  FieldMetadataType,
+} from 'twenty-shared/types';
+import { isDefined } from 'twenty-shared/utils';
+
+import { fieldMetadataEnumTypes } from 'src/engine/metadata-modules/field-metadata/utils/is-enum-field-metadata-type.util';
 
 describe.each(fieldMetadataEnumTypes)(
   'Successful update field metadata %s tests suite v2',
@@ -128,6 +128,7 @@ describe.each(fieldMetadataEnumTypes)(
         : rawDefaultValue;
 
       const { data: firstUpdate } = await updateOneFieldMetadata({
+        expectToFail: false,
         input: {
           idToUpdate: createdFieldMetadataId,
           updatePayload: {
@@ -146,6 +147,7 @@ describe.each(fieldMetadataEnumTypes)(
 
       const updatedOptions = initialOptions.slice(1);
       const { data: secondUpdate, errors } = await updateOneFieldMetadata({
+        expectToFail: false,
         input: {
           idToUpdate: createdFieldMetadataId,
           updatePayload: {
@@ -189,10 +191,11 @@ describe.each(fieldMetadataEnumTypes)(
           | null = data.updateOneField.options;
 
         expect(updatedOptions).toBeDefined();
-        if (!isDefined(updatedOptions))
+        if (!isDefined(updatedOptions)) {
           throw new Error(
             'Should never occur, type invariant post test assertion',
           );
+        }
 
         expect(errors).toBeUndefined();
         updatedOptions.forEach((option) => expect(option.id).toBeDefined());

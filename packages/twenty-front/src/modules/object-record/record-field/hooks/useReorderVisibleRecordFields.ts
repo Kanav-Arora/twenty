@@ -1,62 +1,41 @@
 import { useUpdateRecordField } from '@/object-record/record-field/hooks/useUpdateRecordField';
 import { currentRecordFieldsComponentState } from '@/object-record/record-field/states/currentRecordFieldsComponentState';
-import { visibleRecordFieldsComponentSelector } from '@/object-record/record-field/states/visibleRecordFieldsComponentSelector';
 import { type RecordField } from '@/object-record/record-field/types/RecordField';
 import { computeNewPositionOfDraggedRecord } from '@/object-record/utils/computeNewPositionOfDraggedRecord';
-import { useRecoilComponentCallbackState } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentCallbackState';
-import { useRecoilCallback } from 'recoil';
+import { useAtomComponentStateCallbackState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateCallbackState';
+import { useCallback } from 'react';
+import { useStore } from 'jotai';
 
 export const useReorderVisibleRecordFields = (recordTableId: string) => {
-  const visibleRecordFieldsCallbackState = useRecoilComponentCallbackState(
-    visibleRecordFieldsComponentSelector,
-    recordTableId,
-  );
+  const store = useStore();
 
-  const currentRecordFieldsCallbackState = useRecoilComponentCallbackState(
+  const currentRecordFields = useAtomComponentStateCallbackState(
     currentRecordFieldsComponentState,
     recordTableId,
   );
 
   const { updateRecordField } = useUpdateRecordField(recordTableId);
 
-  const reorderVisibleRecordFields = useRecoilCallback(
-    ({ snapshot }) =>
-      ({ fromIndex, toIndex }: { fromIndex: number; toIndex: number }) => {
-        const visibleRecordFields = snapshot
-          .getLoadable(visibleRecordFieldsCallbackState)
-          .getValue();
+  const reorderVisibleRecordFields = useCallback(
+    ({
+      recordFieldToMove,
+      targetRecordField,
+    }: {
+      recordFieldToMove: Pick<RecordField, 'id'>;
+      targetRecordField: Pick<RecordField, 'id'>;
+    }) => {
+      const newPosition = computeNewPositionOfDraggedRecord({
+        arrayOfRecordsWithPosition: store.get(currentRecordFields),
+        idOfItemToMove: recordFieldToMove.id,
+        idOfTargetItem: targetRecordField.id,
+        isDroppedAfterList: false,
+      });
 
-        const currentRecordFields = snapshot
-          .getLoadable(currentRecordFieldsCallbackState)
-          .getValue();
-
-        const idOfRecordToMove = visibleRecordFields[fromIndex].id;
-        const idOfTargetRecord = visibleRecordFields[toIndex].id;
-
-        const recordToMove = visibleRecordFields[fromIndex];
-
-        const newPositionOfTargetRecord = computeNewPositionOfDraggedRecord({
-          arrayOfRecordsWithPosition: currentRecordFields,
-          idOfItemToMove: idOfRecordToMove,
-          idOfTargetItem: idOfTargetRecord,
-        });
-
-        updateRecordField(recordToMove.fieldMetadataItemId, {
-          position: newPositionOfTargetRecord,
-        });
-
-        const updatedRecordField: RecordField = {
-          ...recordToMove,
-          position: newPositionOfTargetRecord,
-        };
-
-        return updatedRecordField;
-      },
-    [
-      currentRecordFieldsCallbackState,
-      visibleRecordFieldsCallbackState,
-      updateRecordField,
-    ],
+      return updateRecordField(recordFieldToMove.id, {
+        position: newPosition,
+      });
+    },
+    [currentRecordFields, updateRecordField, store],
   );
 
   return { reorderVisibleRecordFields };

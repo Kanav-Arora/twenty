@@ -1,10 +1,8 @@
-import {
-  type ChipGeneratorPerObjectNameSingularPerFieldName,
-  type IdentifierChipGeneratorPerObject,
-} from '@/object-metadata/contexts/PreComputedChipGeneratorsContext';
-import { type ObjectMetadataItem } from '@/object-metadata/types/ObjectMetadataItem';
-import { getAvatarType } from '@/object-metadata/utils/getAvatarType';
+import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
+import { getAvatarGlyph } from '@/object-metadata/utils/getAvatarGlyph';
+import { getAvatarShape } from '@/object-metadata/utils/getAvatarShape';
 import { getAvatarUrl } from '@/object-metadata/utils/getAvatarUrl';
+import { getImageIdentifierFieldMetadataItem } from '@/object-metadata/utils/getImageIdentifierFieldMetadataItem';
 import { getLabelIdentifierFieldMetadataItem } from '@/object-metadata/utils/getLabelIdentifierFieldMetadataItem';
 import { getLabelIdentifierFieldValue } from '@/object-metadata/utils/getLabelIdentifierFieldValue';
 import { isLabelIdentifierField } from '@/object-metadata/utils/isLabelIdentifierField';
@@ -14,8 +12,18 @@ import { type ObjectRecord } from '@/object-record/types/ObjectRecord';
 import { isDefined } from 'twenty-shared/utils';
 import { FieldMetadataType } from '~/generated-metadata/graphql';
 
+type ChipGeneratorPerObjectNameSingularPerFieldName = Record<
+  string,
+  Record<string, (record: ObjectRecord) => RecordChipData>
+>;
+
+type IdentifierChipGeneratorPerObject = Partial<
+  Record<string, (record: ObjectRecord) => RecordChipData>
+>;
+
 export const getRecordChipGenerators = (
-  objectMetadataItems: ObjectMetadataItem[],
+  objectMetadataItems: EnrichedObjectMetadataItem[],
+  allowRequestsToTwentyIcons?: boolean,
 ) => {
   const chipGeneratorPerObjectPerField: ChipGeneratorPerObjectNameSingularPerFieldName =
     {};
@@ -71,13 +79,9 @@ export const getRecordChipGenerators = (
             getLabelIdentifierFieldMetadataItem(objectMetadataItemToUse);
 
           const imageIdentifierFieldMetadataToUse =
-            objectMetadataItemToUse.fields.find(
-              (field) =>
-                field.id ===
-                objectMetadataItemToUse.imageIdentifierFieldMetadataId,
-            );
+            getImageIdentifierFieldMetadataItem(objectMetadataItemToUse);
 
-          const avatarType = getAvatarType(objectNameSingularToFind);
+          const avatarShape = getAvatarShape(objectMetadataItemToUse);
 
           return [
             fieldMetadataItem.name,
@@ -87,14 +91,19 @@ export const getRecordChipGenerators = (
                 name: getLabelIdentifierFieldValue(
                   record,
                   labelIdentifierFieldMetadataItemToUse,
-                  objectMetadataItemToUse.nameSingular,
                 ),
                 avatarUrl: getAvatarUrl(
                   objectMetadataItemToUse.nameSingular,
                   record,
                   imageIdentifierFieldMetadataToUse,
+                  allowRequestsToTwentyIcons,
                 ),
-                avatarType,
+                avatarGlyph: getAvatarGlyph({
+                  record,
+                  imageIdentifierFieldMetadataItem:
+                    imageIdentifierFieldMetadataToUse,
+                }),
+                avatarShape,
                 isLabelIdentifier,
                 objectNameSingular: objectNameSingularToFind,
               }) satisfies RecordChipData,

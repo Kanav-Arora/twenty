@@ -1,16 +1,20 @@
-import { useAuth } from '@/auth/hooks/useAuth';
+import { useImpersonationSession } from '@/auth/hooks/useImpersonationSession';
 import { currentWorkspaceMemberState } from '@/auth/states/currentWorkspaceMemberState';
+import { isImpersonatingState } from '@/auth/states/isImpersonatingState';
 import { InformationBanner } from '@/information-banner/components/InformationBanner';
-import { t } from '@lingui/core/macro';
-import { useRecoilValue } from 'recoil';
+import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 import { isDefined } from 'twenty-shared/utils';
-import { IconLogout } from 'twenty-ui/display';
+import { IconLogout } from 'twenty-ui/icon';
+import { useLingui } from '@lingui/react/macro';
 
 export const InformationBannerIsImpersonating = () => {
-  const currentWorkspaceMember = useRecoilValue(currentWorkspaceMemberState);
-  const { signOut } = useAuth();
+  const { t } = useLingui();
+  const currentWorkspaceMember = useAtomStateValue(currentWorkspaceMemberState);
+  const isImpersonating = useAtomStateValue(isImpersonatingState);
 
-  if (!isDefined(currentWorkspaceMember)) {
+  const { stopImpersonating } = useImpersonationSession();
+
+  if (!isDefined(currentWorkspaceMember) || !isImpersonating) {
     return null;
   }
 
@@ -18,10 +22,11 @@ export const InformationBannerIsImpersonating = () => {
 
   return (
     <InformationBanner
+      componentInstanceId="information-banner-is-impersonating"
       message={t`Logged in as ${impersonatedUser}`}
       buttonTitle={t`Stop impersonating`}
       buttonIcon={IconLogout}
-      buttonOnClick={signOut}
+      buttonOnClick={stopImpersonating}
     />
   );
 };

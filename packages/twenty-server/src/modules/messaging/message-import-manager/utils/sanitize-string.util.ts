@@ -1,6 +1,5 @@
-/**
- * Removes null characters (\0) from a string to prevent unexpected errors
- */
+const NULL_CHAR_REGEX = /\0/g;
+
 export const sanitizeString = (str: string) => {
-  return str.replace(/\0/g, '');
+  return str.replace(NULL_CHAR_REGEX, '');
 };

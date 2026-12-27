@@ -1,141 +1,167 @@
+import { isMetadataStoreEntityUpToDateFamilySelector } from '@/metadata-store/states/isMetadataStoreEntityUpToDateFamilySelector';
 import { currentUserState } from '@/auth/states/currentUserState';
-import { lastVisitedObjectMetadataItemIdState } from '@/navigation/states/lastVisitedObjectMetadataItemIdState';
+import { useNavigationMenuItemsByFolder } from '@/navigation-menu-item/display/folder/hooks/useNavigationMenuItemsByFolder';
+import { useNavigationMenuItemsData } from '@/navigation-menu-item/display/hooks/useNavigationMenuItemsData';
+import { useSortedNavigationMenuItems } from '@/navigation-menu-item/display/hooks/useSortedNavigationMenuItems';
+import { getHomeNavigationMenuItemsInDisplayOrder } from '@/navigation-menu-item/display/utils/getHomeNavigationMenuItemsInDisplayOrder';
 import { type ObjectPathInfo } from '@/navigation/types/ObjectPathInfo';
+import { getFirstNavigationMenuItemLink } from '@/navigation/utils/getFirstNavigationMenuItemLink';
+import { computeObjectViewTargetIds } from '@/views/utils/computeObjectViewTargetIds';
 import { useFilteredObjectMetadataItems } from '@/object-metadata/hooks/useFilteredObjectMetadataItems';
+import { objectMetadataItemsSelector } from '@/object-metadata/states/objectMetadataItemsSelector';
+import { filterReadableActiveObjectMetadataItems } from '@/object-metadata/utils/filterReadableActiveObjectMetadataItems';
 import { useObjectPermissions } from '@/object-record/hooks/useObjectPermissions';
-import { getObjectPermissionsFromMapByObjectMetadataId } from '@/settings/roles/role-permissions/objects-permissions/utils/getObjectPermissionsFromMapByObjectMetadataId';
-import { coreViewsState } from '@/views/states/coreViewState';
-import { convertCoreViewToView } from '@/views/utils/convertCoreViewToView';
+import { useIsMobile } from 'twenty-ui/utilities';
+import { useAtomFamilySelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomFamilySelectorValue';
+import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
+import { viewsSelector } from '@/views/states/selectors/viewsSelector';
+import { useIsFeatureEnabled } from '@/workspace/hooks/useIsFeatureEnabled';
 import isEmpty from 'lodash.isempty';
 import { useCallback, useMemo } from 'react';
-import { useRecoilCallback, useRecoilValue } from 'recoil';
-import { AppPath, SettingsPath } from 'twenty-shared/types';
+import { AppPath, FeatureFlagKey, SettingsPath } from 'twenty-shared/types';
 import { getAppPath, getSettingsPath, isDefined } from 'twenty-shared/utils';
 
 export const useDefaultHomePagePath = () => {
-  const currentUser = useRecoilValue(currentUserState);
+  const currentUser = useAtomStateValue(currentUserState);
+  const isMobile = useIsMobile();
   const { objectPermissionsByObjectMetadataId } = useObjectPermissions();
-
-  const {
-    activeNonSystemObjectMetadataItems,
-    alphaSortedActiveNonSystemObjectMetadataItems,
-  } = useFilteredObjectMetadataItems();
-
-  const readableAlphaSortedActiveNonSystemObjectMetadataItems = useMemo(() => {
-    return alphaSortedActiveNonSystemObjectMetadataItems.filter((item) => {
-      const objectPermissions = getObjectPermissionsFromMapByObjectMetadataId({
-        objectPermissionsByObjectMetadataId,
-        objectMetadataId: item.id,
-      });
-      return objectPermissions?.canReadObjectRecords;
-    });
-  }, [
-    alphaSortedActiveNonSystemObjectMetadataItems,
-    objectPermissionsByObjectMetadataId,
-  ]);
-
-  const getActiveObjectMetadataItemMatchingId = useCallback(
-    (objectMetadataId: string) => {
-      return activeNonSystemObjectMetadataItems.find(
-        (item) => item.id === objectMetadataId,
-      );
-    },
-    [activeNonSystemObjectMetadataItems],
+  const areObjectMetadataItemsLoaded = useAtomFamilySelectorValue(
+    isMetadataStoreEntityUpToDateFamilySelector,
+    'objectMetadataItems',
+  );
+  const areNavigationMenuItemsLoaded = useAtomFamilySelectorValue(
+    isMetadataStoreEntityUpToDateFamilySelector,
+    'navigationMenuItems',
   );
 
-  const getFirstView = useRecoilCallback(({ snapshot }) => {
-    return (objectMetadataItemId: string | undefined | null) => {
-      const views = snapshot
-        .getLoadable(coreViewsState)
-        .getValue()
-        .map(convertCoreViewToView);
+  const { activeObjectMetadataItems } = useFilteredObjectMetadataItems();
+  const objectMetadataItems = useAtomStateValue(objectMetadataItemsSelector);
+  const views = useAtomStateValue(viewsSelector);
+  const { workspaceNavigationMenuItems } = useNavigationMenuItemsData();
+  const { workspaceNavigationMenuItemsSorted } = useSortedNavigationMenuItems();
+  const { workspaceNavigationMenuItemsByFolder } =
+    useNavigationMenuItemsByFolder();
 
-      return views.find(
-        (view) => view.objectMetadataId === objectMetadataItemId,
+  const readableNonSystemObjectMetadataItems = useMemo(
+    () =>
+      filterReadableActiveObjectMetadataItems(
+        activeObjectMetadataItems,
+        objectPermissionsByObjectMetadataId,
+      )
+        .filter((item) => !item.isSystem)
+        .sort((a, b) => a.nameSingular.localeCompare(b.nameSingular)),
+    [activeObjectMetadataItems, objectPermissionsByObjectMetadataId],
+  );
+
+  const getTargetViewId = useCallback(
+    (objectMetadataItemId: string | undefined | null) => {
+      const { firstSelectableViewId, indexViewId } = computeObjectViewTargetIds(
+        {
+          views,
+          objectMetadataId: objectMetadataItemId ?? undefined,
+        },
       );
-    };
-  }, []);
+
+      return firstSelectableViewId ?? indexViewId;
+    },
+    [views],
+  );
+
+  const navigationMenuItemsInDisplayOrder = useMemo(
+    () =>
+      getHomeNavigationMenuItemsInDisplayOrder({
+        workspaceNavigationMenuItems,
+        workspaceNavigationMenuItemsSorted,
+        workspaceNavigationMenuItemsByFolder,
+        objectMetadataItems,
+        views,
+        objectPermissionsByObjectMetadataId,
+      }),
+    [
+      workspaceNavigationMenuItems,
+      workspaceNavigationMenuItemsSorted,
+      workspaceNavigationMenuItemsByFolder,
+      objectMetadataItems,
+      objectPermissionsByObjectMetadataId,
+      views,
+    ],
+  );
+
+  const isAllViewsEnabled = useIsFeatureEnabled(
+    FeatureFlagKey.IS_ALL_VIEWS_ENABLED,
+  );
+
+  const firstNavigationMenuItemLink = useMemo(
+    () =>
+      getFirstNavigationMenuItemLink({
+        navigationMenuItemsInDisplayOrder,
+        objectMetadataItems,
+        views,
+        isAllViewsEnabled,
+        objectPermissionsByObjectMetadataId,
+      }),
+    [
+      isAllViewsEnabled,
+      objectMetadataItems,
+      objectPermissionsByObjectMetadataId,
+      views,
+      navigationMenuItemsInDisplayOrder,
+    ],
+  );
 
   const firstObjectPathInfo = useMemo<ObjectPathInfo | null>(() => {
-    const [firstObjectMetadataItem] =
-      readableAlphaSortedActiveNonSystemObjectMetadataItems;
+    const [firstObjectMetadataItem] = readableNonSystemObjectMetadataItems;
 
     if (!isDefined(firstObjectMetadataItem)) {
       return null;
     }
 
-    const view = getFirstView(firstObjectMetadataItem?.id);
+    const viewId = getTargetViewId(firstObjectMetadataItem.id);
 
-    return { objectMetadataItem: firstObjectMetadataItem, view };
-  }, [getFirstView, readableAlphaSortedActiveNonSystemObjectMetadataItems]);
-
-  const getDefaultObjectPathInfo = useRecoilCallback(
-    ({ snapshot }) => {
-      return () => {
-        const lastVisitedObjectMetadataItemId = snapshot
-          .getLoadable(lastVisitedObjectMetadataItemIdState)
-          .getValue();
-
-        if (
-          !isDefined(lastVisitedObjectMetadataItemId) ||
-          !getObjectPermissionsFromMapByObjectMetadataId({
-            objectPermissionsByObjectMetadataId,
-            objectMetadataId: lastVisitedObjectMetadataItemId,
-          }).canReadObjectRecords
-        ) {
-          return firstObjectPathInfo;
-        }
-
-        const lastVisitedObjectMetadataItem =
-          getActiveObjectMetadataItemMatchingId(
-            lastVisitedObjectMetadataItemId,
-          );
-
-        if (isDefined(lastVisitedObjectMetadataItem)) {
-          return {
-            view: getFirstView(lastVisitedObjectMetadataItemId),
-            objectMetadataItem: lastVisitedObjectMetadataItem,
-          };
-        }
-
-        return firstObjectPathInfo;
-      };
-    },
-    [
-      firstObjectPathInfo,
-      getActiveObjectMetadataItemMatchingId,
-      getFirstView,
-      objectPermissionsByObjectMetadataId,
-    ],
-  );
+    return { objectMetadataItem: firstObjectMetadataItem, viewId };
+  }, [getTargetViewId, readableNonSystemObjectMetadataItems]);
 
   const defaultHomePagePath = useMemo(() => {
     if (!isDefined(currentUser)) {
       return AppPath.SignInUp;
     }
 
-    if (isEmpty(readableAlphaSortedActiveNonSystemObjectMetadataItems)) {
+    if (isMobile) {
+      return AppPath.Home;
+    }
+
+    // Both stores are empty right after login; deciding now would pick a wrong fallback.
+    if (!areObjectMetadataItemsLoaded || !areNavigationMenuItemsLoaded) {
+      return AppPath.Index;
+    }
+
+    if (isEmpty(readableNonSystemObjectMetadataItems)) {
       return getSettingsPath(SettingsPath.ProfilePage);
     }
 
-    const defaultObjectPathInfo = getDefaultObjectPathInfo();
+    if (isDefined(firstNavigationMenuItemLink)) {
+      return firstNavigationMenuItemLink;
+    }
 
-    if (!isDefined(defaultObjectPathInfo)) {
+    if (!isDefined(firstObjectPathInfo)) {
       return AppPath.NotFound;
     }
 
-    const namePlural = defaultObjectPathInfo.objectMetadataItem?.namePlural;
-    const viewId = defaultObjectPathInfo.view?.id;
-
     return getAppPath(
       AppPath.RecordIndexPage,
-      { objectNamePlural: namePlural },
-      viewId ? { viewId } : undefined,
+      { objectNamePlural: firstObjectPathInfo.objectMetadataItem?.namePlural },
+      isDefined(firstObjectPathInfo.viewId)
+        ? { viewId: firstObjectPathInfo.viewId }
+        : undefined,
     );
   }, [
     currentUser,
-    getDefaultObjectPathInfo,
-    readableAlphaSortedActiveNonSystemObjectMetadataItems,
+    isMobile,
+    readableNonSystemObjectMetadataItems,
+    areObjectMetadataItemsLoaded,
+    areNavigationMenuItemsLoaded,
+    firstNavigationMenuItemLink,
+    firstObjectPathInfo,
   ]);
 
   return { defaultHomePagePath };

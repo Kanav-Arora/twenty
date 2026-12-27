@@ -1,3 +1,4 @@
+import { type RecordGqlFields } from 'twenty-shared/types';
 import { triggerUpdateRecordOptimisticEffect } from '@/apollo/optimistic-effect/utils/triggerUpdateRecordOptimisticEffect';
 import { apiConfigState } from '@/client-config/states/apiConfigState';
 import { useApolloCoreClient } from '@/object-metadata/hooks/useApolloCoreClient';
@@ -9,12 +10,12 @@ import { getRecordNodeFromRecord } from '@/object-record/cache/utils/getRecordNo
 import { updateRecordFromCache } from '@/object-record/cache/utils/updateRecordFromCache';
 import { DEFAULT_MUTATION_BATCH_SIZE } from '@/object-record/constants/DefaultMutationBatchSize';
 import { useObjectPermissions } from '@/object-record/hooks/useObjectPermissions';
-import { useRegisterObjectOperation } from '@/object-record/hooks/useRegisterObjectOperation';
 import { useRestoreManyRecordsMutation } from '@/object-record/hooks/useRestoreManyRecordsMutation';
 import { useUpsertRecordsInStore } from '@/object-record/record-store/hooks/useUpsertRecordsInStore';
 import { type ObjectRecord } from '@/object-record/types/ObjectRecord';
+import { dispatchObjectRecordOperationBrowserEvent } from '@/browser-event/utils/dispatchObjectRecordOperationBrowserEvent';
 import { getRestoreManyRecordsMutationResponseField } from '@/object-record/utils/getRestoreManyRecordsMutationResponseField';
-import { useRecoilValue } from 'recoil';
+import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 import { capitalize, isDefined } from 'twenty-shared/utils';
 import { sleep } from '~/utils/sleep';
 
@@ -32,10 +33,9 @@ type RestoreManyRecordsProps = {
 export const useRestoreManyRecords = ({
   objectNameSingular,
 }: useRestoreManyRecordProps) => {
-  const { registerObjectOperation } = useRegisterObjectOperation();
   const { upsertRecordsInStore } = useUpsertRecordsInStore();
 
-  const apiConfig = useRecoilValue(apiConfigState);
+  const apiConfig = useAtomStateValue(apiConfigState);
 
   const mutationPageSize =
     apiConfig?.mutationMaximumAffectedRecords ?? DEFAULT_MUTATION_BATCH_SIZE;
@@ -107,7 +107,7 @@ export const useRestoreManyRecords = ({
             isDefined(optimisticRecordWithConnection) &&
             isDefined(cachedRecordWithConnection)
           ) {
-            const recordGqlFields = {
+            const recordGqlFields: RecordGqlFields = {
               deletedAt: true,
             };
             updateRecordFromCache({
@@ -168,7 +168,7 @@ export const useRestoreManyRecords = ({
               isDefined(optimisticRecordWithConnection) &&
               isDefined(cachedRecordWithConnection)
             ) {
-              const recordGqlFields = {
+              const recordGqlFields: RecordGqlFields = {
                 deletedAt: true,
               };
               updateRecordFromCache({
@@ -196,12 +196,18 @@ export const useRestoreManyRecords = ({
         });
 
       const restoredRecordsForThisBatch =
-        restoredRecordsResponse.data?.[mutationResponseField] ?? [];
+        (restoredRecordsResponse.data as Record<string, any>)?.[
+          mutationResponseField
+        ] ?? [];
 
       restoredRecords.push(...restoredRecordsForThisBatch);
 
-      registerObjectOperation(objectMetadataItem.nameSingular, {
-        type: 'restore-many',
+      dispatchObjectRecordOperationBrowserEvent({
+        objectMetadataItem,
+        operation: {
+          type: 'restore-many',
+          restoredRecords: restoredRecordsForThisBatch,
+        },
       });
 
       if (isDefined(delayInMsBetweenRequests)) {

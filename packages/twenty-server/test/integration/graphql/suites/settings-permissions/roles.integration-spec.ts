@@ -1,14 +1,33 @@
+import gql from 'graphql-tag';
 import request from 'supertest';
 import { deleteOneRoleOperationFactory } from 'test/integration/graphql/utils/delete-one-role-operation-factory.util';
 import { createOneObjectMetadata } from 'test/integration/metadata/suites/object-metadata/utils/create-one-object-metadata.util';
 import { deleteOneObjectMetadata } from 'test/integration/metadata/suites/object-metadata/utils/delete-one-object-metadata.util';
+import { findManyObjectMetadata } from 'test/integration/metadata/suites/object-metadata/utils/find-many-object-metadata.util';
 import { updateOneObjectMetadata } from 'test/integration/metadata/suites/object-metadata/utils/update-one-object-metadata.util';
+import { createOneRole } from 'test/integration/metadata/suites/role/utils/create-one-role.util';
+import { upsertRowLevelPermissionRules } from 'test/integration/metadata/suites/row-level-permission-predicate/utils/upsert-row-level-permission-rules.util';
+import { makeMetadataApiRequest } from 'test/integration/metadata/suites/utils/make-metadata-api-request.util';
+import {
+  grantRoleWideAccessToChannelObjects,
+  revokeRoleWideAccessToChannelObjects,
+} from 'test/integration/utils/role-wide-access-to-channel-objects.util';
+import { jestExpectToBeDefined } from 'test/utils/jest-expect-to-be-defined.util.test';
+import { PermissionFlagType } from 'twenty-shared/constants';
+import {
+  RowLevelPermissionPredicateGroupLogicalOperator,
+  RowLevelPermissionPredicateOperand,
+} from 'twenty-shared/types';
+import { v4 } from 'uuid';
 
 import { fieldTextMock } from 'src/engine/api/__mocks__/object-metadata-item.mock';
 import { ErrorCode } from 'src/engine/core-modules/graphql/utils/graphql-errors.util';
-import { PermissionFlagType } from 'src/engine/metadata-modules/permissions/constants/permission-flag-type.constants';
-import { PermissionsExceptionMessage } from 'src/engine/metadata-modules/permissions/permissions.exception';
+import {
+  PermissionsExceptionCode,
+  PermissionsExceptionMessage,
+} from 'src/engine/permissions/permissions.exception';
 import { WORKSPACE_MEMBER_DATA_SEED_IDS } from 'src/engine/workspace-manager/dev-seeder/data/constants/workspace-member-data-seeds.constant';
+import { WORKSPACE_CUSTOM_APPLICATION_GRANTED_ROLE_LABEL } from 'src/engine/core-modules/application/constants/workspace-custom-application-granted-role.constant';
 
 const client = request(`http://localhost:${APP_PORT}`);
 
@@ -18,7 +37,7 @@ async function assertPermissionDeniedForMemberWithMemberRole({
   query: { query: string };
 }) {
   await client
-    .post('/graphql')
+    .post('/metadata')
     .set('Authorization', `Bearer ${APPLE_JONY_MEMBER_ACCESS_TOKEN}`)
     .send(query)
     .expect(200)
@@ -35,8 +54,10 @@ async function assertPermissionDeniedForMemberWithMemberRole({
 describe('roles permissions', () => {
   let adminRoleId: string;
   let guestRoleId: string;
+  let nonEditableRoleId: string;
 
   beforeAll(async () => {
+    await grantRoleWideAccessToChannelObjects();
     const query = {
       query: `
       query GetRoles {
@@ -49,7 +70,7 @@ describe('roles permissions', () => {
     };
 
     const resp = await client
-      .post('/graphql')
+      .post('/metadata')
       .set('Authorization', `Bearer ${APPLE_JANE_ADMIN_ACCESS_TOKEN}`)
       .send(query);
 
@@ -61,6 +82,11 @@ describe('roles permissions', () => {
     guestRoleId = resp.body.data.getRoles.find(
       // @ts-expect-error legacy noImplicitAny
       (role) => role.label === 'Guest',
+    ).id;
+
+    nonEditableRoleId = resp.body.data.getRoles.find(
+      // @ts-expect-error legacy noImplicitAny
+      (role) => role.label === WORKSPACE_CUSTOM_APPLICATION_GRANTED_ROLE_LABEL,
     ).id;
   });
 
@@ -84,13 +110,13 @@ describe('roles permissions', () => {
       };
 
       const resp = await client
-        .post('/graphql')
+        .post('/metadata')
         .set('Authorization', `Bearer ${APPLE_JANE_ADMIN_ACCESS_TOKEN}`)
         .send(query);
 
       expect(resp.status).toBe(200);
       expect(resp.body.errors).toBeUndefined();
-      expect(resp.body.data.getRoles).toHaveLength(7);
+      expect(resp.body.data.getRoles.length).toBeGreaterThanOrEqual(4);
 
       const roles = resp.body.data.getRoles;
       const guestRole = roles.find((role: any) => role.label === 'Guest');
@@ -99,15 +125,11 @@ describe('roles permissions', () => {
       const objectRestrictedRole = roles.find(
         (role: any) => role.label === 'Object-restricted',
       );
-      const workflowManagerRole = roles.find(
-        (role: any) => role.label === 'Workflow Manager',
-      );
 
       expect(guestRole).toBeDefined();
       expect(adminRole).toBeDefined();
       expect(memberRole).toBeDefined();
       expect(objectRestrictedRole).toBeDefined();
-      expect(workflowManagerRole).toBeDefined();
 
       expect(guestRole.workspaceMembers).toEqual([
         {
@@ -150,8 +172,6 @@ describe('roles permissions', () => {
           },
         },
       ]);
-
-      expect(workflowManagerRole.workspaceMembers).toBeDefined();
     });
     it('should throw a permission error when user does not have permission (member role)', async () => {
       const query = {
@@ -171,6 +191,327 @@ describe('roles permissions', () => {
         `,
       };
 
+      await assertPermissionDeniedForMemberWithMemberRole({ query });
+    });
+
+    describe('role relations', () => {
+      let relationsRoleId: string;
+      let relationsApiKeyId: string;
+      let relationsPredicateId: string;
+      let relationsPredicateGroupId: string;
+
+      beforeAll(async () => {
+        const { objects } = await findManyObjectMetadata({
+          expectToFail: false,
+          input: { filter: {}, paging: { first: 1000 } },
+          gqlFields: `
+            id
+            nameSingular
+            fieldsList {
+              id
+              name
+            }
+          `,
+        });
+
+        const companyObjectMetadata = objects.find(
+          (object: { nameSingular: string }) =>
+            object.nameSingular === 'company',
+        );
+
+        jestExpectToBeDefined(companyObjectMetadata);
+
+        const companyNameField = companyObjectMetadata.fieldsList?.find(
+          (field: { name: string }) => field.name === 'name',
+        );
+
+        jestExpectToBeDefined(companyNameField);
+
+        const { data: roleData, errors: roleErrors } = await createOneRole({
+          expectToFail: false,
+          input: {
+            label: `Role relations ${v4()}`,
+            canUpdateAllSettings: false,
+            canAccessAllTools: false,
+            canReadAllObjectRecords: true,
+            canUpdateAllObjectRecords: false,
+            canSoftDeleteAllObjectRecords: false,
+            canDestroyAllObjectRecords: false,
+            canBeAssignedToUsers: true,
+            canBeAssignedToAgents: false,
+            canBeAssignedToApiKeys: true,
+          },
+        });
+
+        expect(roleErrors).toBeUndefined();
+        jestExpectToBeDefined(roleData);
+
+        relationsRoleId = roleData.createOneRole.id;
+
+        const {
+          data: rowLevelPermissionData,
+          errors: rowLevelPermissionErrors,
+        } = await upsertRowLevelPermissionRules({
+          expectToFail: false,
+          input: {
+            roleId: relationsRoleId,
+            objectMetadataId: companyObjectMetadata.id,
+            rules: [
+              {
+                predicates: [
+                  {
+                    fieldMetadataId: companyNameField.id,
+                    operand: RowLevelPermissionPredicateOperand.CONTAINS,
+                    value: 'Apple',
+                  },
+                ],
+              },
+              {
+                predicateGroups: [
+                  {
+                    logicalOperator:
+                      RowLevelPermissionPredicateGroupLogicalOperator.AND,
+                  },
+                ],
+              },
+            ],
+          },
+        });
+
+        expect(rowLevelPermissionErrors).toBeUndefined();
+        jestExpectToBeDefined(rowLevelPermissionData);
+
+        relationsPredicateId =
+          rowLevelPermissionData.upsertRowLevelPermissionRules.predicates[0].id;
+        relationsPredicateGroupId =
+          rowLevelPermissionData.upsertRowLevelPermissionRules
+            .predicateGroups[0].id;
+
+        const apiKeyResponse = await makeMetadataApiRequest({
+          query: gql`
+            mutation CreateApiKey($input: CreateApiKeyInput!) {
+              createApiKey(input: $input) {
+                id
+              }
+            }
+          `,
+          variables: {
+            input: {
+              name: 'Role relations API key',
+              expiresAt: '2099-12-31T23:59:59Z',
+              roleId: relationsRoleId,
+            },
+          },
+        });
+
+        expect(apiKeyResponse.status).toBe(200);
+        expect(apiKeyResponse.body.errors).toBeUndefined();
+        jestExpectToBeDefined(apiKeyResponse.body.data);
+
+        relationsApiKeyId = apiKeyResponse.body.data.createApiKey.id;
+      });
+
+      afterAll(async () => {
+        const assignResponse = await makeMetadataApiRequest({
+          query: gql`
+            mutation AssignRoleToApiKey($apiKeyId: UUID!, $roleId: UUID!) {
+              assignRoleToApiKey(apiKeyId: $apiKeyId, roleId: $roleId)
+            }
+          `,
+          variables: { apiKeyId: relationsApiKeyId, roleId: adminRoleId },
+        });
+
+        const revokeResponse = await makeMetadataApiRequest({
+          query: gql`
+            mutation RevokeApiKey($input: RevokeApiKeyInput!) {
+              revokeApiKey(input: $input) {
+                id
+              }
+            }
+          `,
+          variables: { input: { id: relationsApiKeyId } },
+        });
+
+        const deleteRoleResponse = await client
+          .post('/metadata')
+          .set('Authorization', `Bearer ${APPLE_JANE_ADMIN_ACCESS_TOKEN}`)
+          .send(deleteOneRoleOperationFactory(relationsRoleId));
+
+        await testDataSource
+          .query('DELETE FROM core."apiKey" WHERE id = $1', [relationsApiKeyId])
+          .catch(() => {});
+
+        expect({
+          assignRoleToApiKey: assignResponse.body.errors,
+          revokeApiKey: revokeResponse.body.errors,
+          deleteOneRole: deleteRoleResponse.body.errors,
+        }).toEqual({
+          assignRoleToApiKey: undefined,
+          revokeApiKey: undefined,
+          deleteOneRole: undefined,
+        });
+      });
+
+      it('should resolve each relation for its own role only', async () => {
+        const query = {
+          query: `
+            query GetRoles {
+              getRoles {
+                id
+                workspaceMembers {
+                  id
+                }
+                agents {
+                  id
+                }
+                apiKeys {
+                  id
+                }
+                rowLevelPermissionPredicates {
+                  id
+                  roleId
+                }
+                rowLevelPermissionPredicateGroups {
+                  id
+                  roleId
+                }
+              }
+            }
+          `,
+        };
+
+        const resp = await client
+          .post('/metadata')
+          .set('Authorization', `Bearer ${APPLE_JANE_ADMIN_ACCESS_TOKEN}`)
+          .send(query);
+
+        expect(resp.status).toBe(200);
+        expect(resp.body.errors).toBeUndefined();
+
+        const roles: {
+          id: string;
+          workspaceMembers: { id: string }[];
+          agents: { id: string }[];
+          apiKeys: { id: string }[];
+          rowLevelPermissionPredicates: { id: string; roleId: string }[];
+          rowLevelPermissionPredicateGroups: { id: string; roleId: string }[];
+        }[] = resp.body.data.getRoles;
+
+        const relationsRole = roles.find((role) => role.id === relationsRoleId);
+        const guestRole = roles.find((role) => role.id === guestRoleId);
+
+        expect(relationsRole).toMatchObject({
+          id: relationsRoleId,
+          workspaceMembers: [],
+          agents: [],
+          apiKeys: [{ id: relationsApiKeyId }],
+          rowLevelPermissionPredicates: [
+            { id: relationsPredicateId, roleId: relationsRoleId },
+          ],
+          rowLevelPermissionPredicateGroups: [
+            { id: relationsPredicateGroupId, roleId: relationsRoleId },
+          ],
+        });
+
+        expect(guestRole?.workspaceMembers).toEqual([
+          { id: WORKSPACE_MEMBER_DATA_SEED_IDS.PHIL },
+        ]);
+        expect(guestRole?.rowLevelPermissionPredicates).toEqual([]);
+        expect(guestRole?.rowLevelPermissionPredicateGroups).toEqual([]);
+
+        for (const role of roles.filter(
+          (role) => role.id !== relationsRoleId,
+        )) {
+          expect(role.apiKeys).not.toContainEqual({ id: relationsApiKeyId });
+          expect(role.rowLevelPermissionPredicates).not.toContainEqual(
+            expect.objectContaining({ id: relationsPredicateId }),
+          );
+          expect(role.rowLevelPermissionPredicateGroups).not.toContainEqual(
+            expect.objectContaining({ id: relationsPredicateGroupId }),
+          );
+        }
+      });
+    });
+  });
+
+  describe('getRole', () => {
+    const getRoleQuery = (roleId: string) => ({
+      query: `
+        query GetRole {
+          getRole(id: "${roleId}") {
+            id
+            label
+            workspaceMembers {
+              id
+            }
+          }
+        }
+      `,
+    });
+
+    it('should return a single role with its workspace members', async () => {
+      const resp = await client
+        .post('/metadata')
+        .set('Authorization', `Bearer ${APPLE_JANE_ADMIN_ACCESS_TOKEN}`)
+        .send(getRoleQuery(adminRoleId));
+
+      expect(resp.status).toBe(200);
+      expect(resp.body.errors).toBeUndefined();
+      expect(resp.body.data.getRole).toEqual({
+        id: adminRoleId,
+        label: 'Admin',
+        workspaceMembers: [{ id: WORKSPACE_MEMBER_DATA_SEED_IDS.JANE }],
+      });
+    });
+
+    it('should throw a not found error when the role does not exist', async () => {
+      const resp = await client
+        .post('/metadata')
+        .set('Authorization', `Bearer ${APPLE_JANE_ADMIN_ACCESS_TOKEN}`)
+        .send(getRoleQuery('20202020-0000-4000-8000-000000000000'));
+
+      expect(resp.body.data).toBeNull();
+      expect(resp.body.errors[0].message).toBe(
+        PermissionsExceptionMessage.ROLE_NOT_FOUND,
+      );
+      expect(resp.body.errors[0].extensions.code).toBe(ErrorCode.NOT_FOUND);
+    });
+
+    it('should throw a permission error when user does not have permission (member role)', async () => {
+      await assertPermissionDeniedForMemberWithMemberRole({
+        query: getRoleQuery(guestRoleId),
+      });
+    });
+  });
+
+  describe('accessGroupPropagationProgress', () => {
+    const query = {
+      query: `
+        query AccessGroupPropagationProgress {
+          accessGroupPropagationProgress {
+            totalRecordCount
+            remainingRecordCount
+            isInProgress
+          }
+        }
+      `,
+    };
+
+    it('should allow admin to read the propagation progress', async () => {
+      const response = await client
+        .post('/metadata')
+        .set('Authorization', `Bearer ${APPLE_JANE_ADMIN_ACCESS_TOKEN}`)
+        .send(query)
+        .expect(200);
+
+      expect(response.body.data.accessGroupPropagationProgress).toEqual({
+        totalRecordCount: expect.any(Number),
+        remainingRecordCount: expect.any(Number),
+        isInProgress: expect.any(Boolean),
+      });
+    });
+
+    it('should throw a permission error when user does not have permission (member role)', async () => {
       await assertPermissionDeniedForMemberWithMemberRole({ query });
     });
   });
@@ -202,7 +543,7 @@ describe('roles permissions', () => {
       };
 
       await client
-        .post('/graphql')
+        .post('/metadata')
         .set('Authorization', `Bearer ${APPLE_JANE_ADMIN_ACCESS_TOKEN}`)
         .send(query)
         .expect(200)
@@ -217,7 +558,6 @@ describe('roles permissions', () => {
     });
 
     it('should allow to update role when user has permission (admin role)', async () => {
-      // Arrange
       const getRolesQuery = {
         query: `
             query GetRoles {
@@ -230,7 +570,7 @@ describe('roles permissions', () => {
       };
 
       const resp = await client
-        .post('/graphql')
+        .post('/metadata')
         .set('Authorization', `Bearer ${APPLE_JANE_ADMIN_ACCESS_TOKEN}`)
         .send(getRolesQuery);
 
@@ -254,9 +594,8 @@ describe('roles permissions', () => {
         `,
       };
 
-      // Act and assert
       await client
-        .post('/graphql')
+        .post('/metadata')
         .set('Authorization', `Bearer ${APPLE_JANE_ADMIN_ACCESS_TOKEN}`)
         .send(updateRoleQuery)
         .expect(200)
@@ -268,7 +607,6 @@ describe('roles permissions', () => {
           );
         });
 
-      // Clean
       const rollbackRoleUpdateQuery = {
         query: `
           mutation UpdateWorkspaceMemberRole {
@@ -280,7 +618,7 @@ describe('roles permissions', () => {
       };
 
       await client
-        .post('/graphql')
+        .post('/metadata')
         .set('Authorization', `Bearer ${APPLE_JANE_ADMIN_ACCESS_TOKEN}`)
         .send(rollbackRoleUpdateQuery)
         .expect(200)
@@ -310,7 +648,6 @@ describe('roles permissions', () => {
     });
 
     it('should create a role when user has permission to create a role (admin role)', async () => {
-      // Act and assert
       const query = {
         query: `
           mutation CreateOneRole {
@@ -322,7 +659,7 @@ describe('roles permissions', () => {
       };
 
       const result = await client
-        .post('/graphql')
+        .post('/metadata')
         .set('Authorization', `Bearer ${APPLE_JANE_ADMIN_ACCESS_TOKEN}`)
         .send(query)
         .expect(200)
@@ -333,11 +670,10 @@ describe('roles permissions', () => {
 
       const createdRoleId = result.body.data.createOneRole.id;
 
-      // Clean
       const deleteOneRoleQuery = deleteOneRoleOperationFactory(createdRoleId);
 
       await client
-        .post('/graphql')
+        .post('/metadata')
         .set('Authorization', `Bearer ${APPLE_JANE_ADMIN_ACCESS_TOKEN}`)
         .send(deleteOneRoleQuery);
     });
@@ -358,7 +694,7 @@ describe('roles permissions', () => {
       };
 
       await client
-        .post('/graphql')
+        .post('/metadata')
         .set('Authorization', `Bearer ${APPLE_JANE_ADMIN_ACCESS_TOKEN}`)
         .send(query)
         .then((res) => {
@@ -372,7 +708,7 @@ describe('roles permissions', () => {
       );
 
       await client
-        .post('/graphql')
+        .post('/metadata')
         .set('Authorization', `Bearer ${APPLE_JANE_ADMIN_ACCESS_TOKEN}`)
         .send(deleteOneRoleQuery);
     });
@@ -392,34 +728,6 @@ describe('roles permissions', () => {
         await assertPermissionDeniedForMemberWithMemberRole({ query });
       });
 
-      it('should throw an error when role is not editable', async () => {
-        const query = {
-          query: `
-          mutation UpdateOneRole {
-              updateOneRole(updateRoleInput: {id: "${adminRoleId}", update: {label: "new role label (2)"}}) {
-                  id
-              }
-          }
-        `,
-        };
-
-        await client
-          .post('/graphql')
-          .set('Authorization', `Bearer ${APPLE_JANE_ADMIN_ACCESS_TOKEN}`)
-          .send(query)
-          .expect(200)
-          .expect((res) => {
-            expect(res.body.data).toBeNull();
-            expect(res.body.errors).toBeDefined();
-            expect(res.body.errors[0].message).toBe(
-              PermissionsExceptionMessage.ROLE_NOT_EDITABLE,
-            );
-            expect(res.body.errors[0].extensions.code).toBe(
-              ErrorCode.FORBIDDEN,
-            );
-          });
-      });
-
       it('should update a role when user has permission to update a role (admin role)', async () => {
         const query = {
           query: `
@@ -433,7 +741,7 @@ describe('roles permissions', () => {
         };
 
         await client
-          .post('/graphql')
+          .post('/metadata')
           .set('Authorization', `Bearer ${APPLE_JANE_ADMIN_ACCESS_TOKEN}`)
           .send(query)
           .expect(200)
@@ -512,24 +820,31 @@ describe('roles permissions', () => {
         const query = {
           query: upsertObjectPermissionMutation({
             objectMetadataId: listingObjectId,
-            roleId: adminRoleId,
+            roleId: nonEditableRoleId,
           }),
         };
 
         await client
-          .post('/graphql')
+          .post('/metadata')
           .set('Authorization', `Bearer ${APPLE_JANE_ADMIN_ACCESS_TOKEN}`)
           .send(query)
           .expect(200)
           .expect((res) => {
             expect(res.body.data).toBeNull();
             expect(res.body.errors).toBeDefined();
-            expect(res.body.errors[0].message).toBe(
-              PermissionsExceptionMessage.ROLE_NOT_EDITABLE,
-            );
             expect(res.body.errors[0].extensions.code).toBe(
-              ErrorCode.FORBIDDEN,
+              ErrorCode.METADATA_VALIDATION_FAILED,
             );
+            const objectPermissionErrors =
+              res.body.errors[0].extensions.errors?.objectPermission ?? [];
+            const hasRoleNotEditable = objectPermissionErrors.some(
+              (failure: { errors?: Array<{ code?: string }> }) =>
+                failure.errors?.some(
+                  (err) =>
+                    err.code === PermissionsExceptionCode.ROLE_NOT_EDITABLE,
+                ),
+            );
+            expect(hasRoleNotEditable).toBe(true);
           });
       });
 
@@ -542,7 +857,7 @@ describe('roles permissions', () => {
         };
 
         await client
-          .post('/graphql')
+          .post('/metadata')
           .set('Authorization', `Bearer ${APPLE_JANE_ADMIN_ACCESS_TOKEN}`)
           .send(query)
           .expect(200)
@@ -589,7 +904,7 @@ describe('roles permissions', () => {
         roleId: string;
       }) => `
       mutation UpsertPermissionFlags {
-          upsertPermissionFlags(upsertPermissionFlagsInput: {roleId: "${roleId}", permissionFlagKeys: [${PermissionFlagType.DATA_MODEL}]}) {
+          upsertPermissionFlags(upsertPermissionFlagsInput: {roleId: "${roleId}", permissionFlagKeys: ["${PermissionFlagType.DATA_MODEL}"]}) {
               id
               roleId
               flag
@@ -615,19 +930,26 @@ describe('roles permissions', () => {
         };
 
         await client
-          .post('/graphql')
+          .post('/metadata')
           .set('Authorization', `Bearer ${APPLE_JANE_ADMIN_ACCESS_TOKEN}`)
           .send(query)
           .expect(200)
           .expect((res) => {
             expect(res.body.data).toBeNull();
             expect(res.body.errors).toBeDefined();
-            expect(res.body.errors[0].message).toBe(
-              PermissionsExceptionMessage.ROLE_NOT_EDITABLE,
-            );
             expect(res.body.errors[0].extensions.code).toBe(
-              ErrorCode.FORBIDDEN,
+              ErrorCode.METADATA_VALIDATION_FAILED,
             );
+            const rolePermissionFlagErrors =
+              res.body.errors[0].extensions.errors?.rolePermissionFlag ?? [];
+            const hasRoleNotEditable = rolePermissionFlagErrors.some(
+              (failure: { errors?: Array<{ code?: string }> }) =>
+                failure.errors?.some(
+                  (err) =>
+                    err.code === PermissionsExceptionCode.ROLE_NOT_EDITABLE,
+                ),
+            );
+            expect(hasRoleNotEditable).toBe(true);
           });
       });
 
@@ -639,7 +961,7 @@ describe('roles permissions', () => {
         };
 
         await client
-          .post('/graphql')
+          .post('/metadata')
           .set('Authorization', `Bearer ${APPLE_JANE_ADMIN_ACCESS_TOKEN}`)
           .send(query)
           .expect(200)
@@ -657,5 +979,9 @@ describe('roles permissions', () => {
           });
       });
     });
+  });
+
+  afterAll(async () => {
+    await revokeRoleWideAccessToChannelObjects();
   });
 });

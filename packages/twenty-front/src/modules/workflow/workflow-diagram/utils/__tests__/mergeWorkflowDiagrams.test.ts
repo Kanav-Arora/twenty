@@ -1,5 +1,5 @@
 import { type WorkflowDiagram } from '@/workflow/workflow-diagram/types/WorkflowDiagram';
-import { mergeWorkflowDiagrams } from '../mergeWorkflowDiagrams';
+import { mergeWorkflowDiagrams } from '@/workflow/workflow-diagram/utils/mergeWorkflowDiagrams';
 
 it('Preserves the properties defined in the previous version but not in the next one', () => {
   const previousDiagram: WorkflowDiagram = {
@@ -10,7 +10,6 @@ it('Preserves the properties defined in the previous version but not in the next
           name: '',
           actionType: 'CODE',
           hasNextStepIds: false,
-          position: { x: 0, y: 0 },
           stepId: '',
         },
         id: '1',
@@ -28,7 +27,6 @@ it('Preserves the properties defined in the previous version but not in the next
           name: '',
           actionType: 'CODE',
           hasNextStepIds: false,
-          position: { x: 0, y: 0 },
           stepId: '',
         },
         id: '1',
@@ -49,10 +47,6 @@ it('Preserves the properties defined in the previous version but not in the next
         "hasNextStepIds": false,
         "name": "",
         "nodeType": "action",
-        "position": {
-          "x": 0,
-          "y": 0,
-        },
         "stepId": "",
       },
       "id": "1",
@@ -76,7 +70,6 @@ it('Replaces duplicated properties with the next value', () => {
           name: '',
           actionType: 'CODE',
           hasNextStepIds: false,
-          position: { x: 0, y: 0 },
           stepId: '',
         },
         id: '1',
@@ -93,7 +86,6 @@ it('Replaces duplicated properties with the next value', () => {
           name: '2',
           actionType: 'CODE',
           hasNextStepIds: false,
-          position: { x: 0, y: 0 },
           stepId: '',
         },
         id: '1',
@@ -114,10 +106,6 @@ it('Replaces duplicated properties with the next value', () => {
         "hasNextStepIds": false,
         "name": "2",
         "nodeType": "action",
-        "position": {
-          "x": 0,
-          "y": 0,
-        },
         "stepId": "",
       },
       "id": "1",
@@ -125,7 +113,6 @@ it('Replaces duplicated properties with the next value', () => {
         "x": 0,
         "y": 0,
       },
-      "selected": undefined,
     },
   ],
 }

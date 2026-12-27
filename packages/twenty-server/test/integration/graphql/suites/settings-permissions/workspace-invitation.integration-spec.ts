@@ -1,7 +1,7 @@
 import request from 'supertest';
 
 import { ErrorCode } from 'src/engine/core-modules/graphql/utils/graphql-errors.util';
-import { PermissionsExceptionMessage } from 'src/engine/metadata-modules/permissions/permissions.exception';
+import { PermissionsExceptionMessage } from 'src/engine/permissions/permissions.exception';
 
 const client = request(`http://localhost:${APP_PORT}`);
 
@@ -18,7 +18,7 @@ describe('workspace invitation permissions', () => {
     };
 
     await client
-      .post('/graphql')
+      .post('/metadata')
       .set('Authorization', `Bearer ${APPLE_JONY_MEMBER_ACCESS_TOKEN}`)
       .send(queryData)
       .expect(200)
@@ -44,7 +44,7 @@ describe('workspace invitation permissions', () => {
     };
 
     await client
-      .post('/graphql')
+      .post('/metadata')
       .set('Authorization', `Bearer ${APPLE_JONY_MEMBER_ACCESS_TOKEN}`)
       .send(queryData)
       .expect(200)
@@ -71,7 +71,7 @@ describe('workspace invitation permissions', () => {
     };
 
     await client
-      .post('/graphql')
+      .post('/metadata')
       .set('Authorization', `Bearer ${APPLE_JONY_MEMBER_ACCESS_TOKEN}`)
       .send(queryData)
       .expect(200)
@@ -95,7 +95,7 @@ describe('workspace invitation permissions', () => {
     };
 
     await client
-      .post('/graphql')
+      .post('/metadata')
       .set('Authorization', `Bearer ${APPLE_JONY_MEMBER_ACCESS_TOKEN}`)
       .send(queryData)
       .expect(200)

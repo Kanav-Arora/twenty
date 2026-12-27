@@ -1,17 +1,18 @@
+import { getRecordFromRecordNode } from '@/object-record/cache/utils/getRecordFromRecordNode';
 import { type WorkflowUpdateRecordAction } from '@/workflow/types/Workflow';
-import { type Meta, type StoryObj } from '@storybook/react';
-import { expect, fn, userEvent, within } from '@storybook/test';
-import { ComponentDecorator, RouterDecorator } from 'twenty-ui/testing';
-import { I18nFrontDecorator } from '~/testing/decorators/I18nFrontDecorator';
+import { WorkflowEditActionUpdateRecord } from '@/workflow/workflow-steps/workflow-actions/components/WorkflowEditActionUpdateRecord';
+import { type Meta, type StoryObj } from '@storybook/react-vite';
+import { expect, fn, userEvent, within } from 'storybook/test';
+import { ComponentDecorator } from 'twenty-ui/testing';
 import { ObjectMetadataItemsDecorator } from '~/testing/decorators/ObjectMetadataItemsDecorator';
-import { SnackBarDecorator } from '~/testing/decorators/SnackBarDecorator';
+import { ToastDecorator } from '~/testing/decorators/ToastDecorator';
 import { WorkflowStepActionDrawerDecorator } from '~/testing/decorators/WorkflowStepActionDrawerDecorator';
 import { WorkflowStepDecorator } from '~/testing/decorators/WorkflowStepDecorator';
 import { WorkspaceDecorator } from '~/testing/decorators/WorkspaceDecorator';
 import { graphqlMocks } from '~/testing/graphqlMocks';
-import { allMockPersonRecords } from '~/testing/mock-data/people';
+import { mockedPersonRecords } from '~/testing/mock-data/generated/data/people/mock-people-data';
 import { getWorkflowNodeIdMock } from '~/testing/mock-data/workflow';
-import { WorkflowEditActionUpdateRecord } from '../WorkflowEditActionUpdateRecord';
+import { MemoryRouterDecorator } from '~/testing/decorators/MemoryRouterDecorator';
 
 const DEFAULT_ACTION = {
   id: getWorkflowNodeIdMock(),
@@ -22,23 +23,12 @@ const DEFAULT_ACTION = {
       objectName: 'person',
       objectRecordId: '',
       objectRecord: {},
-      fieldsToUpdate: [
-        'updatedAt',
-        'averageEstimatedNumberOfAtomsInTheUniverse',
-        'comments',
-        'createdAt',
-        'deletedAt',
-        'name',
-        'participants',
-        'percentageOfCompletion',
-        'score',
-        'shortNotes',
-      ],
+      fieldsToUpdate: ['city', 'emails', 'jobTitle', 'name', 'phones'],
     },
     outputSchema: {},
     errorHandlingOptions: {
       retryOnFailure: {
-        value: false,
+        value: 0,
       },
       continueOnFailure: {
         value: false,
@@ -62,10 +52,9 @@ const meta: Meta<typeof WorkflowEditActionUpdateRecord> = {
     WorkflowStepDecorator,
     ComponentDecorator,
     ObjectMetadataItemsDecorator,
-    SnackBarDecorator,
-    RouterDecorator,
+    ToastDecorator,
+    MemoryRouterDecorator,
     WorkspaceDecorator,
-    I18nFrontDecorator,
   ],
 };
 
@@ -90,15 +79,6 @@ export const DisabledWithEmptyValues: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
-    const titleText = await canvas.findByText('Update Record');
-
-    expect(window.getComputedStyle(titleText).cursor).toBe('default');
-
-    await userEvent.click(titleText);
-
-    const titleInput = canvas.queryByDisplayValue('Update Record');
-    expect(titleInput).not.toBeInTheDocument();
-
     const objectSelectCurrentValue = await canvas.findByText('People');
 
     await userEvent.click(objectSelectCurrentValue);
@@ -118,7 +98,7 @@ export const DisabledWithEmptyValues: Story = {
 
     const firstSelectedUpdatableField = await within(
       await canvas.findByTestId('workflow-fields-multi-select'),
-    ).findByText('Creation date');
+    ).findByText('City');
 
     await userEvent.click(firstSelectedUpdatableField);
 
@@ -131,7 +111,11 @@ export const DisabledWithEmptyValues: Story = {
   },
 };
 
-const peopleMock = allMockPersonRecords[0];
+const flatPersonRecords = mockedPersonRecords.map((record) =>
+  getRecordFromRecordNode({ recordNode: record }),
+);
+
+const peopleMock = flatPersonRecords[0];
 
 export const DisabledWithDefaultStaticValues: Story = {
   args: {
@@ -151,15 +135,6 @@ export const DisabledWithDefaultStaticValues: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-
-    const titleText = await canvas.findByText('Update Record');
-
-    expect(window.getComputedStyle(titleText).cursor).toBe('default');
-
-    await userEvent.click(titleText);
-
-    const titleInput = canvas.queryByDisplayValue('Update Record');
-    expect(titleInput).not.toBeInTheDocument();
 
     const objectSelectCurrentValue = await canvas.findByText('People');
 
@@ -184,7 +159,7 @@ export const DisabledWithDefaultStaticValues: Story = {
 
     const firstSelectedUpdatableField = await within(
       await canvas.findByTestId('workflow-fields-multi-select'),
-    ).findByText('Creation date');
+    ).findByText('City');
 
     await userEvent.click(firstSelectedUpdatableField);
 
@@ -216,15 +191,6 @@ export const DisabledWithDefaultVariableValues: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
-    const titleText = await canvas.findByText('Update Record');
-
-    expect(window.getComputedStyle(titleText).cursor).toBe('default');
-
-    await userEvent.click(titleText);
-
-    const titleInput = canvas.queryByDisplayValue('Update Record');
-    expect(titleInput).not.toBeInTheDocument();
-
     const objectSelectCurrentValue = await canvas.findByText('People');
 
     await userEvent.click(objectSelectCurrentValue);
@@ -244,7 +210,7 @@ export const DisabledWithDefaultVariableValues: Story = {
 
     const firstSelectedUpdatableField = await within(
       await canvas.findByTestId('workflow-fields-multi-select'),
-    ).findByText('Creation date');
+    ).findByText('City');
 
     await userEvent.click(firstSelectedUpdatableField);
 

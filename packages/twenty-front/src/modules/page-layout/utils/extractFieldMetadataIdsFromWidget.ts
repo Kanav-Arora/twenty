@@ -1,13 +1,11 @@
+import { type PageLayoutWidget } from '@/page-layout/types/PageLayoutWidget';
 import { isDefined } from 'twenty-shared/utils';
-import {
-  type PageLayoutWidget,
-  WidgetType,
-} from '~/generated-metadata/graphql';
+import { WidgetType } from '~/generated-metadata/graphql';
 
 export const extractFieldMetadataIdsFromWidget = (
   widget: PageLayoutWidget,
 ): string[] => {
-  if (widget.type !== WidgetType.GRAPH || !widget.configuration) {
+  if (widget.type !== WidgetType.GRAPH || !isDefined(widget.configuration)) {
     return [];
   }
 
@@ -34,10 +32,7 @@ export const extractFieldMetadataIdsFromWidget = (
         config.groupByFieldMetadataId,
       ].filter(isDefined);
 
-    case 'NumberChartConfiguration':
-      return [config.aggregateFieldMetadataId].filter(isDefined);
-
-    case 'GaugeChartConfiguration':
+    case 'AggregateChartConfiguration':
       return [config.aggregateFieldMetadataId].filter(isDefined);
 
     case 'IframeConfiguration':

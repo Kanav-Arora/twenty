@@ -1,9 +1,8 @@
-import { isDefined } from 'twenty-shared/utils';
+import { formatToShortNumber, isDefined } from 'twenty-shared/utils';
 import {
   formatNumber as utilFormatNumber,
   type FormatNumberOptions,
-} from '~/utils/format/formatNumber';
-import { formatToShortNumber } from '~/utils/format/formatToShortNumber';
+} from '@/localization/utils/formatNumber';
 
 export type GraphValueFormatOptions = {
   displayType?: 'percentage' | 'number' | 'shortNumber' | 'currency' | 'custom';
@@ -39,20 +38,23 @@ export const formatGraphValue = (
     return customFormatter(value);
   }
 
+  const sign = value < 0 ? '-' : '';
+  const absoluteValue = Math.abs(value);
+
   switch (displayType) {
     case 'percentage':
       return `${formatNumber(value * 100, { decimals })}%`;
 
     case 'shortNumber':
-      return `${prefix}${formatToShortNumber(value)}${suffix}`;
+      return `${sign}${prefix}${formatToShortNumber(absoluteValue)}${suffix}`;
 
     case 'currency': {
       const currencyPrefix = prefix || '$';
-      return `${currencyPrefix}${formatNumber(value, { decimals })}${suffix}`;
+      return `${sign}${currencyPrefix}${formatNumber(absoluteValue, { decimals })}${suffix}`;
     }
 
     case 'number':
     default:
-      return `${prefix}${formatNumber(value, { decimals })}${suffix}`;
+      return `${sign}${prefix}${formatNumber(absoluteValue, { decimals })}${suffix}`;
   }
 };

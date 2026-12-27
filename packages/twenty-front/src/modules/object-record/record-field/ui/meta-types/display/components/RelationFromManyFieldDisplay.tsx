@@ -1,43 +1,47 @@
-import { useActivityTargetObjectRecords } from '@/activities/hooks/useActivityTargetObjectRecords';
-import { type NoteTarget } from '@/activities/types/NoteTarget';
-import { type TaskTarget } from '@/activities/types/TaskTarget';
-import { CoreObjectNameSingular } from '@/object-metadata/types/CoreObjectNameSingular';
+import { useLingui } from '@lingui/react/macro';
+import { useContext } from 'react';
+
+import { useObjectMetadataItems } from '@/object-metadata/hooks/useObjectMetadataItems';
 import { RecordChip } from '@/object-record/components/RecordChip';
 import { FieldContext } from '@/object-record/record-field/ui/contexts/FieldContext';
 import { useFieldFocus } from '@/object-record/record-field/ui/hooks/useFieldFocus';
+import { RelationWithUnloadedRecordCount } from '@/object-record/record-field/ui/meta-types/display/components/RelationWithUnloadedRecordCount';
+import { MAX_RELATION_CHIPS_DISPLAYED_INLINE } from '@/object-record/record-field/ui/meta-types/display/constants/MaxRelationChipsDisplayedInline';
 import { useRelationFromManyFieldDisplay } from '@/object-record/record-field/ui/meta-types/hooks/useRelationFromManyFieldDisplay';
+import { extractTargetRecordsFromJunction } from '@/object-record/record-field/ui/utils/junction/extractTargetRecordsFromJunction';
+import { isUsableJunctionConfig } from '@/object-record/record-field/ui/utils/junction/isUsableJunctionConfig';
+import { resolveJunctionConfig } from '@/object-record/record-field/ui/utils/junction/resolveJunctionConfig';
 
-import { ExpandableList } from '@/ui/layout/expandable-list/components/ExpandableList';
-import styled from '@emotion/styled';
+import { OverflowingList } from 'twenty-ui/components/layout';
 import { isArray } from '@sniptt/guards';
-import { useContext } from 'react';
 import { isDefined } from 'twenty-shared/utils';
 
-const StyledContainer = styled.div`
-  align-items: center;
-  display: flex;
-  gap: ${({ theme }) => theme.spacing(1)};
-  justify-content: flex-start;
-  max-width: 100%;
-  overflow: hidden;
-  width: 100%;
-`;
-
 export const RelationFromManyFieldDisplay = () => {
-  const { fieldValue, fieldDefinition, generateRecordChipData } =
+  const { t } = useLingui();
+
+  const { fieldValue, totalCount, fieldDefinition, generateRecordChipData } =
     useRelationFromManyFieldDisplay();
   const { isFocused } = useFieldFocus();
   const { disableChipClick, triggerEvent } = useContext(FieldContext);
+  const { objectMetadataItems } = useObjectMetadataItems();
 
-  const { fieldName, objectMetadataNameSingular } = fieldDefinition.metadata;
+  const { objectMetadataNameSingular } = fieldDefinition.metadata;
 
   const relationObjectNameSingular =
     fieldDefinition?.metadata.relationObjectMetadataNameSingular;
 
-  const { activityTargetObjectRecords } = useActivityTargetObjectRecords(
-    '',
-    fieldValue as NoteTarget[] | TaskTarget[],
-  );
+  const sourceObjectMetadataId = objectMetadataItems.find(
+    (item) => item.nameSingular === objectMetadataNameSingular,
+  )?.id;
+
+  const junctionConfig = resolveJunctionConfig({
+    settings: fieldDefinition.metadata.settings,
+    relationObjectMetadataId: fieldDefinition.metadata.relationObjectMetadataId,
+    relationTargetFieldMetadataId:
+      fieldDefinition.metadata.relationFieldMetadataId,
+    sourceObjectMetadataId,
+    objectMetadataItems,
+  });
 
   if (!isDefined(fieldValue)) {
     return null;
@@ -47,84 +51,77 @@ export const RelationFromManyFieldDisplay = () => {
     return null;
   }
 
-  if (!isDefined(!relationObjectNameSingular)) {
+  if (!isDefined(relationObjectNameSingular)) {
     return null;
   }
 
-  const isRelationFromActivityTargets =
-    (fieldName === 'noteTargets' &&
-      objectMetadataNameSingular === CoreObjectNameSingular.Note) ||
-    (fieldName === 'taskTargets' &&
-      objectMetadataNameSingular === CoreObjectNameSingular.Task);
+  const unloadedRecordCount = (totalCount ?? 0) - fieldValue.length;
 
-  const isRelationFromManyActivities =
-    (fieldName === 'noteTargets' &&
-      objectMetadataNameSingular !== CoreObjectNameSingular.Note) ||
-    (fieldName === 'taskTargets' &&
-      objectMetadataNameSingular !== CoreObjectNameSingular.Task);
+  if (isDefined(junctionConfig)) {
+    if (!isUsableJunctionConfig(junctionConfig)) {
+      return null;
+    }
 
-  if (isRelationFromManyActivities) {
-    const objectNameSingular =
-      fieldName === 'noteTargets'
-        ? CoreObjectNameSingular.Note
-        : CoreObjectNameSingular.Task;
+    const { targetFields } = junctionConfig;
 
-    const relationFieldName = fieldName === 'noteTargets' ? 'note' : 'task';
+    if (targetFields.length === 0) {
+      return null;
+    }
 
-    return isFocused ? (
-      <ExpandableList isChipCountDisplayed={isFocused}>
-        {fieldValue
-          ?.map((record) => {
-            if (!isDefined(record) || !isDefined(record[relationFieldName])) {
-              return undefined;
-            }
-            return (
-              <RecordChip
-                key={record.id}
-                objectNameSingular={objectNameSingular}
-                record={record[relationFieldName]}
-                forceDisableClick={disableChipClick}
-              />
-            );
-          })
-          .filter(isDefined)}
-      </ExpandableList>
-    ) : (
-      <StyledContainer>
-        {fieldValue
-          ?.map((record) => {
-            if (!isDefined(record) || !isDefined(record[relationFieldName])) {
-              return undefined;
-            }
-            return (
-              <RecordChip
-                key={record.id}
-                objectNameSingular={objectNameSingular}
-                record={record[relationFieldName]}
-                forceDisableClick={disableChipClick}
-              />
-            );
-          })
-          .filter(isDefined)}
-      </StyledContainer>
-    );
-  } else if (isRelationFromActivityTargets) {
+    const extractedRecords = extractTargetRecordsFromJunction({
+      junctionRecords: fieldValue,
+      targetFields,
+      objectMetadataItems,
+      includeRecord: true,
+    });
+
+    const targetRecordsWithMetadata = extractedRecords
+      .map((extracted) => {
+        const objectMetadata = objectMetadataItems.find(
+          (item) => item.id === extracted.objectMetadataId,
+        );
+        if (!objectMetadata || !extracted.record) {
+          return null;
+        }
+        return { record: extracted.record, objectMetadata };
+      })
+      .filter(isDefined);
+
+    if (fieldValue.some(isDefined) && targetRecordsWithMetadata.length === 0) {
+      return null;
+    }
+
     return (
-      <ExpandableList isChipCountDisplayed={isFocused}>
-        {activityTargetObjectRecords.filter(isDefined).map((record) => (
-          <RecordChip
-            key={record.targetObject.id}
-            objectNameSingular={record.targetObjectMetadataItem.nameSingular}
-            record={record.targetObject}
-            forceDisableClick={disableChipClick}
-          />
-        ))}
-      </ExpandableList>
+      <RelationWithUnloadedRecordCount
+        unloadedRecordCount={unloadedRecordCount}
+      >
+        <OverflowingList
+          overflowLabel={t`Show all items`}
+          showOverflowCount={isFocused}
+          maxInlineCount={MAX_RELATION_CHIPS_DISPLAYED_INLINE}
+        >
+          {targetRecordsWithMetadata.map(({ record, objectMetadata }) => (
+            <RecordChip
+              key={record.id}
+              objectNameSingular={objectMetadata.nameSingular}
+              record={record}
+              forceDisableClick={disableChipClick}
+              triggerEvent={triggerEvent}
+            />
+          ))}
+        </OverflowingList>
+      </RelationWithUnloadedRecordCount>
     );
-  } else {
-    return (
-      <ExpandableList isChipCountDisplayed={isFocused}>
-        {fieldValue?.filter(isDefined).map((record) => {
+  }
+
+  return (
+    <RelationWithUnloadedRecordCount unloadedRecordCount={unloadedRecordCount}>
+      <OverflowingList
+        overflowLabel={t`Show all items`}
+        showOverflowCount={isFocused}
+        maxInlineCount={MAX_RELATION_CHIPS_DISPLAYED_INLINE}
+      >
+        {fieldValue.filter(isDefined).map((record) => {
           const recordChipData = generateRecordChipData(record);
           return (
             <RecordChip
@@ -136,7 +133,7 @@ export const RelationFromManyFieldDisplay = () => {
             />
           );
         })}
-      </ExpandableList>
-    );
-  }
+      </OverflowingList>
+    </RelationWithUnloadedRecordCount>
+  );
 };

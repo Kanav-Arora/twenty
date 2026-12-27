@@ -1,16 +1,22 @@
-import { TEST_NOT_EXISTING_VIEW_ID } from 'test/integration/constants/test-view-ids.constants';
+import { VIEW_GQL_FIELDS } from 'test/integration/constants/view-gql-fields.constants';
 import { expectOneNotInternalServerErrorSnapshot } from 'test/integration/graphql/utils/expect-one-not-internal-server-error-snapshot.util';
+import { createOneSelectFieldMetadataForIntegrationTests } from 'test/integration/metadata/suites/field-metadata/utils/create-one-select-field-metadata-for-integration-tests.util';
 import { createOneObjectMetadata } from 'test/integration/metadata/suites/object-metadata/utils/create-one-object-metadata.util';
 import { deleteOneObjectMetadata } from 'test/integration/metadata/suites/object-metadata/utils/delete-one-object-metadata.util';
 import { updateOneObjectMetadata } from 'test/integration/metadata/suites/object-metadata/utils/update-one-object-metadata.util';
-import { createOneCoreView } from 'test/integration/metadata/suites/view/utils/create-one-core-view.util';
-import { updateOneCoreView } from 'test/integration/metadata/suites/view/utils/update-one-core-view.util';
-import { cleanupViewRecords } from 'test/integration/utils/view-test.util';
+import { createOneView } from 'test/integration/metadata/suites/view/utils/create-one-view.util';
+import { updateOneView } from 'test/integration/metadata/suites/view/utils/update-one-view.util';
+import {
+  DEFAULT_VIEW_GROUP_LOAD_LIMIT,
+  VIEW_GROUP_LOAD_LIMIT_OPTIONS,
+} from 'twenty-shared/constants';
+import { ViewType } from 'twenty-shared/types';
 
-import { ViewType } from 'src/engine/metadata-modules/view/enums/view-type.enum';
+const TEST_NOT_EXISTING_VIEW_ID = '20202020-0000-4000-8000-000000000000';
 
 describe('Update core view', () => {
   let testObjectMetadataId: string;
+  let testSelectFieldMetadataId: string;
 
   beforeAll(async () => {
     const {
@@ -28,7 +34,31 @@ describe('Update core view', () => {
       },
     });
 
+    const { selectFieldMetadataId } =
+      await createOneSelectFieldMetadataForIntegrationTests({
+        expectToFail: false,
+        input: {
+          objectMetadataId,
+          options: [
+            {
+              label: 'Option 1',
+              value: 'OPTION_1',
+              color: 'blue',
+              position: 0,
+            },
+            { label: 'Option 2', value: 'OPTION_2', color: 'red', position: 1 },
+            {
+              label: 'Option 3',
+              value: 'OPTION_3',
+              color: 'green',
+              position: 2,
+            },
+          ],
+        },
+      });
+
     testObjectMetadataId = objectMetadataId;
+    testSelectFieldMetadataId = selectFieldMetadataId;
   });
 
   afterAll(async () => {
@@ -45,17 +75,12 @@ describe('Update core view', () => {
       expectToFail: false,
       input: { idToDelete: testObjectMetadataId },
     });
-    await cleanupViewRecords();
-  });
-
-  beforeEach(async () => {
-    await cleanupViewRecords();
   });
 
   it('should update an existing view', async () => {
     const {
-      data: { createCoreView: view },
-    } = await createOneCoreView({
+      data: { createView: view },
+    } = await createOneView({
       input: {
         icon: '123Icon',
         name: 'Original View',
@@ -70,26 +95,66 @@ describe('Update core view', () => {
       id: view.id,
       name: 'Updated View',
       type: ViewType.KANBAN,
+      mainGroupByFieldMetadataId: testSelectFieldMetadataId,
       isCompact: true,
+      kanbanColumnWidth: 250,
     };
 
-    const { data, errors } = await updateOneCoreView({
+    const { data, errors } = await updateOneView({
       viewId: view.id,
       input: updateInput,
+      gqlFields: `${VIEW_GQL_FIELDS}
+    kanbanColumnWidth`,
       expectToFail: false,
     });
 
     expect(errors).toBeUndefined();
-    expect(data.updateCoreView).toMatchObject({
+    expect(data.updateView).toMatchObject({
       id: view.id,
       name: 'Updated View',
       type: ViewType.KANBAN,
       isCompact: true,
+      kanbanColumnWidth: 250,
     });
   });
 
+  it.each(VIEW_GROUP_LOAD_LIMIT_OPTIONS)(
+    'should update the group load limit to %s',
+    async (groupLoadLimit) => {
+      const {
+        data: { createView: view },
+      } = await createOneView({
+        input: {
+          icon: '123Icon',
+          name: 'Group Load Limit View',
+          // A grouped TABLE view is what exposes the control; the board pages on
+          // its own constant and never reads groupLoadLimit.
+          type: ViewType.TABLE,
+          mainGroupByFieldMetadataId: testSelectFieldMetadataId,
+          objectMetadataId: testObjectMetadataId,
+        },
+        gqlFields: `${VIEW_GQL_FIELDS}
+    groupLoadLimit`,
+        expectToFail: false,
+      });
+
+      expect(view.groupLoadLimit).toBe(DEFAULT_VIEW_GROUP_LOAD_LIMIT);
+
+      const { data, errors } = await updateOneView({
+        viewId: view.id,
+        input: { id: view.id, groupLoadLimit },
+        gqlFields: `${VIEW_GQL_FIELDS}
+    groupLoadLimit`,
+        expectToFail: false,
+      });
+
+      expect(errors).toBeUndefined();
+      expect(data.updateView).toMatchObject({ id: view.id, groupLoadLimit });
+    },
+  );
+
   it('should throw error when updating non-existent view', async () => {
-    const { errors } = await updateOneCoreView({
+    const { errors } = await updateOneView({
       viewId: TEST_NOT_EXISTING_VIEW_ID,
       input: { id: TEST_NOT_EXISTING_VIEW_ID, name: 'Non-existent View' },
       expectToFail: true,

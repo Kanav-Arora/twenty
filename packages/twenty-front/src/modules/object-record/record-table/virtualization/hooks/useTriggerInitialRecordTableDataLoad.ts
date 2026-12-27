@@ -1,6 +1,16 @@
-import { useRecordIndexTableFetchMore } from '@/object-record/record-index/hooks/useRecordIndexTableFetchMore';
-import { recordIndexAllRecordIdsComponentSelector } from '@/object-record/record-index/states/selectors/recordIndexAllRecordIdsComponentSelector';
+import { useStore } from 'jotai';
+import { useCallback } from 'react';
+
+import { useRecordIndexContextOrThrow } from '@/object-record/record-index/contexts/RecordIndexContext';
+import { useRecordIndexTableLazyQuery } from '@/object-record/record-index/hooks/useRecordIndexTableLazyQuery';
+import { recordIndexRecordIdsByGroupComponentFamilyState } from '@/object-record/record-index/states/recordIndexRecordIdsByGroupComponentFamilyState';
+import {
+  NO_RECORD_GROUP_FAMILY_KEY,
+  recordIndexAllRecordIdsComponentSelector,
+} from '@/object-record/record-index/states/selectors/recordIndexAllRecordIdsComponentSelector';
 import { useUpsertRecordsInStore } from '@/object-record/record-store/hooks/useUpsertRecordsInStore';
+import { useGetLookupRelationRecordKeys } from '@/object-record/record-column-scope/hooks/useGetLookupRelationRecordKeys';
+import { getRecordsWithLookupRelatedRecords } from '@/object-record/record-column-lookup/utils/getRecordsWithLookupRelatedRecords';
 import { RECORD_TABLE_HORIZONTAL_SCROLL_SHADOW_VISIBILITY_CSS_VARIABLE_NAME } from '@/object-record/record-table/constants/RecordTableHorizontalScrollShadowVisibilityCssVariableName';
 import { RECORD_TABLE_VERTICAL_SCROLL_SHADOW_VISIBILITY_CSS_VARIABLE_NAME } from '@/object-record/record-table/constants/RecordTableVerticalScrollShadowVisibilityCssVariableName';
 import { useRecordTableContextOrThrow } from '@/object-record/record-table/contexts/RecordTableContext';
@@ -9,217 +19,209 @@ import { isRecordTableInitialLoadingComponentState } from '@/object-record/recor
 import { isRecordTableScrolledHorizontallyComponentState } from '@/object-record/record-table/states/isRecordTableScrolledHorizontallyComponentState';
 import { isRecordTableScrolledVerticallyComponentState } from '@/object-record/record-table/states/isRecordTableScrolledVerticallyComponentState';
 import { updateRecordTableCSSVariable } from '@/object-record/record-table/utils/updateRecordTableCSSVariable';
-import { useLoadRecordsToVirtualRows } from '@/object-record/record-table/virtualization/hooks/useLoadRecordsToVirtualRows';
+import { useLoadRecordsAtRowIndexes } from '@/object-record/record-table/virtualization/hooks/useLoadRecordsAtRowIndexes';
 import { useReapplyRowSelection } from '@/object-record/record-table/virtualization/hooks/useReapplyRowSelection';
+import { useAllocateRowSlots } from '@/object-record/record-table/virtualization/hooks/useAllocateRowSlots';
 
 import { useResetTableFocuses } from '@/object-record/record-table/virtualization/hooks/useResetTableFocuses';
-import { useResetVirtualizedRowTreadmill } from '@/object-record/record-table/virtualization/hooks/useResetVirtualizedRowTreadmill';
-import { dataLoadingStatusByRealIndexComponentFamilyState } from '@/object-record/record-table/virtualization/states/dataLoadingStatusByRealIndexComponentFamilyState';
-import { dataPagesLoadedComponentState } from '@/object-record/record-table/virtualization/states/dataPagesLoadedComponentState';
 import { isInitializingVirtualTableDataLoadingComponentState } from '@/object-record/record-table/virtualization/states/isInitializingVirtualTableDataLoadingComponentState';
-import { lastRealIndexSetComponentState } from '@/object-record/record-table/virtualization/states/lastRealIndexSetComponentState';
 import { lastScrollPositionComponentState } from '@/object-record/record-table/virtualization/states/lastScrollPositionComponentState';
-import { recordIdByRealIndexComponentFamilyState } from '@/object-record/record-table/virtualization/states/recordIdByRealIndexComponentFamilyState';
-import { scrollAtRealIndexComponentState } from '@/object-record/record-table/virtualization/states/scrollAtRealIndexComponentState';
-import { totalNumberOfRecordsToVirtualizeComponentState } from '@/object-record/record-table/virtualization/states/totalNumberOfRecordsToVirtualizeComponentState';
-import { type ObjectRecord } from '@/object-record/types/ObjectRecord';
-import { SIGN_IN_BACKGROUND_MOCK_COMPANIES } from '@/sign-in-background-mock/constants/SignInBackgroundMockCompanies';
-import { useShowAuthModal } from '@/ui/layout/hooks/useShowAuthModal';
-import { useRecoilComponentCallbackState } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentCallbackState';
-import { useRecoilComponentFamilyCallbackState } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentFamilyCallbackState';
-import { useSetRecoilComponentState } from '@/ui/utilities/state/component-state/hooks/useSetRecoilComponentState';
-import { getSnapshotValue } from '@/ui/utilities/state/utils/getSnapshotValue';
-import { useRecoilCallback } from 'recoil';
-import { isDefined } from 'twenty-shared/utils';
+import { scrollAtRowIndexComponentState } from '@/object-record/record-table/virtualization/states/scrollAtRowIndexComponentState';
+import { totalNumberOfRowsComponentState } from '@/object-record/record-table/virtualization/states/totalNumberOfRowsComponentState';
+import { useAtomComponentFamilyStateCallbackState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentFamilyStateCallbackState';
+import { useAtomComponentSelectorCallbackState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentSelectorCallbackState';
+import { useAtomComponentStateCallbackState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateCallbackState';
+import { useSetAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentState';
+import { isDefined, isNonEmptyArray } from 'twenty-shared/utils';
 
 export const useTriggerInitialRecordTableDataLoad = () => {
   const { recordTableId, objectNameSingular } = useRecordTableContextOrThrow();
 
-  const showAuthModal = useShowAuthModal();
+  const { recordLimit } = useRecordIndexContextOrThrow();
 
-  const { findManyRecordsLazy } =
-    useRecordIndexTableFetchMore(objectNameSingular);
+  const { findManyRecordsLazy, queryIdentifier } =
+    useRecordIndexTableLazyQuery(objectNameSingular);
 
   const isInitializingVirtualTableDataLoadingCallbackState =
-    useRecoilComponentCallbackState(
+    useAtomComponentStateCallbackState(
       isInitializingVirtualTableDataLoadingComponentState,
     );
 
-  const dataPagesLoadedCallbackState = useRecoilComponentCallbackState(
-    dataPagesLoadedComponentState,
+  const isRecordTableInitialLoading = useAtomComponentStateCallbackState(
+    isRecordTableInitialLoadingComponentState,
+    recordTableId,
   );
 
-  const isRecordTableInitialLoadingCallbackState =
-    useRecoilComponentCallbackState(isRecordTableInitialLoadingComponentState);
-
-  const recordIndexAllRecordIdsSelector = useRecoilComponentCallbackState(
+  const recordIndexAllRecordIds = useAtomComponentSelectorCallbackState(
     recordIndexAllRecordIdsComponentSelector,
+    recordTableId,
   );
 
-  const recordIdByRealIndexCallbackState =
-    useRecoilComponentFamilyCallbackState(
-      recordIdByRealIndexComponentFamilyState,
+  const store = useStore();
+
+  const recordIndexRecordIdsByGroupFamilyState =
+    useAtomComponentFamilyStateCallbackState(
+      recordIndexRecordIdsByGroupComponentFamilyState,
     );
 
-  const dataLoadingStatusByRealIndexCallbackState =
-    useRecoilComponentCallbackState(
-      dataLoadingStatusByRealIndexComponentFamilyState,
-    );
-
-  const setIsRecordTableScrolledHorizontally = useSetRecoilComponentState(
+  const setIsRecordTableScrolledHorizontally = useSetAtomComponentState(
     isRecordTableScrolledHorizontallyComponentState,
   );
 
-  const setIsRecordTableScrolledVertically = useSetRecoilComponentState(
+  const setIsRecordTableScrolledVertically = useSetAtomComponentState(
     isRecordTableScrolledVerticallyComponentState,
   );
 
-  const lastScrollPositionCallbackState = useRecoilComponentCallbackState(
+  const lastScrollPositionCallbackState = useAtomComponentStateCallbackState(
     lastScrollPositionComponentState,
   );
 
-  const lastRealIndexSetCallbackState = useRecoilComponentCallbackState(
-    lastRealIndexSetComponentState,
-  );
-
-  const scrollAtRealIndexCallbackState = useRecoilComponentCallbackState(
-    scrollAtRealIndexComponentState,
+  const scrollAtRowIndexCallbackState = useAtomComponentStateCallbackState(
+    scrollAtRowIndexComponentState,
   );
 
   const { scrollTableToPosition } = useScrollTableToPosition();
 
-  const { resetVirtualizedRowTreadmill } = useResetVirtualizedRowTreadmill();
+  const { allocateRowSlots } = useAllocateRowSlots();
 
   const { resetTableFocuses } = useResetTableFocuses(recordTableId);
   const { upsertRecordsInStore } = useUpsertRecordsInStore();
+  const getLookupRelationRecordKeys =
+    useGetLookupRelationRecordKeys(recordTableId);
 
-  const { loadRecordsToVirtualRows } = useLoadRecordsToVirtualRows();
+  const { loadRecordsAtRowIndexes } = useLoadRecordsAtRowIndexes();
 
   const { reapplyRowSelection } = useReapplyRowSelection();
 
-  const totalNumberOfRecordsToVirtualizeCallbackState =
-    useRecoilComponentCallbackState(
-      totalNumberOfRecordsToVirtualizeComponentState,
-    );
+  const totalNumberOfRowsCallbackState = useAtomComponentStateCallbackState(
+    totalNumberOfRowsComponentState,
+  );
 
-  const triggerInitialRecordTableDataLoad = useRecoilCallback(
-    ({ snapshot, set }) =>
-      async () => {
-        const isInitializingVirtualTableDataLoading = getSnapshotValue(
-          snapshot,
-          isInitializingVirtualTableDataLoadingCallbackState,
+  const triggerInitialRecordTableDataLoad = useCallback(
+    async ({
+      shouldScrollToStart = true,
+    }: { shouldScrollToStart?: boolean } = {}) => {
+      const isInitializingVirtualTableDataLoading = store.get(
+        isInitializingVirtualTableDataLoadingCallbackState,
+      );
+
+      if (isInitializingVirtualTableDataLoading) {
+        return;
+      }
+
+      store.set(isInitializingVirtualTableDataLoadingCallbackState, true);
+
+      try {
+        const hasRecordsToKeepDisplayed = isNonEmptyArray(
+          store.get(recordIndexAllRecordIds),
         );
 
-        if (isInitializingVirtualTableDataLoading) {
-          return;
+        if (!hasRecordsToKeepDisplayed) {
+          store.set(isRecordTableInitialLoading, true);
         }
-
-        set(isInitializingVirtualTableDataLoadingCallbackState, true);
 
         resetTableFocuses();
 
-        resetVirtualizedRowTreadmill();
-
         updateRecordTableCSSVariable(
+          recordTableId,
           RECORD_TABLE_VERTICAL_SCROLL_SHADOW_VISIBILITY_CSS_VARIABLE_NAME,
           'hidden',
         );
 
         updateRecordTableCSSVariable(
+          recordTableId,
           RECORD_TABLE_HORIZONTAL_SCROLL_SHADOW_VISIBILITY_CSS_VARIABLE_NAME,
           'hidden',
         );
 
-        const currentRecordIds = getSnapshotValue(
-          snapshot,
-          recordIndexAllRecordIdsSelector,
-        );
+        const clearLoadedRecords = () => {
+          store.set(
+            recordIndexRecordIdsByGroupFamilyState(NO_RECORD_GROUP_FAMILY_KEY),
+            [],
+          );
+        };
 
-        let records: ObjectRecord[] | null = null;
-        let totalCount = 0;
+        let findManyRecordsResult: Awaited<
+          ReturnType<typeof findManyRecordsLazy>
+        >;
 
-        if (showAuthModal) {
-          records = SIGN_IN_BACKGROUND_MOCK_COMPANIES;
-          totalCount = SIGN_IN_BACKGROUND_MOCK_COMPANIES.length;
-        } else {
-          for (const [index] of currentRecordIds.entries()) {
-            set(
-              dataLoadingStatusByRealIndexCallbackState({
-                realIndex: index,
-              }),
-              null,
-            );
-
-            set(
-              recordIdByRealIndexCallbackState({
-                realIndex: index,
-              }),
-              null,
-            );
-          }
-
-          const { records: findManyRecords, totalCount: findManyTotalCount } =
-            await findManyRecordsLazy();
-
-          records = findManyRecords;
-          totalCount = findManyTotalCount;
+        try {
+          findManyRecordsResult = await findManyRecordsLazy();
+        } finally {
+          clearLoadedRecords();
         }
 
-        set(totalNumberOfRecordsToVirtualizeCallbackState, totalCount);
+        const { records, totalCount } = findManyRecordsResult;
+
+        store.set(
+          totalNumberOfRowsCallbackState,
+          isDefined(recordLimit)
+            ? Math.min(totalCount, recordLimit)
+            : totalCount,
+        );
 
         if (isDefined(records)) {
-          upsertRecordsInStore(records);
+          upsertRecordsInStore({
+            partialRecords: getRecordsWithLookupRelatedRecords({
+              records: records,
+              lookupRelationRecordKeys: getLookupRelationRecordKeys(),
+            }),
+          });
 
-          loadRecordsToVirtualRows({
+          loadRecordsAtRowIndexes({
             records,
-            startingRealIndex: 0,
+            startingRowIndex: 0,
           });
 
           reapplyRowSelection();
         }
 
-        set(dataPagesLoadedCallbackState, []);
+        store.set(lastScrollPositionCallbackState, 0);
+        store.set(scrollAtRowIndexCallbackState, 0);
 
-        set(isInitializingVirtualTableDataLoadingCallbackState, false);
-        set(isRecordTableInitialLoadingCallbackState, false);
-
-        set(lastScrollPositionCallbackState, 0);
-        set(lastRealIndexSetCallbackState, null);
-        set(scrollAtRealIndexCallbackState, 0);
+        allocateRowSlots();
 
         setIsRecordTableScrolledHorizontally(false);
         setIsRecordTableScrolledVertically(false);
+        resetTableFocuses();
 
-        scrollTableToPosition({
-          horizontalScrollInPx: 0,
-          verticalScrollInPx: 0,
-        });
-      },
+        if (shouldScrollToStart) {
+          scrollTableToPosition({
+            horizontalScrollInPx: 0,
+            verticalScrollInPx: 0,
+          });
+        }
+      } finally {
+        store.set(isInitializingVirtualTableDataLoadingCallbackState, false);
+        store.set(isRecordTableInitialLoading, false);
+      }
+    },
     [
       isInitializingVirtualTableDataLoadingCallbackState,
       resetTableFocuses,
-      resetVirtualizedRowTreadmill,
-      recordIndexAllRecordIdsSelector,
-      showAuthModal,
-      dataPagesLoadedCallbackState,
-      isRecordTableInitialLoadingCallbackState,
+      allocateRowSlots,
+      recordIndexAllRecordIds,
+      recordIndexRecordIdsByGroupFamilyState,
+      store,
+      isRecordTableInitialLoading,
       lastScrollPositionCallbackState,
-      lastRealIndexSetCallbackState,
-      scrollAtRealIndexCallbackState,
+      scrollAtRowIndexCallbackState,
       setIsRecordTableScrolledHorizontally,
       setIsRecordTableScrolledVertically,
       scrollTableToPosition,
       findManyRecordsLazy,
-      dataLoadingStatusByRealIndexCallbackState,
-      recordIdByRealIndexCallbackState,
-      totalNumberOfRecordsToVirtualizeCallbackState,
+      totalNumberOfRowsCallbackState,
       upsertRecordsInStore,
-      loadRecordsToVirtualRows,
+      getLookupRelationRecordKeys,
+      loadRecordsAtRowIndexes,
       reapplyRowSelection,
+      recordTableId,
+      recordLimit,
     ],
   );
 
   return {
+    queryIdentifier,
     triggerInitialRecordTableDataLoad,
   };
 };

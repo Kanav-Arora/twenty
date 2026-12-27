@@ -1,28 +1,29 @@
-import { useTheme } from '@emotion/react';
-import styled from '@emotion/styled';
-import { t } from '@lingui/core/macro';
-import { IconFolder } from 'twenty-ui/display';
-import { Section } from 'twenty-ui/layout';
+import { styled } from '@linaria/react';
+import { Section } from 'twenty-ui/components/layout';
+import { IconFolder } from 'twenty-ui/icon';
+import { useTheme, themeCssVariables } from 'twenty-ui/theme';
+import { useLingui } from '@lingui/react/macro';
 
 const StyledEmptyState = styled.div`
   align-items: center;
-  color: ${({ theme }) => theme.font.color.tertiary};
+  color: ${themeCssVariables.font.color.tertiary};
   display: flex;
   flex-direction: column;
-  gap: ${({ theme }) => theme.spacing(2)};
-  padding: ${({ theme }) => theme.spacing(8)};
+  gap: ${themeCssVariables.spacing[2]};
+  padding: ${themeCssVariables.spacing[8]};
   text-align: center;
 `;
 
 export const SettingsMessageFoldersEmptyStateCard = () => {
+  const { t } = useLingui();
   const theme = useTheme();
 
   return (
-    <Section>
+    <Section.Root>
       <StyledEmptyState>
         <IconFolder size={theme.icon.size.md} />
         <div>{t`No folders found for this account`}</div>
       </StyledEmptyState>
-    </Section>
+    </Section.Root>
   );
 };

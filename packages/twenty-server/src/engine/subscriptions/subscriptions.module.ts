@@ -1,34 +1,54 @@
-import { Inject, Module, type OnModuleDestroy } from '@nestjs/common';
+import { UserWorkspaceModule } from 'src/engine/core-modules/user-workspace/user-workspace.module';
+import { Global, Module } from '@nestjs/common';
 
-import { RedisPubSub } from 'graphql-redis-subscriptions';
+import { ProcessNestedRelationsHelper } from 'src/engine/api/common/common-nested-relations-processor/process-nested-relations.helper';
+import { CommonSelectFieldsBuilder } from 'src/engine/api/common/common-select-fields/common-select-fields-builder';
+import { CacheLockModule } from 'src/engine/core-modules/cache-lock/cache-lock.module';
+import { MetricsModule } from 'src/engine/core-modules/metrics/metrics.module';
+import { WorkspaceManyOrAllFlatEntityMapsCacheModule } from 'src/engine/metadata-modules/flat-entity/services/workspace-many-or-all-flat-entity-maps-cache.module';
+import { NavigationMenuItemModule } from 'src/engine/metadata-modules/navigation-menu-item/navigation-menu-item.module';
+import { PermissionsModule } from 'src/engine/permissions/permissions.module';
+import { RecordShareModule } from 'src/engine/permissions/record-share/record-share.module';
+import { EventStreamService } from 'src/engine/subscriptions/event-stream.service';
+import { MetadataEventEmitter } from 'src/engine/subscriptions/metadata-event/metadata-event-emitter';
+import { MetadataEventPublisher } from 'src/engine/subscriptions/metadata-event/metadata-event-publisher';
+import { MetadataEventsToDbListener } from 'src/engine/subscriptions/metadata-event/metadata-events-to-db.listener';
+import { ObjectRecordEventPublisher } from 'src/engine/subscriptions/object-record-event/object-record-event-publisher';
+import { QueueJobEventListener } from 'src/engine/subscriptions/queue-job-event/queue-job-event.listener';
+import { SubscriptionService } from 'src/engine/subscriptions/subscription.service';
+import { WorkspaceEventBroadcaster } from 'src/engine/subscriptions/workspace-event-broadcaster/workspace-event-broadcaster.service';
+import { WorkspaceCacheModule } from 'src/engine/workspace-cache/workspace-cache.module';
 
-import { RedisClientService } from 'src/engine/core-modules/redis-client/redis-client.service';
-import { SubscriptionsResolver } from 'src/engine/subscriptions/subscriptions.resolver';
-import { SubscriptionsService } from 'src/engine/subscriptions/subscriptions.service';
-
+@Global()
 @Module({
-  providers: [
-    {
-      provide: 'PUB_SUB',
-      inject: [RedisClientService],
-
-      useFactory: (redisClientService: RedisClientService) =>
-        new RedisPubSub({
-          publisher: redisClientService.getClient().duplicate(),
-          subscriber: redisClientService.getClient().duplicate(),
-        }),
-    },
-    SubscriptionsResolver,
-    SubscriptionsService,
+  imports: [
+    CacheLockModule,
+    MetricsModule,
+    WorkspaceCacheModule,
+    WorkspaceManyOrAllFlatEntityMapsCacheModule,
+    NavigationMenuItemModule,
+    PermissionsModule,
+    RecordShareModule,
+    UserWorkspaceModule,
   ],
-  exports: ['PUB_SUB', SubscriptionsService],
+  providers: [
+    SubscriptionService,
+    EventStreamService,
+    ObjectRecordEventPublisher,
+    MetadataEventPublisher,
+    MetadataEventEmitter,
+    MetadataEventsToDbListener,
+    WorkspaceEventBroadcaster,
+    QueueJobEventListener,
+    ProcessNestedRelationsHelper,
+    CommonSelectFieldsBuilder,
+  ],
+  exports: [
+    SubscriptionService,
+    EventStreamService,
+    ObjectRecordEventPublisher,
+    MetadataEventEmitter,
+    WorkspaceEventBroadcaster,
+  ],
 })
-export class SubscriptionsModule implements OnModuleDestroy {
-  constructor(@Inject('PUB_SUB') private readonly pubSub: RedisPubSub) {}
-
-  async onModuleDestroy() {
-    if (this.pubSub) {
-      await this.pubSub.close();
-    }
-  }
-}
+export class SubscriptionsModule {}

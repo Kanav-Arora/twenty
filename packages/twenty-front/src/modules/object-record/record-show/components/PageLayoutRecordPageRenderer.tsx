@@ -1,67 +1,70 @@
-import { RecordShowRightDrawerActionMenu } from '@/action-menu/components/RecordShowRightDrawerActionMenu';
-import { RecordShowRightDrawerOpenRecordButton } from '@/action-menu/components/RecordShowRightDrawerOpenRecordButton';
+import { RecordPageSidePanelCommandMenu } from '@/command-menu-item/components/RecordPageSidePanelCommandMenu';
+import { RecordPageSidePanelPinnedCommandMenuItems } from '@/command-menu-item/components/RecordPageSidePanelPinnedCommandMenuItems';
+import { RecordPageSidePanelWidgetCommandMenuItems } from '@/command-menu-item/components/RecordPageSidePanelWidgetCommandMenuItems';
 import { InformationBannerDeletedRecord } from '@/information-banner/components/deleted-record/InformationBannerDeletedRecord';
-import { CoreObjectNameSingular } from '@/object-metadata/types/CoreObjectNameSingular';
 import { RecordShowContainerContextStoreTargetedRecordsEffect } from '@/object-record/record-show/components/RecordShowContainerContextStoreTargetedRecordsEffect';
-import { RecordShowEffect } from '@/object-record/record-show/components/RecordShowEffect';
+import { useDisplaySidePanelFooter } from '@/object-record/record-show/hooks/useDisplaySidePanelFooter';
 import { recordStoreFamilySelector } from '@/object-record/record-store/states/selectors/recordStoreFamilySelector';
 import { PageLayoutRenderer } from '@/page-layout/components/PageLayoutRenderer';
-import { useRecordPageLayoutId } from '@/page-layout/hooks/useRecordPageLayoutId';
+import { usePageLayoutIdForRecord } from '@/page-layout/hooks/usePageLayoutIdForRecord';
+import { PageLayoutIdContext } from '@/page-layout/states/currentPageLayoutIdState';
 import { LayoutRenderingProvider } from '@/ui/layout/contexts/LayoutRenderingContext';
 import { type TargetRecordIdentifier } from '@/ui/layout/contexts/TargetRecordIdentifier';
-import { RightDrawerFooter } from '@/ui/layout/right-drawer/components/RightDrawerFooter';
-import styled from '@emotion/styled';
-import { useRecoilValue } from 'recoil';
+import { SidePanelFooter } from '@/ui/layout/side-panel/components/SidePanelFooter';
+import { useAtomFamilySelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomFamilySelectorValue';
+import { styled } from '@linaria/react';
+import { StandardObjectNameSingular } from 'twenty-shared/types';
 import { isDefined } from 'twenty-shared/utils';
-import { PageLayoutType } from '~/generated/graphql';
+import { themeCssVariables } from 'twenty-ui/theme';
+import { PageLayoutType } from '~/generated-metadata/graphql';
 
 const StyledShowPageBannerContainer = styled.div`
+  flex-shrink: 0;
   z-index: 1;
 `;
 
 const StyledShowPageRightContainer = styled.div`
   display: flex;
+  flex: 1;
   flex-direction: column;
-  height: 100%;
   justify-content: start;
+  min-height: 0;
+  overflow: hidden;
   width: 100%;
-  overflow: auto;
 `;
 
-const StyledContentContainer = styled.div<{ isInRightDrawer: boolean }>`
+const StyledContentContainer = styled.div`
+  background: ${themeCssVariables.background.primary};
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  background: ${({ theme }) => theme.background.primary};
-  padding-bottom: ${({ theme, isInRightDrawer }) =>
-    isInRightDrawer ? theme.spacing(16) : 0};
 `;
 
 export const PageLayoutRecordPageRenderer = ({
   targetRecordIdentifier,
-  isInRightDrawer,
+  isRecordIdentifierBarHidden = false,
 }: {
   targetRecordIdentifier: TargetRecordIdentifier;
-  isInRightDrawer: boolean;
+  isRecordIdentifierBarHidden?: boolean;
 }) => {
-  const recordDeletedAt = useRecoilValue<string | null>(
-    recordStoreFamilySelector({
+  const displaySidePanelFooter = useDisplaySidePanelFooter(
+    targetRecordIdentifier,
+  );
+  const recordDeletedAt = useAtomFamilySelectorValue(
+    recordStoreFamilySelector,
+    {
       recordId: targetRecordIdentifier.id,
       fieldName: 'deletedAt',
-    }),
-  );
+    },
+  ) as string | null;
 
-  const { pageLayoutId } = useRecordPageLayoutId({
+  const { pageLayoutId } = usePageLayoutIdForRecord({
     id: targetRecordIdentifier.id,
     targetObjectNameSingular: targetRecordIdentifier.targetObjectNameSingular,
   });
 
   return (
-    <>
-      <RecordShowEffect
-        objectNameSingular={targetRecordIdentifier.targetObjectNameSingular}
-        recordId={targetRecordIdentifier.id}
-      />
-
+    <PageLayoutIdContext.Provider value={pageLayoutId}>
       <RecordShowContainerContextStoreTargetedRecordsEffect
         recordId={targetRecordIdentifier.id}
       />
@@ -75,8 +78,8 @@ export const PageLayoutRecordPageRenderer = ({
         </StyledShowPageBannerContainer>
       )}
 
-      <StyledShowPageRightContainer>
-        <StyledContentContainer isInRightDrawer={isInRightDrawer}>
+      <StyledShowPageRightContainer data-record-show-page-body="">
+        <StyledContentContainer>
           <LayoutRenderingProvider
             value={{
               targetRecordIdentifier: {
@@ -86,10 +89,10 @@ export const PageLayoutRecordPageRenderer = ({
               },
               layoutType:
                 targetRecordIdentifier.targetObjectNameSingular ===
-                CoreObjectNameSingular.Dashboard
+                StandardObjectNameSingular.Dashboard
                   ? PageLayoutType.DASHBOARD
                   : PageLayoutType.RECORD_PAGE,
-              isInRightDrawer,
+              isRecordIdentifierBarHidden,
             }}
           >
             {isDefined(pageLayoutId) && (
@@ -98,20 +101,16 @@ export const PageLayoutRecordPageRenderer = ({
           </LayoutRenderingProvider>
         </StyledContentContainer>
 
-        {isInRightDrawer && (
-          <RightDrawerFooter
+        {displaySidePanelFooter && (
+          <SidePanelFooter
             actions={[
-              <RecordShowRightDrawerActionMenu />,
-              <RecordShowRightDrawerOpenRecordButton
-                objectNameSingular={
-                  targetRecordIdentifier.targetObjectNameSingular
-                }
-                recordId={targetRecordIdentifier.id}
-              />,
+              <RecordPageSidePanelCommandMenu key="options" />,
+              <RecordPageSidePanelWidgetCommandMenuItems key="widget" />,
+              <RecordPageSidePanelPinnedCommandMenuItems key="pinned" />,
             ]}
           />
         )}
       </StyledShowPageRightContainer>
-    </>
+    </PageLayoutIdContext.Provider>
   );
 };

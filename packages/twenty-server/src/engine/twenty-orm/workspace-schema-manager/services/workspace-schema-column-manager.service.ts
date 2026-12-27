@@ -2,7 +2,7 @@ import { type ColumnType, type QueryRunner } from 'typeorm';
 
 import { type WorkspaceSchemaColumnDefinition } from 'src/engine/twenty-orm/workspace-schema-manager/types/workspace-schema-column-definition.type';
 import { buildSqlColumnDefinition } from 'src/engine/twenty-orm/workspace-schema-manager/utils/build-sql-column-definition.util';
-import { removeSqlDDLInjection } from 'src/engine/workspace-manager/workspace-migration-runner/utils/remove-sql-injection.util';
+import { escapeIdentifier } from 'src/engine/workspace-manager/workspace-migration/utils/remove-sql-injection.util';
 
 export class WorkspaceSchemaColumnManagerService {
   async addColumns({
@@ -10,20 +10,24 @@ export class WorkspaceSchemaColumnManagerService {
     schemaName,
     tableName,
     columnDefinitions,
+    shouldSkipExistingColumns = false,
   }: {
     queryRunner: QueryRunner;
     schemaName: string;
     tableName: string;
     columnDefinitions: WorkspaceSchemaColumnDefinition[];
+    shouldSkipExistingColumns?: boolean;
   }): Promise<void> {
-    if (columnDefinitions.length === 0) return;
+    if (columnDefinitions.length === 0) {
+      return;
+    }
 
-    const safeSchemaName = removeSqlDDLInjection(schemaName);
-    const safeTableName = removeSqlDDLInjection(tableName);
+    const ifNotExistsClause = shouldSkipExistingColumns ? 'IF NOT EXISTS ' : '';
     const addColumnClauses = columnDefinitions.map(
-      (column) => `ADD COLUMN ${buildSqlColumnDefinition(column)}`,
+      (column) =>
+        `ADD COLUMN ${ifNotExistsClause}${buildSqlColumnDefinition(column)}`,
     );
-    const sql = `ALTER TABLE "${safeSchemaName}"."${safeTableName}" ${addColumnClauses.join(', ')}`;
+    const sql = `ALTER TABLE ${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)} ${addColumnClauses.join(', ')}`;
 
     await queryRunner.query(sql);
   }
@@ -33,22 +37,24 @@ export class WorkspaceSchemaColumnManagerService {
     schemaName,
     tableName,
     columnNames,
+    cascade = false,
   }: {
     queryRunner: QueryRunner;
     schemaName: string;
     tableName: string;
     columnNames: string[];
+    cascade?: boolean;
   }): Promise<void> {
-    if (columnNames.length === 0) return;
+    if (columnNames.length === 0) {
+      return;
+    }
 
-    const safeSchemaName = removeSqlDDLInjection(schemaName);
-    const safeTableName = removeSqlDDLInjection(tableName);
-    const dropClauses = columnNames.map((name) => {
-      const safeName = removeSqlDDLInjection(name);
-
-      return `DROP COLUMN IF EXISTS "${safeName}"`;
-    });
-    const sql = `ALTER TABLE "${safeSchemaName}"."${safeTableName}" ${dropClauses.join(', ')}`;
+    const cascadeClause = cascade ? ' CASCADE' : '';
+    const dropClauses = columnNames.map(
+      (name) =>
+        `DROP COLUMN IF EXISTS ${escapeIdentifier(name)}${cascadeClause}`,
+    );
+    const sql = `ALTER TABLE ${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)} ${dropClauses.join(', ')}`;
 
     await queryRunner.query(sql);
   }
@@ -66,11 +72,7 @@ export class WorkspaceSchemaColumnManagerService {
     oldColumnName: string;
     newColumnName: string;
   }): Promise<void> {
-    const safeSchemaName = removeSqlDDLInjection(schemaName);
-    const safeTableName = removeSqlDDLInjection(tableName);
-    const safeOldColumnName = removeSqlDDLInjection(oldColumnName);
-    const safeNewColumnName = removeSqlDDLInjection(newColumnName);
-    const sql = `ALTER TABLE "${safeSchemaName}"."${safeTableName}" RENAME COLUMN "${safeOldColumnName}" TO "${safeNewColumnName}"`;
+    const sql = `ALTER TABLE ${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)} RENAME COLUMN ${escapeIdentifier(oldColumnName)} TO ${escapeIdentifier(newColumnName)}`;
 
     await queryRunner.query(sql);
   }
@@ -89,24 +91,58 @@ export class WorkspaceSchemaColumnManagerService {
     defaultValue?: string | number | boolean | null;
     columnType?: ColumnType;
   }): Promise<void> {
-    const safeSchemaName = removeSqlDDLInjection(schemaName);
-    const safeTableName = removeSqlDDLInjection(tableName);
-    const safeColumnName = removeSqlDDLInjection(columnName);
+    const tableRef = `${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}`;
+    const columnRef = escapeIdentifier(columnName);
 
     const computeDefaultValueSqlQuery = () => {
       if (defaultValue === undefined) {
-        return `ALTER TABLE "${safeSchemaName}"."${safeTableName}" ALTER COLUMN "${safeColumnName}" DROP DEFAULT`;
+        return `ALTER TABLE ${tableRef} ALTER COLUMN ${columnRef} DROP DEFAULT`;
       }
 
       if (defaultValue === null) {
-        return `ALTER TABLE "${safeSchemaName}"."${safeTableName}" ALTER COLUMN "${safeColumnName}" SET DEFAULT NULL`;
+        return `ALTER TABLE ${tableRef} ALTER COLUMN ${columnRef} SET DEFAULT NULL`;
       }
 
-      return `ALTER TABLE "${safeSchemaName}"."${safeTableName}" ALTER COLUMN "${safeColumnName}" SET DEFAULT ${defaultValue}`;
+      // defaultValue here is pre-serialized by serializeDefaultValue which
+      // already applies escaping/sanitization to the value.
+      return `ALTER TABLE ${tableRef} ALTER COLUMN ${columnRef} SET DEFAULT ${defaultValue}`;
     };
 
     const sql = computeDefaultValueSqlQuery();
 
     await queryRunner.query(sql);
+  }
+
+  async alterColumnNullable({
+    queryRunner,
+    schemaName,
+    tableName,
+    columnName,
+    isNullable,
+    backfillValue,
+  }: {
+    queryRunner: QueryRunner;
+    schemaName: string;
+    tableName: string;
+    columnName: string;
+    isNullable: boolean;
+    backfillValue?: string;
+  }): Promise<void> {
+    const tableRef = `${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}`;
+    const columnRef = escapeIdentifier(columnName);
+
+    if (
+      !isNullable &&
+      backfillValue !== undefined &&
+      backfillValue !== 'NULL'
+    ) {
+      await queryRunner.query(
+        `UPDATE ${tableRef} SET ${columnRef} = ${backfillValue} WHERE ${columnRef} IS NULL`,
+      );
+    }
+
+    await queryRunner.query(
+      `ALTER TABLE ${tableRef} ALTER COLUMN ${columnRef} ${isNullable ? 'DROP NOT NULL' : 'SET NOT NULL'}`,
+    );
   }
 }

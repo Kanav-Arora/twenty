@@ -1,19 +1,23 @@
 import { Controller, useFormContext } from 'react-hook-form';
 
 import { useFieldMetadataItemById } from '@/object-metadata/hooks/useFieldMetadataItemById';
-import { phonesSchema as phonesFieldDefaultValueSchema } from '@/object-record/record-field/ui/types/guards/isFieldPhonesValue';
+import { phonesFieldDefaultValueSchema } from '@/object-record/record-field/ui/validation-schemas/phonesFieldDefaultValueSchema';
 import { SettingsOptionCardContentSelect } from '@/settings/components/SettingsOptions/SettingsOptionCardContentSelect';
-import { countryCodeToCallingCode } from '@/settings/data-model/fields/preview/utils/getPhonesFieldPreviewValue';
+import { mergeSettingsSchemas } from '@/settings/data-model/fields/forms/utils/mergeSettingsSchema';
+import { settingsDataModelFieldCategoriesSchema } from '@/settings/data-model/fields/forms/utils/settingsDataModelFieldCategoriesSchema';
 import { settingsDataModelFieldMaxValuesSchema } from '@/settings/data-model/fields/forms/utils/settingsDataModelFieldMaxValuesSchema';
+import { settingsDataModelFieldOnClickActionSchema } from '@/settings/data-model/fields/forms/utils/settingsDataModelFieldOnClickActionSchema';
+import { countryCodeToCallingCode } from '@/settings/data-model/fields/preview/utils/getPhonesFieldPreviewValue';
 import { Select } from '@/ui/input/components/Select';
 import { useCountries } from '@/ui/input/components/internal/hooks/useCountries';
+import { SETTINGS_PHONES_FIELD_FORM_DEFINITION } from '@/settings/data-model/fields/forms/phones/constants/SettingsPhonesFieldFormDefinition';
 import { useLingui } from '@lingui/react/macro';
 import type { CountryCode } from 'libphonenumber-js';
 import {
   IconCircleOff,
   IconMap,
   type IconComponentProps,
-} from 'twenty-ui/display';
+} from 'twenty-ui/icon';
 import { z } from 'zod';
 import { applySimpleQuotesToString } from '~/utils/string/applySimpleQuotesToString';
 import { stripSimpleQuotesFromString } from '~/utils/string/stripSimpleQuotesFromString';
@@ -28,7 +32,13 @@ export const settingsDataModelFieldPhonesFormSchema = z
   .object({
     defaultValue: phonesFieldDefaultValueSchema,
   })
-  .merge(settingsDataModelFieldMaxValuesSchema);
+  .merge(
+    mergeSettingsSchemas(
+      settingsDataModelFieldMaxValuesSchema,
+      settingsDataModelFieldOnClickActionSchema,
+      settingsDataModelFieldCategoriesSchema,
+    ),
+  );
 
 export type SettingsDataModelFieldPhonesFormValues = z.infer<
   typeof settingsDataModelFieldPhonesFormSchema
@@ -78,13 +88,16 @@ export const SettingsDataModelFieldPhonesForm = ({
         return (
           <SettingsOptionCardContentSelect
             Icon={IconMap}
-            title={t`Default Country Code`}
+            title={t(
+              SETTINGS_PHONES_FIELD_FORM_DEFINITION.primaryPhoneCountryCode
+                .label,
+            )}
             description={t`The default country code for new phone numbers.`}
           >
             <Select<string>
               dropdownId="selectDefaultCountryCode"
               value={stripSimpleQuotesFromString(
-                value?.primaryPhoneCountryCode,
+                value?.primaryPhoneCountryCode ?? '',
               )}
               onChange={(newPhoneCountryCode) =>
                 onChange({

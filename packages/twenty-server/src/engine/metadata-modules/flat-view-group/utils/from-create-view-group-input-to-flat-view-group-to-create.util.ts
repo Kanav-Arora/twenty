@@ -1,38 +1,51 @@
 import { trimAndRemoveDuplicatedWhitespacesFromObjectStringProperties } from 'twenty-shared/utils';
-import { v4 } from 'uuid';
+import { v4, v7 } from 'uuid';
 
-import { type FlatViewGroup } from 'src/engine/metadata-modules/flat-view-group/types/flat-view-group.type';
+import { type FlatApplication } from 'src/engine/core-modules/application/types/flat-application.type';
+import { type AllFlatEntityMaps } from 'src/engine/metadata-modules/flat-entity/types/all-flat-entity-maps.type';
+import { resolveEntityRelationUniversalIdentifiers } from 'src/engine/metadata-modules/flat-entity/utils/resolve-entity-relation-universal-identifiers.util';
 import { type CreateViewGroupInput } from 'src/engine/metadata-modules/view-group/dtos/inputs/create-view-group.input';
+import { type UniversalFlatViewGroup } from 'src/engine/workspace-manager/workspace-migration/universal-flat-entity/types/universal-flat-view-group.type';
 
 export const fromCreateViewGroupInputToFlatViewGroupToCreate = ({
   createViewGroupInput: rawCreateViewGroupInput,
-  workspaceId,
+  flatApplication,
+  flatViewMaps,
 }: {
   createViewGroupInput: CreateViewGroupInput;
-  workspaceId: string;
-}): FlatViewGroup => {
-  const { fieldMetadataId, viewId, ...createViewGroupInput } =
+  flatApplication: FlatApplication;
+} & Pick<AllFlatEntityMaps, 'flatViewMaps'>): UniversalFlatViewGroup & {
+  id: string;
+} => {
+  const { viewId, ...createViewGroupInput } =
     trimAndRemoveDuplicatedWhitespacesFromObjectStringProperties(
       rawCreateViewGroupInput,
-      ['fieldMetadataId', 'fieldValue', 'id', 'viewId'],
+      ['fieldValue', 'id', 'viewId'],
     );
 
-  const createdAt = new Date();
-  const viewGroupId = createViewGroupInput.id ?? v4();
+  const createdAt = new Date().toISOString();
+  const viewGroupId = createViewGroupInput.id ?? v7();
+
+  const { viewUniversalIdentifier } = resolveEntityRelationUniversalIdentifiers(
+    {
+      metadataName: 'viewGroup',
+      foreignKeyValues: { viewId },
+      flatEntityMaps: { flatViewMaps },
+    },
+  );
 
   return {
     id: viewGroupId,
-    fieldMetadataId,
-    viewId,
-    workspaceId,
-    createdAt: createdAt,
+    viewUniversalIdentifier,
+    createdAt,
     updatedAt: createdAt,
     deletedAt: null,
-    universalIdentifier:
-      createViewGroupInput.universalIdentifier ?? viewGroupId,
+    isActive: true,
+    overrides: null,
+    universalIdentifier: createViewGroupInput.universalIdentifier ?? v4(),
     isVisible: createViewGroupInput.isVisible ?? true,
     fieldValue: createViewGroupInput.fieldValue,
     position: createViewGroupInput.position ?? 0,
-    applicationId: createViewGroupInput.applicationId ?? null,
+    applicationUniversalIdentifier: flatApplication.universalIdentifier,
   };
 };

@@ -1,34 +1,32 @@
-import { FormFieldInputContainer } from '@/object-record/record-field/ui/form-types/components/FormFieldInputContainer';
 import { FormTextFieldInput } from '@/object-record/record-field/ui/form-types/components/FormTextFieldInput';
-import { InputLabel } from '@/ui/input/components/InputLabel';
+import { FormFieldInputContainer } from '@/ui/input/components/FormFieldInputContainer';
+import { InputLabel } from '@/ui/input/components/internal/InputLabel/InputLabel';
 import { AUTO_SET_HEADER_KEYS } from '@/workflow/workflow-steps/workflow-actions/http-request-action/constants/AutoSetHeaderKeys';
 import { isAutoSetHeaderKey } from '@/workflow/workflow-steps/workflow-actions/http-request-action/utils/isReadOnlyHeaderKey';
 import { WorkflowVariablePicker } from '@/workflow/workflow-variables/components/WorkflowVariablePicker';
-import { css } from '@emotion/react';
-import styled from '@emotion/styled';
+import { styled } from '@linaria/react';
+import { t } from '@lingui/core/macro';
+import { isNonEmptyString } from '@sniptt/guards';
 import { useState } from 'react';
-import { IconTrash } from 'twenty-ui/display';
-import { Button } from 'twenty-ui/input';
+import { IconTrash } from 'twenty-ui/icon';
+import { Button } from 'twenty-ui/primitives/input';
+import { themeCssVariables } from 'twenty-ui/theme';
 import { v4 } from 'uuid';
 
 const StyledContainer = styled.div`
   display: flex;
   flex-direction: column;
-  gap: ${({ theme }) => theme.spacing(2)};
+  gap: ${themeCssVariables.spacing[2]};
 `;
 
 const StyledKeyValueContainer = styled.div<{ readonly: boolean | undefined }>`
   display: grid;
-  gap: ${({ theme }) => theme.spacing(2)};
+  gap: ${themeCssVariables.spacing[2]};
 
-  ${({ readonly, theme }) =>
+  grid-template-columns: ${({ readonly }) =>
     readonly
-      ? css`
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-        `
-      : css`
-          grid-template-columns: repeat(2, minmax(0, 1fr)) ${theme.spacing(8)};
-        `};
+      ? 'repeat(2, minmax(0, 1fr))'
+      : `repeat(2, minmax(0, 1fr)) ${themeCssVariables.spacing[8]}`};
 `;
 export type KeyValuePair = {
   id: string;
@@ -50,8 +48,8 @@ export const KeyValuePairInput = ({
   label,
   onChange,
   readonly,
-  keyPlaceholder = 'Key',
-  valuePlaceholder = 'Value',
+  keyPlaceholder = t`Key`,
+  valuePlaceholder = t`Value`,
   defaultValue,
 }: KeyValuePairInputProps) => {
   const [pairs, setPairs] = useState<KeyValuePair[]>(() => {
@@ -72,7 +70,7 @@ export const KeyValuePairInput = ({
     const trimmedKey = pair.key.trim();
 
     if (!pair.isAutoSet && isAutoSetHeaderKey(trimmedKey)) {
-      return 'This key should be set through body input';
+      return t`This key should be set through body input`;
     }
 
     return undefined;
@@ -91,7 +89,7 @@ export const KeyValuePairInput = ({
     if (
       index === pairs.length - 1 &&
       (field === 'key' || field === 'value') &&
-      Boolean(newValue.trim())
+      isNonEmptyString(newValue.trim())
     ) {
       newPairs.push({ id: v4(), key: '', value: '', isAutoSet: false });
     }
@@ -168,15 +166,19 @@ export const KeyValuePairInput = ({
             />
 
             {!readonly &&
-            pair.id !== pairs[pairs.length - 1].id &&
-            !pair.isAutoSet ? (
-              <Button
-                onClick={() => handleRemovePair(pair.id)}
-                Icon={IconTrash}
-              />
-            ) : (
-              <Button Icon={IconTrash} disabled={true} />
-            )}
+              (pair.id !== pairs[pairs.length - 1].id && !pair.isAutoSet ? (
+                <Button
+                  onClick={() => handleRemovePair(pair.id)}
+                  startIcon={<IconTrash />}
+                  aria-label={t`Delete`}
+                />
+              ) : (
+                <Button
+                  startIcon={<IconTrash />}
+                  aria-label={t`Delete`}
+                  disabled={true}
+                />
+              ))}
           </StyledKeyValueContainer>
         ))}
       </StyledContainer>

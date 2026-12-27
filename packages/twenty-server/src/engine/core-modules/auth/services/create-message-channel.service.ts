@@ -1,30 +1,31 @@
 import { Injectable } from '@nestjs/common';
 
 import { v4 } from 'uuid';
+import { EntityManager } from 'typeorm';
 
-import { type WorkspaceEntityManager } from 'src/engine/twenty-orm/entity-manager/workspace-entity-manager';
-import { TwentyORMGlobalManager } from 'src/engine/twenty-orm/twenty-orm-global.manager';
 import {
+  MessageChannelPendingGroupEmailsAction,
   MessageChannelSyncStage,
   MessageChannelSyncStatus,
   MessageChannelType,
   MessageChannelVisibility,
-  type MessageChannelWorkspaceEntity,
-} from 'src/modules/messaging/common/standard-objects/message-channel.workspace-entity';
+} from 'twenty-shared/types';
+import { WorkspaceOrmManager } from 'src/engine/twenty-orm/workspace-orm.manager';
+import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
+import { MessageChannelEntity } from 'src/engine/metadata-modules/message-channel/entities/message-channel.entity';
 
 export type CreateMessageChannelInput = {
   workspaceId: string;
   connectedAccountId: string;
   handle: string;
   messageVisibility?: MessageChannelVisibility;
-  manager: WorkspaceEntityManager;
+  skipMessageChannelConfiguration?: boolean;
+  transactionManager: EntityManager;
 };
 
 @Injectable()
 export class CreateMessageChannelService {
-  constructor(
-    private readonly twentyORMGlobalManager: TwentyORMGlobalManager,
-  ) {}
+  constructor(private readonly workspaceOrmManager: WorkspaceOrmManager) {}
 
   async createMessageChannel(
     input: CreateMessageChannelInput,
@@ -34,30 +35,34 @@ export class CreateMessageChannelService {
       connectedAccountId,
       handle,
       messageVisibility,
-      manager,
+      skipMessageChannelConfiguration,
+      transactionManager,
     } = input;
 
-    const messageChannelRepository =
-      await this.twentyORMGlobalManager.getRepositoryForWorkspace<MessageChannelWorkspaceEntity>(
-        workspaceId,
-        'messageChannel',
-      );
+    const authContext = buildSystemAuthContext(workspaceId);
 
-    const newMessageChannel = await messageChannelRepository.save(
-      {
-        id: v4(),
+    return this.workspaceOrmManager.executeInWorkspaceContext(async () => {
+      const messageChannelRepo =
+        transactionManager.getRepository(MessageChannelEntity);
+      const newMessageChannelId = v4();
+
+      await messageChannelRepo.save({
+        id: newMessageChannelId,
         connectedAccountId,
         type: MessageChannelType.EMAIL,
         handle,
-        visibility:
-          messageVisibility || MessageChannelVisibility.SHARE_EVERYTHING,
-        syncStatus: MessageChannelSyncStatus.NOT_SYNCED,
-        syncStage: MessageChannelSyncStage.PENDING_CONFIGURATION,
-      },
-      {},
-      manager,
-    );
+        visibility: messageVisibility || MessageChannelVisibility.METADATA,
+        syncStatus: skipMessageChannelConfiguration
+          ? MessageChannelSyncStatus.ONGOING
+          : MessageChannelSyncStatus.NOT_SYNCED,
+        syncStage: skipMessageChannelConfiguration
+          ? MessageChannelSyncStage.MESSAGE_LIST_FETCH_PENDING
+          : MessageChannelSyncStage.PENDING_CONFIGURATION,
+        pendingGroupEmailsAction: MessageChannelPendingGroupEmailsAction.NONE,
+        workspaceId,
+      });
 
-    return newMessageChannel.id;
+      return newMessageChannelId;
+    }, authContext);
   }
 }

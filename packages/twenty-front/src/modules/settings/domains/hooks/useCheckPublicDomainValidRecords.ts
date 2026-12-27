@@ -1,16 +1,19 @@
-import { useRecoilState } from 'recoil';
-import { isDefined } from 'twenty-shared/utils';
-import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
+import { getToastOptionsFromError } from '@/error-handler/utils/getToastOptionsFromError';
 import { publicDomainRecordsState } from '@/settings/domains/states/publicDomainRecordsState';
-import { useCheckPublicDomainValidRecordsMutation } from '~/generated-metadata/graphql';
+import { useAtomState } from '@/ui/utilities/state/jotai/hooks/useAtomState';
+import { useMutation } from '@apollo/client/react';
+import { isDefined } from 'twenty-shared/utils';
+import { useToast } from 'twenty-ui/components/feedback';
+import { CheckPublicDomainValidRecordsDocument } from '~/generated-metadata/graphql';
 
 export const useCheckPublicDomainValidRecords = () => {
-  const [checkPublicDomainValidRecords] =
-    useCheckPublicDomainValidRecordsMutation();
-  const { enqueueErrorSnackBar } = useSnackBar();
+  const [checkPublicDomainValidRecords] = useMutation(
+    CheckPublicDomainValidRecordsDocument,
+  );
+  const { enqueueToast } = useToast();
 
   const [{ isLoading, publicDomainRecords }, setPublicDomainRecords] =
-    useRecoilState(publicDomainRecordsState);
+    useAtomState(publicDomainRecordsState);
 
   const checkPublicDomainRecords = (domain: string) => {
     if (isLoading) {
@@ -34,7 +37,7 @@ export const useCheckPublicDomainValidRecords = () => {
         }));
       },
       onError: (error) => {
-        enqueueErrorSnackBar({ apolloError: error });
+        enqueueToast(getToastOptionsFromError({ error }));
         setPublicDomainRecords((currentState) => ({
           ...currentState,
           isLoading: false,

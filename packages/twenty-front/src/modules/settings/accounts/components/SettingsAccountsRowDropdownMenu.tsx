@@ -1,26 +1,35 @@
-import { type ConnectedAccount } from '@/accounts/types/ConnectedAccount';
-import { CoreObjectNameSingular } from '@/object-metadata/types/CoreObjectNameSingular';
-import { useDestroyOneRecord } from '@/object-record/hooks/useDestroyOneRecord';
-import { useTriggerProviderReconnect } from '@/settings/accounts/hooks/useTriggerProviderReconnect';
-import { Dropdown } from '@/ui/layout/dropdown/components/Dropdown';
+import { DropdownRoot } from '@/ui/layout/dropdown/components/DropdownRoot';
 import { DropdownContent } from '@/ui/layout/dropdown/components/DropdownContent';
-import { DropdownMenuItemsContainer } from '@/ui/layout/dropdown/components/DropdownMenuItemsContainer';
-import { useCloseDropdown } from '@/ui/layout/dropdown/hooks/useCloseDropdown';
-import { ConfirmationModal } from '@/ui/layout/modal/components/ConfirmationModal';
-import { useModal } from '@/ui/layout/modal/hooks/useModal';
+import { type ConnectedAccount } from '@/accounts/types/ConnectedAccount';
+import { useApolloClient, useMutation } from '@apollo/client/react';
+import {
+  CalendarChannelSyncStage,
+  ConnectedAccountProvider,
+  MessageChannelSyncStage,
+  SettingsPath,
+} from 'twenty-shared/types';
+import { getSettingsPath, isDefined } from 'twenty-shared/utils';
+
+import { useTriggerProviderReconnect } from '@/settings/accounts/hooks/useTriggerProviderReconnect';
+import { ConfirmationDialog } from '@/ui/layout/dialog/components/ConfirmationDialog';
+import { useDialog } from '@/ui/layout/dialog/hooks/useDialog';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { ConnectedAccountProvider, SettingsPath } from 'twenty-shared/types';
 import {
   IconAt,
   IconCalendarEvent,
   IconDotsVertical,
   IconMail,
+  IconPlayerPlay,
   IconRefresh,
   IconTrash,
-} from 'twenty-ui/display';
-import { LightIconButton } from 'twenty-ui/input';
-import { MenuItem } from 'twenty-ui/navigation';
-import { useNavigateSettings } from '~/hooks/useNavigateSettings';
+  IconUnlink,
+} from 'twenty-ui/icon';
+import { LightIconButton } from 'twenty-ui/components/input';
+import { Dropdown } from 'twenty-ui/components/navigation';
+import { Link } from 'react-router-dom';
+import { DELETE_CONNECTED_ACCOUNT } from '../graphql/mutations/deleteConnectedAccount';
+import { DISCONNECT_CONNECTED_ACCOUNT } from '../graphql/mutations/disconnectConnectedAccount';
+import { isConnectedAccountEligibleForProviderReconnect } from '../utils/isConnectedAccountEligibleForProviderReconnect';
 
 type SettingsAccountsRowDropdownMenuProps = {
   account: ConnectedAccount;
@@ -31,97 +40,168 @@ export const SettingsAccountsRowDropdownMenu = ({
 }: SettingsAccountsRowDropdownMenuProps) => {
   const dropdownId = `settings-account-row-${account.id}`;
   const deleteAccountModalId = `delete-account-modal-${account.id}`;
+  const disconnectAccountModalId = `disconnect-account-modal-${account.id}`;
   const accountHandle = account.handle;
 
   const { t } = useLingui();
-  const { openModal } = useModal();
+  const { openDialog } = useDialog();
 
-  const navigate = useNavigateSettings();
-  const { closeDropdown } = useCloseDropdown();
-
-  const { destroyOneRecord } = useDestroyOneRecord({
-    objectNameSingular: CoreObjectNameSingular.ConnectedAccount,
-  });
+  const apolloClient = useApolloClient();
+  const [deleteConnectedAccountMutation] = useMutation(
+    DELETE_CONNECTED_ACCOUNT,
+  );
+  const [disconnectConnectedAccountMutation] = useMutation(
+    DISCONNECT_CONNECTED_ACCOUNT,
+  );
   const { triggerProviderReconnect } = useTriggerProviderReconnect();
 
+  const hasPendingConfiguration =
+    account.messageChannels.some(
+      (channel) =>
+        channel.syncStage === MessageChannelSyncStage.PENDING_CONFIGURATION,
+    ) ||
+    account.calendarChannels.some(
+      (channel) =>
+        channel.syncStage === CalendarChannelSyncStage.PENDING_CONFIGURATION,
+    );
+
+  const isEligibleForProviderReconnect =
+    isConnectedAccountEligibleForProviderReconnect(account);
+
   const deleteAccount = async () => {
-    await destroyOneRecord(account.id);
+    await deleteConnectedAccountMutation({
+      variables: { id: account.id },
+    });
+    await apolloClient.refetchQueries({ include: 'active' });
+  };
+
+  const disconnectAccount = async () => {
+    await disconnectConnectedAccountMutation({
+      variables: { id: account.id },
+    });
+    await apolloClient.refetchQueries({ include: 'active' });
   };
 
   return (
     <>
-      <Dropdown
-        dropdownId={dropdownId}
-        dropdownPlacement="right-start"
-        clickableComponent={
-          <LightIconButton Icon={IconDotsVertical} accent="tertiary" />
-        }
-        dropdownComponents={
-          <DropdownContent>
-            <DropdownMenuItemsContainer>
-              {account.provider ===
-                ConnectedAccountProvider.IMAP_SMTP_CALDAV && (
-                <MenuItem
-                  text={t`Connection settings`}
-                  LeftIcon={IconAt}
-                  onClick={() => {
-                    navigate(SettingsPath.EditImapSmtpCaldavConnection, {
-                      connectedAccountId: account.id,
-                    });
-                    closeDropdown(dropdownId);
-                  }}
+      <DropdownRoot type="menu" dropdownId={dropdownId}>
+        <Dropdown.Trigger
+          render={
+            <LightIconButton emphasis="subtle" aria-label={t`More options`}>
+              <IconDotsVertical />
+            </LightIconButton>
+          }
+        />
+        <DropdownContent side="right" align="start">
+          <Dropdown.Section>
+            {hasPendingConfiguration && (
+              <Dropdown.ActionItem
+                startIcon={<IconPlayerPlay />}
+                render={
+                  <Link
+                    to={getSettingsPath(
+                      SettingsPath.AppPreferencesAccountConfiguration,
+                      {
+                        connectedAccountId: account.id,
+                      },
+                    )}
+                  />
+                }
+              >{t`Complete setup`}</Dropdown.ActionItem>
+            )}
+            {account.provider === ConnectedAccountProvider.IMAP_SMTP_CALDAV && (
+              <Dropdown.ActionItem
+                startIcon={<IconAt />}
+                render={
+                  <Link
+                    to={getSettingsPath(
+                      SettingsPath.AppPreferencesEditImapSmtpCaldavConnection,
+                      {
+                        connectedAccountId: account.id,
+                      },
+                    )}
+                  />
+                }
+              >{t`Connection settings`}</Dropdown.ActionItem>
+            )}
+            <Dropdown.ActionItem
+              startIcon={<IconMail />}
+              render={
+                <Link
+                  to={getSettingsPath(
+                    SettingsPath.AppPreferencesAccountDetail,
+                    { connectedAccountId: account.id },
+                    undefined,
+                    'emails',
+                  )}
                 />
-              )}
-              <MenuItem
-                LeftIcon={IconMail}
-                text={t`Emails settings`}
-                onClick={() => {
-                  navigate(SettingsPath.AccountsEmails);
-                  closeDropdown(dropdownId);
-                }}
-              />
-              <MenuItem
-                LeftIcon={IconCalendarEvent}
-                text={t`Calendar settings`}
-                onClick={() => {
-                  navigate(SettingsPath.AccountsCalendars);
-                  closeDropdown(dropdownId);
-                }}
-              />
-              {account.authFailedAt && (
-                <MenuItem
-                  LeftIcon={IconRefresh}
-                  text={t`Reconnect`}
-                  onClick={() => {
-                    triggerProviderReconnect(account.provider, account.id);
-                    closeDropdown(dropdownId);
-                  }}
+              }
+            >{t`Emails settings`}</Dropdown.ActionItem>
+            <Dropdown.ActionItem
+              startIcon={<IconCalendarEvent />}
+              render={
+                <Link
+                  to={getSettingsPath(
+                    SettingsPath.AppPreferencesAccountDetail,
+                    { connectedAccountId: account.id },
+                    undefined,
+                    'calendar',
+                  )}
                 />
-              )}
-              <MenuItem
-                accent="danger"
-                LeftIcon={IconTrash}
-                text={t`Remove account`}
+              }
+            >{t`Calendar settings`}</Dropdown.ActionItem>
+            {isEligibleForProviderReconnect && (
+              <Dropdown.ActionItem
+                startIcon={<IconRefresh />}
                 onClick={() => {
-                  closeDropdown(dropdownId);
-                  openModal(deleteAccountModalId);
+                  triggerProviderReconnect(account.provider, account.id, {
+                    loginHint: account.handle,
+                  });
                 }}
-              />
-            </DropdownMenuItemsContainer>
-          </DropdownContent>
-        }
-      />
-      <ConfirmationModal
-        modalId={deleteAccountModalId}
-        title={t`Data deletion`}
+              >{t`Reconnect`}</Dropdown.ActionItem>
+            )}
+            {!isDefined(account.archivedAt) && (
+              <Dropdown.ActionItem
+                startIcon={<IconUnlink />}
+                onClick={() => {
+                  openDialog(disconnectAccountModalId);
+                }}
+              >{t`Disconnect account`}</Dropdown.ActionItem>
+            )}
+            <Dropdown.ActionItem
+              color="danger"
+              startIcon={<IconTrash />}
+              onClick={() => {
+                openDialog(deleteAccountModalId);
+              }}
+            >{t`Delete account and synced data`}</Dropdown.ActionItem>
+          </Dropdown.Section>
+        </DropdownContent>
+      </DropdownRoot>
+      <ConfirmationDialog
+        dialogId={disconnectAccountModalId}
+        title={t`Disconnect account`}
         subtitle={
           <Trans>
-            All emails and events linked to this account ({accountHandle}) will
-            be deleted
+            Syncing will stop and this account's credentials will be removed.
+            Your emails and events will be retained and available after you
+            reconnect.
+          </Trans>
+        }
+        onConfirmClick={disconnectAccount}
+        confirmButtonText={t`Disconnect account`}
+      />
+      <ConfirmationDialog
+        dialogId={deleteAccountModalId}
+        title={t`Delete account and synced data?`}
+        subtitle={
+          <Trans>
+            This permanently deletes {accountHandle} and all of its synced
+            emails and events. This action cannot be undone.
           </Trans>
         }
         onConfirmClick={deleteAccount}
-        confirmButtonText={t`Delete account`}
+        confirmButtonText={t`Delete account and data`}
       />
     </>
   );

@@ -1,8 +1,10 @@
-import { type AvatarType } from 'twenty-ui/display';
+import { type RecordAvatarGlyph } from '@/object-record/types/RecordAvatarGlyph';
+import { type AvatarShape } from 'twenty-ui/primitives/data-display';
 export type ObjectRecordIdentifier = {
   id: string;
   name: string;
   avatarUrl?: string;
-  avatarType?: AvatarType | null;
+  avatarShape?: AvatarShape | null;
+  avatarGlyph?: RecordAvatarGlyph;
   linkToShowPage?: string;
 };

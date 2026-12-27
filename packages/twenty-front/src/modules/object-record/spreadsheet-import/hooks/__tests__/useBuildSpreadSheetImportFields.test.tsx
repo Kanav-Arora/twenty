@@ -1,25 +1,29 @@
+import { i18n } from '@lingui/core';
 import { renderHook } from '@testing-library/react';
+import { Provider as JotaiProvider } from 'jotai';
 import { type ReactNode } from 'react';
-import { RecoilRoot, useSetRecoilState } from 'recoil';
-import { useIcons } from 'twenty-ui/display';
+import { useIcons } from 'twenty-ui/icon/provider';
 import { JestObjectMetadataItemSetter } from '~/testing/jest/JestObjectMetadataItemSetter';
 
-import { objectMetadataItemsState } from '@/object-metadata/states/objectMetadataItemsState';
+import { jotaiStore } from '@/ui/utilities/state/jotai/jotaiStore';
+import { setTestObjectMetadataItemsInMetadataStore } from '~/testing/utils/setTestObjectMetadataItemsInMetadataStore';
 import { type FieldMetadataItem } from '@/object-metadata/types/FieldMetadataItem';
 import { type IndexMetadataItem } from '@/object-metadata/types/IndexMetadataItem';
-import { type ObjectMetadataItem } from '@/object-metadata/types/ObjectMetadataItem';
+import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
 import { useBuildSpreadsheetImportFields } from '@/object-record/spreadsheet-import/hooks/useBuildSpreadSheetImportFields';
+import { COMPOSITE_FIELD_SUB_FIELD_LABEL_MESSAGES } from '@/settings/data-model/constants/CompositeFieldSubFieldLabelMessages';
+import { SOURCE_LOCALE } from 'twenty-shared/translations';
 import { FieldMetadataType, RelationType } from '~/generated-metadata/graphql';
 
 const Wrapper = ({ children }: { children: ReactNode }) => {
   return (
-    <RecoilRoot>
+    <JotaiProvider store={jotaiStore}>
       <JestObjectMetadataItemSetter>{children}</JestObjectMetadataItemSetter>
-    </RecoilRoot>
+    </JotaiProvider>
   );
 };
 
-jest.mock('twenty-ui/display', () => ({
+jest.mock('twenty-ui/icon/provider', () => ({
   useIcons: jest.fn(),
 }));
 
@@ -33,18 +37,19 @@ describe('useBuildSpreadSheetImportFields', () => {
       getIcons: () => ({}),
     });
     jest.clearAllMocks();
+    setTestObjectMetadataItemsInMetadataStore(jotaiStore, []);
   });
 
   const createMockFieldMetadataItem = (
     overrides: Partial<FieldMetadataItem> = {},
   ): FieldMetadataItem => ({
     id: 'test-field-id',
+    universalIdentifier: 'test-field-id',
     name: 'testField',
     label: 'Test Field',
     type: FieldMetadataType.TEXT,
     icon: 'IconTest',
     isActive: true,
-    isCustom: false,
     isSystem: false,
     isNullable: true,
     createdAt: '2023-01-01',
@@ -53,17 +58,17 @@ describe('useBuildSpreadSheetImportFields', () => {
   });
 
   const createMockObjectMetadataItem = (
-    overrides: Partial<ObjectMetadataItem> = {},
-  ): ObjectMetadataItem =>
+    overrides: Partial<EnrichedObjectMetadataItem> = {},
+  ): EnrichedObjectMetadataItem =>
     ({
       id: 'test-object-id',
+      universalIdentifier: 'test-object-id',
       nameSingular: 'testObject',
       namePlural: 'testObjects',
       labelSingular: 'Test Object',
       labelPlural: 'Test Objects',
       description: 'Test object description',
       icon: 'IconTest',
-      isCustom: false,
       isSystem: false,
       isActive: true,
       isLabelSyncedWithName: false,
@@ -73,20 +78,12 @@ describe('useBuildSpreadSheetImportFields', () => {
       updatedAt: '2023-01-01',
       fields: [],
       ...overrides,
-    }) as ObjectMetadataItem;
+    }) as EnrichedObjectMetadataItem;
 
   it('should build importFields for basic field types', () => {
-    const { result } = renderHook(
-      () => {
-        const setObjectMetadataItems = useSetRecoilState(
-          objectMetadataItemsState,
-        );
-        setObjectMetadataItems([]);
-
-        return useBuildSpreadsheetImportFields();
-      },
-      { wrapper: Wrapper },
-    );
+    const { result } = renderHook(() => useBuildSpreadsheetImportFields(), {
+      wrapper: Wrapper,
+    });
 
     const fieldMetadataItems: FieldMetadataItem[] = [
       createMockFieldMetadataItem({
@@ -137,17 +134,9 @@ describe('useBuildSpreadSheetImportFields', () => {
   });
 
   it('should build importFields for select types', () => {
-    const { result } = renderHook(
-      () => {
-        const setObjectMetadataItems = useSetRecoilState(
-          objectMetadataItemsState,
-        );
-        setObjectMetadataItems([]);
-
-        return useBuildSpreadsheetImportFields();
-      },
-      { wrapper: Wrapper },
-    );
+    const { result } = renderHook(() => useBuildSpreadsheetImportFields(), {
+      wrapper: Wrapper,
+    });
 
     const fieldMetadataItems: FieldMetadataItem[] = [
       createMockFieldMetadataItem({
@@ -227,17 +216,9 @@ describe('useBuildSpreadSheetImportFields', () => {
   });
 
   it('should build importFields for composite types (full name)', () => {
-    const { result } = renderHook(
-      () => {
-        const setObjectMetadataItems = useSetRecoilState(
-          objectMetadataItemsState,
-        );
-        setObjectMetadataItems([]);
-
-        return useBuildSpreadsheetImportFields();
-      },
-      { wrapper: Wrapper },
-    );
+    const { result } = renderHook(() => useBuildSpreadsheetImportFields(), {
+      wrapper: Wrapper,
+    });
 
     const fieldMetadataItems: FieldMetadataItem[] = [
       createMockFieldMetadataItem({
@@ -268,18 +249,130 @@ describe('useBuildSpreadSheetImportFields', () => {
     expect(lastNameField?.isCompositeSubField).toBe(true);
   });
 
-  it('should filter out ACTOR fields', () => {
-    const { result } = renderHook(
-      () => {
-        const setObjectMetadataItems = useSetRecoilState(
-          objectMetadataItemsState,
-        );
-        setObjectMetadataItems([]);
+  it('should offer phone and email category columns only when the field has categories', () => {
+    const { result } = renderHook(() => useBuildSpreadsheetImportFields(), {
+      wrapper: Wrapper,
+    });
 
-        return useBuildSpreadsheetImportFields();
+    const categories = [
+      {
+        id: 'mobile-id',
+        label: 'Mobile',
+        value: 'MOBILE',
+        icon: 'IconDeviceMobile',
+        position: 0,
       },
-      { wrapper: Wrapper },
+    ];
+
+    const spreadsheetImportFields = result.current.buildSpreadsheetImportFields(
+      [
+        createMockFieldMetadataItem({
+          id: 'phones-id',
+          type: FieldMetadataType.PHONES,
+          name: 'phones',
+          label: 'Phones',
+          settings: { categories },
+        }),
+        createMockFieldMetadataItem({
+          id: 'emails-id',
+          type: FieldMetadataType.EMAILS,
+          name: 'emails',
+          label: 'Emails',
+          settings: { categories },
+        }),
+        createMockFieldMetadataItem({
+          id: 'work-phones-id',
+          type: FieldMetadataType.PHONES,
+          name: 'workPhones',
+          label: 'Work Phones',
+        }),
+      ],
     );
+
+    const categoryFieldKeys = spreadsheetImportFields
+      .filter((field) =>
+        ['primaryPhoneCategory', 'categories'].includes(
+          field.compositeSubFieldKey ?? '',
+        ),
+      )
+      .map((field) => field.key);
+
+    expect(categoryFieldKeys).toEqual([
+      'Primary Phone Category (phones)',
+      'Email Categories (emails)',
+    ]);
+
+    const primaryPhoneCategoryField = spreadsheetImportFields.find(
+      (field) => field.key === 'Primary Phone Category (phones)',
+    );
+
+    expect(primaryPhoneCategoryField?.fieldType).toEqual({
+      type: 'select',
+      options: [{ label: 'Mobile', value: 'MOBILE', Icon: 'MockIcon' }],
+    });
+  });
+
+  it('should keep the English label of a translated sub-field as an alternate match', () => {
+    i18n.load('fr-FR', {
+      [COMPOSITE_FIELD_SUB_FIELD_LABEL_MESSAGES[FieldMetadataType.FULL_NAME]
+        .firstName.id]: 'Prénom',
+    });
+    i18n.activate('fr-FR');
+
+    try {
+      const { result } = renderHook(() => useBuildSpreadsheetImportFields(), {
+        wrapper: Wrapper,
+      });
+
+      const spreadsheetImportFields =
+        result.current.buildSpreadsheetImportFields([
+          createMockFieldMetadataItem({
+            type: FieldMetadataType.FULL_NAME,
+            name: 'fullName',
+            label: 'Full Name',
+          }),
+        ]);
+
+      const firstNameField = spreadsheetImportFields.find(
+        (field) => field.compositeSubFieldKey === 'firstName',
+      );
+
+      expect(firstNameField).toMatchObject({
+        label: 'Full Name / Prénom',
+        alternateMatches: ['Full Name / First Name'],
+        key: 'First Name (fullName)',
+      });
+    } finally {
+      i18n.activate(SOURCE_LOCALE);
+    }
+  });
+
+  it('should not add alternate matches when the label is already English', () => {
+    const { result } = renderHook(() => useBuildSpreadsheetImportFields(), {
+      wrapper: Wrapper,
+    });
+
+    const spreadsheetImportFields = result.current.buildSpreadsheetImportFields(
+      [
+        createMockFieldMetadataItem({
+          type: FieldMetadataType.FULL_NAME,
+          name: 'fullName',
+          label: 'Full Name',
+        }),
+      ],
+    );
+
+    expect(
+      spreadsheetImportFields.every(
+        (field) => field.alternateMatches === undefined,
+      ),
+    ).toBe(true);
+  });
+
+  it('should filter out ACTOR fields', () => {
+    const { result } = renderHook(() => useBuildSpreadsheetImportFields(), {
+      wrapper: Wrapper,
+    });
 
     const fieldMetadataItems: FieldMetadataItem[] = [
       createMockFieldMetadataItem({
@@ -304,17 +397,9 @@ describe('useBuildSpreadSheetImportFields', () => {
   });
 
   it('should return empty array for unsupported field types', () => {
-    const { result } = renderHook(
-      () => {
-        const setObjectMetadataItems = useSetRecoilState(
-          objectMetadataItemsState,
-        );
-        setObjectMetadataItems([]);
-
-        return useBuildSpreadsheetImportFields();
-      },
-      { wrapper: Wrapper },
-    );
+    const { result } = renderHook(() => useBuildSpreadsheetImportFields(), {
+      wrapper: Wrapper,
+    });
 
     const fieldMetadataItems: FieldMetadataItem[] = [
       createMockFieldMetadataItem({
@@ -336,96 +421,97 @@ describe('useBuildSpreadSheetImportFields', () => {
   });
 
   it('should build importFields for relation field type', () => {
-    const { result } = renderHook(
-      () => {
-        const setObjectMetadataItems = useSetRecoilState(
-          objectMetadataItemsState,
-        );
-
-        const targetObjectMetadata = createMockObjectMetadataItem({
-          id: 'target-object-id',
-          nameSingular: 'company',
-          namePlural: 'companies',
-          labelSingular: 'Company',
-          labelPlural: 'Companies',
-          fields: [
-            createMockFieldMetadataItem({
-              id: 'company-id-field',
-              name: 'id',
-              label: 'ID',
-              type: FieldMetadataType.UUID,
-            }),
-            createMockFieldMetadataItem({
-              id: 'company-name-field',
-              name: 'name',
-              label: 'Name',
-              type: FieldMetadataType.TEXT,
-            }),
-            createMockFieldMetadataItem({
-              id: 'company-email-field',
-              name: 'emails',
-              label: 'Emails',
-              type: FieldMetadataType.EMAILS,
-            }),
+    const targetObjectMetadata = createMockObjectMetadataItem({
+      id: 'target-object-id',
+      nameSingular: 'company',
+      namePlural: 'companies',
+      labelSingular: 'Company',
+      labelPlural: 'Companies',
+      fields: [
+        createMockFieldMetadataItem({
+          id: 'company-id-field',
+          name: 'id',
+          label: 'ID',
+          type: FieldMetadataType.UUID,
+        }),
+        createMockFieldMetadataItem({
+          id: 'company-name-field',
+          name: 'name',
+          label: 'Name',
+          type: FieldMetadataType.TEXT,
+        }),
+        createMockFieldMetadataItem({
+          id: 'company-email-field',
+          name: 'emails',
+          label: 'Emails',
+          type: FieldMetadataType.EMAILS,
+        }),
+      ],
+      indexMetadatas: [
+        {
+          id: 'primary-key-index',
+          name: 'primaryKeyIndex',
+          createdAt: '2023-01-01',
+          updatedAt: '2023-01-01',
+          isUnique: true,
+          indexFieldMetadatas: [
+            {
+              id: 'index-field-1',
+              fieldMetadataId: 'company-id-field',
+              createdAt: '2023-01-01',
+              updatedAt: '2023-01-01',
+              order: 0,
+            },
           ],
-          indexMetadatas: [
+        },
+        {
+          id: 'unique-name-index',
+          name: 'uniqueNameIndex',
+          createdAt: '2023-01-01',
+          updatedAt: '2023-01-01',
+          isUnique: true,
+          indexFieldMetadatas: [
             {
-              id: 'primary-key-index',
-              name: 'primaryKeyIndex',
+              id: 'index-field-2',
+              fieldMetadataId: 'company-name-field',
               createdAt: '2023-01-01',
               updatedAt: '2023-01-01',
-              isUnique: true,
-              indexFieldMetadatas: [
-                {
-                  id: 'index-field-1',
-                  fieldMetadataId: 'company-id-field',
-                  createdAt: '2023-01-01',
-                  updatedAt: '2023-01-01',
-                  order: 0,
-                },
-              ],
+              order: 0,
             },
+          ],
+        },
+        {
+          id: 'unique-email-index',
+          name: 'uniqueEmailIndex',
+          createdAt: '2023-01-01',
+          updatedAt: '2023-01-01',
+          isUnique: true,
+          indexFieldMetadatas: [
             {
-              id: 'unique-name-index',
-              name: 'uniqueNameIndex',
+              id: 'index-field-3',
+              fieldMetadataId: 'company-email-field',
               createdAt: '2023-01-01',
               updatedAt: '2023-01-01',
-              isUnique: true,
-              indexFieldMetadatas: [
-                {
-                  id: 'index-field-2',
-                  fieldMetadataId: 'company-name-field',
-                  createdAt: '2023-01-01',
-                  updatedAt: '2023-01-01',
-                  order: 0,
-                },
-              ],
+              order: 0,
             },
-            {
-              id: 'unique-email-index',
-              name: 'uniqueEmailIndex',
-              createdAt: '2023-01-01',
-              updatedAt: '2023-01-01',
-              isUnique: true,
-              indexFieldMetadatas: [
-                {
-                  id: 'index-field-3',
-                  fieldMetadataId: 'company-email-field',
-                  createdAt: '2023-01-01',
-                  updatedAt: '2023-01-01',
-                  order: 0,
-                },
-              ],
-            },
-          ] as IndexMetadataItem[],
-        });
+          ],
+        },
+      ] as IndexMetadataItem[],
+    });
 
-        setObjectMetadataItems([targetObjectMetadata]);
-
-        return useBuildSpreadsheetImportFields();
-      },
-      { wrapper: Wrapper },
+    const RelationTestWrapper = ({ children }: { children: ReactNode }) => (
+      <JotaiProvider store={jotaiStore}>
+        <JestObjectMetadataItemSetter
+          objectMetadataItems={[targetObjectMetadata]}
+        >
+          {children}
+        </JestObjectMetadataItemSetter>
+      </JotaiProvider>
     );
+
+    const { result } = renderHook(() => useBuildSpreadsheetImportFields(), {
+      wrapper: RelationTestWrapper,
+    });
 
     const fieldMetadataItems: FieldMetadataItem[] = [
       createMockFieldMetadataItem({

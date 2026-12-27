@@ -1,19 +1,21 @@
-import { ConfirmationModal } from '@/ui/layout/modal/components/ConfirmationModal';
-import { plural, t } from '@lingui/core/macro';
+import { ConfirmationDialog } from '@/ui/layout/dialog/components/ConfirmationDialog';
+import { plural } from '@lingui/core/macro';
+import { useLingui } from '@lingui/react/macro';
 
 type SettingsAdminRetryJobsConfirmationModalProps = {
-  modalId: string;
+  modalInstanceId: string;
   jobCount: number;
   onConfirm: () => void;
   onClose?: () => void;
 };
 
 export const SettingsAdminRetryJobsConfirmationModal = ({
-  modalId,
+  modalInstanceId,
   jobCount,
   onConfirm,
   onClose,
 }: SettingsAdminRetryJobsConfirmationModalProps) => {
+  const { t } = useLingui();
   const title = plural(jobCount, {
     one: `Retry ${jobCount} Job`,
     other: `Retry ${jobCount} Jobs`,
@@ -25,14 +27,14 @@ export const SettingsAdminRetryJobsConfirmationModal = ({
   });
 
   return (
-    <ConfirmationModal
-      modalId={modalId}
+    <ConfirmationDialog
+      dialogId={modalInstanceId}
       title={title}
       subtitle={subtitle}
       onConfirmClick={onConfirm}
       onClose={onClose}
       confirmButtonText={t`Retry`}
-      confirmButtonAccent="blue"
+      confirmButtonColor="accent"
     />
   );
 };

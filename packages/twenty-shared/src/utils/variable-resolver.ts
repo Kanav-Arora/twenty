@@ -1,20 +1,18 @@
-import Handlebars from 'handlebars';
+import { isObject, isString } from '@sniptt/guards';
 
-const isNil = (value: any): value is null | undefined => {
-  return value === null || value === undefined;
-};
+import { evalFromContext } from '@/utils/evalFromContext';
+import { isDefined } from '@/utils/validation';
 
-const isString = (value: any): value is string => {
-  return typeof value === 'string';
-};
+const VARIABLE_PATTERN = RegExp('\\{\\{([^{}]+)\\}\\}', 'g');
 
-const VARIABLE_PATTERN = RegExp('\\{\\{(.*?)\\}\\}', 'g');
+export const isVariableReference = (input: unknown): boolean =>
+  isString(input) && isDefined(input.match(VARIABLE_PATTERN));
 
 export const resolveInput = (
   unresolvedInput: unknown,
   context: Record<string, unknown>,
 ): unknown => {
-  if (isNil(unresolvedInput)) {
+  if (!isDefined(unresolvedInput)) {
     return unresolvedInput;
   }
 
@@ -26,7 +24,7 @@ export const resolveInput = (
     return resolveArray(unresolvedInput, context);
   }
 
-  if (typeof unresolvedInput === 'object' && unresolvedInput !== null) {
+  if (isObject(unresolvedInput)) {
     return resolveObject(unresolvedInput, context);
   }
 
@@ -55,7 +53,7 @@ const resolveObject = (
       const resolvedKey = resolveInput(key, context);
 
       resolvedObject[
-        typeof resolvedKey === 'string' ? resolvedKey : String(resolvedKey)
+        isString(resolvedKey) ? resolvedKey : String(resolvedKey)
       ] = resolveInput(value, context);
 
       return resolvedObject;
@@ -64,10 +62,26 @@ const resolveObject = (
   );
 };
 
-const resolveString = (
+export const resolveStringTemplate = (
   input: string,
   context: Record<string, unknown>,
 ): string => {
+  return input.replace(VARIABLE_PATTERN, (matchedToken, _) => {
+    const processedToken = evalFromContext(matchedToken, context);
+
+    if (isObject(processedToken)) {
+      return JSON.stringify(processedToken);
+    }
+
+    return String(processedToken);
+  });
+};
+
+// A lone `{{step.amount}}` keeps its type instead of being stringified.
+const resolveString = (
+  input: string,
+  context: Record<string, unknown>,
+): unknown => {
   const matchedTokens = input.match(VARIABLE_PATTERN);
 
   if (!matchedTokens || matchedTokens.length === 0) {
@@ -78,29 +92,5 @@ const resolveString = (
     return evalFromContext(input, context);
   }
 
-  return input.replace(VARIABLE_PATTERN, (matchedToken, _) => {
-    const processedToken = evalFromContext(matchedToken, context);
-
-    return processedToken;
-  });
-};
-
-const evalFromContext = (input: string, context: Record<string, unknown>) => {
-  try {
-    Handlebars.registerHelper('json', (input: string) => JSON.stringify(input));
-
-    const inputWithHelper = input
-      .replace('{{', '{{{ json ')
-      .replace('}}', ' }}}');
-
-    const inferredInput = Handlebars.compile(inputWithHelper)(context, {
-      helpers: {
-        json: (input: string) => JSON.stringify(input),
-      },
-    });
-
-    return JSON.parse(inferredInput) ?? '';
-  } catch {
-    return undefined;
-  }
+  return resolveStringTemplate(input, context);
 };

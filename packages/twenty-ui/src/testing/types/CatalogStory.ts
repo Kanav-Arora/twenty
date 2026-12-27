@@ -1,5 +1,5 @@
+import { type StoryObj } from '@storybook/react-vite';
 import { type ElementType } from 'react';
-import { type StoryObj } from '@storybook/react';
 
 import {
   type CatalogDimension,
@@ -12,8 +12,10 @@ export type CatalogStory<
 > = {
   args?: StoryType['args'];
   argTypes?: StoryType['argTypes'];
+  globals?: StoryType['globals'];
   play?: StoryType['play'];
   render?: StoryType['render'];
+  tags?: StoryType['tags'];
   parameters: StoryType['parameters'] & {
     catalog: {
       dimensions: CatalogDimension<ComponentType>[];

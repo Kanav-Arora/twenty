@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import { v4 } from 'uuid';
-
 import { triggerCreateRecordsOptimisticEffect } from '@/apollo/optimistic-effect/utils/triggerCreateRecordsOptimisticEffect';
-import { triggerDestroyRecordsOptimisticEffect } from '@/apollo/optimistic-effect/utils/triggerDestroyRecordsOptimisticEffect';
 import { currentWorkspaceMemberState } from '@/auth/states/currentWorkspaceMemberState';
 import { useApolloCoreClient } from '@/object-metadata/hooks/useApolloCoreClient';
 import { useObjectMetadataItem } from '@/object-metadata/hooks/useObjectMetadataItem';
@@ -10,24 +8,32 @@ import { useObjectMetadataItems } from '@/object-metadata/hooks/useObjectMetadat
 import { useCreateOneRecordInCache } from '@/object-record/cache/hooks/useCreateOneRecordInCache';
 import { deleteRecordFromCache } from '@/object-record/cache/utils/deleteRecordFromCache';
 import { getObjectTypename } from '@/object-record/cache/utils/getObjectTypename';
+import { getRecordFromRecordNode } from '@/object-record/cache/utils/getRecordFromRecordNode';
 import { getRecordNodeFromRecord } from '@/object-record/cache/utils/getRecordNodeFromRecord';
 import { useGenerateDepthRecordGqlFieldsFromObject } from '@/object-record/graphql/record-gql-fields/hooks/useGenerateDepthRecordGqlFieldsFromObject';
-import { type RecordGqlOperationGqlRecordFields } from '@/object-record/graphql/types/RecordGqlOperationGqlRecordFields';
 import { useCreateOneRecordMutation } from '@/object-record/hooks/useCreateOneRecordMutation';
 import { useObjectPermissions } from '@/object-record/hooks/useObjectPermissions';
 import { useRefetchAggregateQueries } from '@/object-record/hooks/useRefetchAggregateQueries';
-import { useRegisterObjectOperation } from '@/object-record/hooks/useRegisterObjectOperation';
 import { useUpsertRecordsInStore } from '@/object-record/record-store/hooks/useUpsertRecordsInStore';
 import { type ObjectRecord } from '@/object-record/types/ObjectRecord';
+import {
+  type ObjectRecord as ObjectRecordShared,
+  type RecordGqlFields,
+} from 'twenty-shared/types';
+
+import { type BaseObjectRecord } from '@/object-record/types/BaseObjectRecord';
 import { computeOptimisticCreateRecordBaseRecordInput } from '@/object-record/utils/computeOptimisticCreateRecordBaseRecordInput';
 import { computeOptimisticRecordFromInput } from '@/object-record/utils/computeOptimisticRecordFromInput';
+import { dispatchObjectRecordOperationBrowserEvent } from '@/browser-event/utils/dispatchObjectRecordOperationBrowserEvent';
 import { getCreateOneRecordMutationResponseField } from '@/object-record/utils/getCreateOneRecordMutationResponseField';
 import { sanitizeRecordInput } from '@/object-record/utils/sanitizeRecordInput';
-import { useRecoilValue } from 'recoil';
-import { isDefined } from 'twenty-shared/utils';
+import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
+import { CustomError, isDefined } from 'twenty-shared/utils';
+import { useLingui } from '@lingui/react/macro';
+
 type useCreateOneRecordProps = {
   objectNameSingular: string;
-  recordGqlFields?: RecordGqlOperationGqlRecordFields;
+  recordGqlFields?: RecordGqlFields;
   skipPostOptimisticEffect?: boolean;
   shouldMatchRootQueryFilter?: boolean;
 };
@@ -40,8 +46,8 @@ export const useCreateOneRecord = <
   skipPostOptimisticEffect = false,
   shouldMatchRootQueryFilter,
 }: useCreateOneRecordProps) => {
+  const { t } = useLingui();
   const { upsertRecordsInStore } = useUpsertRecordsInStore();
-  const { registerObjectOperation } = useRegisterObjectOperation();
   const apolloCoreClient = useApolloCoreClient();
   const [loading, setLoading] = useState(false);
 
@@ -62,7 +68,7 @@ export const useCreateOneRecord = <
     recordGqlFields: computedRecordGqlFields,
   });
 
-  const currentWorkspaceMember = useRecoilValue(currentWorkspaceMemberState);
+  const currentWorkspaceMember = useAtomStateValue(currentWorkspaceMemberState);
 
   const createOneRecordInCache = useCreateOneRecordInCache<CreatedObjectRecord>(
     {
@@ -73,9 +79,7 @@ export const useCreateOneRecord = <
   const { objectMetadataItems } = useObjectMetadataItems();
   const { objectPermissionsByObjectMetadataId } = useObjectPermissions();
 
-  const { refetchAggregateQueries } = useRefetchAggregateQueries({
-    objectMetadataNamePlural: objectMetadataItem.namePlural,
-  });
+  const { refetchAggregateQueries } = useRefetchAggregateQueries();
 
   const createOneRecord = async (recordInput: Partial<CreatedObjectRecord>) => {
     setLoading(true);
@@ -97,8 +101,7 @@ export const useCreateOneRecord = <
       objectMetadataItems,
       recordInput: {
         ...computeOptimisticCreateRecordBaseRecordInput(objectMetadataItem),
-        ...recordInput,
-        id: idForCreation,
+        ...sanitizedInput,
       },
       objectPermissionsByObjectMetadataId,
     });
@@ -117,7 +120,7 @@ export const useCreateOneRecord = <
         computeReferences: false,
       });
 
-      if (skipPostOptimisticEffect === false && optimisticRecordNode !== null) {
+      if (!skipPostOptimisticEffect && optimisticRecordNode !== null) {
         triggerCreateRecordsOptimisticEffect({
           cache: apolloCoreClient.cache,
           objectMetadataItem,
@@ -134,14 +137,14 @@ export const useCreateOneRecord = <
       getCreateOneRecordMutationResponseField(objectNameSingular);
 
     const createdObject = await apolloCoreClient
-      .mutate({
+      .mutate<ObjectRecord>({
         mutation: createOneRecordMutation,
         variables: {
           input: sanitizedInput,
         },
         update: (cache, { data }) => {
           const record = data?.[mutationResponseField];
-          if (skipPostOptimisticEffect === false && isDefined(record)) {
+          if (!skipPostOptimisticEffect && isDefined(record)) {
             triggerCreateRecordsOptimisticEffect({
               cache,
               objectMetadataItem,
@@ -157,8 +160,8 @@ export const useCreateOneRecord = <
           setLoading(false);
         },
       })
-      .catch((error: Error) => {
-        if (!recordCreatedInCache) {
+      .catch(async (error: Error) => {
+        if (!isDefined(recordCreatedInCache)) {
           throw error;
         }
 
@@ -171,23 +174,43 @@ export const useCreateOneRecord = <
           objectPermissionsByObjectMetadataId,
         });
 
-        triggerDestroyRecordsOptimisticEffect({
-          cache: apolloCoreClient.cache,
-          objectMetadataItem,
-          recordsToDestroy: [recordCreatedInCache],
-          objectMetadataItems,
-          upsertRecordsInStore,
-          objectPermissionsByObjectMetadataId,
+        await refetchAggregateQueries({
+          objectMetadataNamePlural: objectMetadataItem.namePlural,
         });
 
         throw error;
       });
 
-    await refetchAggregateQueries();
+    await refetchAggregateQueries({
+      objectMetadataNamePlural: objectMetadataItem.namePlural,
+    });
 
-    registerObjectOperation(objectNameSingular, { type: 'create-one' });
+    const positionToUse =
+      recordInput.position === 'first'
+        ? 'first'
+        : recordInput.position === 'last'
+          ? 'last'
+          : null;
 
-    return createdObject.data?.[mutationResponseField] ?? null;
+    const createdRecord = createdObject.data?.[
+      mutationResponseField
+    ] as ObjectRecordShared & BaseObjectRecord;
+
+    dispatchObjectRecordOperationBrowserEvent({
+      objectMetadataItem,
+      operation: {
+        type: 'create-one',
+        createdRecord: { ...createdRecord, position: positionToUse },
+      },
+    });
+
+    if (!isDefined(createdRecord)) {
+      throw new CustomError(t`Failed to create record`);
+    }
+
+    return getRecordFromRecordNode({
+      recordNode: createdRecord,
+    });
   };
 
   return {

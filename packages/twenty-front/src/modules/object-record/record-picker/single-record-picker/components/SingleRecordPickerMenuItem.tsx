@@ -1,30 +1,27 @@
-import styled from '@emotion/styled';
-
-import { getAvatarType } from '@/object-metadata/utils/getAvatarType';
+import { ListItemButton } from 'twenty-ui/components/navigation';
+import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
+import { getAvatarShape } from '@/object-metadata/utils/getAvatarShape';
 import { searchRecordStoreFamilyState } from '@/object-record/record-picker/multiple-record-picker/states/searchRecordStoreComponentFamilyState';
 import { SingleRecordPickerComponentInstanceContext } from '@/object-record/record-picker/single-record-picker/states/contexts/SingleRecordPickerComponentInstanceContext';
 import { singleRecordPickerSearchableObjectMetadataItemsComponentState } from '@/object-record/record-picker/single-record-picker/states/singleRecordPickerSearchableObjectMetadataItemsComponentState';
 import { getSingleRecordPickerSelectableListId } from '@/object-record/record-picker/single-record-picker/utils/getSingleRecordPickerSelectableListId';
 import { type RecordPickerPickableMorphItem } from '@/object-record/record-picker/types/RecordPickerPickableMorphItem';
 import { SelectableListItem } from '@/ui/layout/selectable-list/components/SelectableListItem';
-import { isSelectedItemIdComponentFamilySelector } from '@/ui/layout/selectable-list/states/selectors/isSelectedItemIdComponentFamilySelector';
+import { isSelectedItemIdComponentFamilyState } from '@/ui/layout/selectable-list/states/isSelectedItemIdComponentFamilyState';
 import { useAvailableComponentInstanceIdOrThrow } from '@/ui/utilities/state/component-state/hooks/useAvailableComponentInstanceIdOrThrow';
-import { useRecoilComponentFamilyValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentFamilyValue';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
-import { useRecoilValue } from 'recoil';
+import { useAtomComponentFamilyStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentFamilyStateValue';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
+import { useAtomFamilyStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomFamilyStateValue';
+import { useMemo } from 'react';
 import { capitalize, isDefined } from 'twenty-shared/utils';
-import { Avatar } from 'twenty-ui/display';
-import { MenuItemSelectAvatar } from 'twenty-ui/navigation';
+import { Avatar } from 'twenty-ui/primitives/data-display';
+import { getAbsoluteImageUrl } from '~/utils/image/getAbsoluteImageUrl';
 
 type SingleRecordPickerMenuItemProps = {
   morphItem: RecordPickerPickableMorphItem;
   onMorphItemSelected: (morphItem?: RecordPickerPickableMorphItem) => void;
   isRecordSelected: boolean;
 };
-
-const StyledSelectableItem = styled(SelectableListItem)`
-  width: 100%;
-`;
 
 export const SingleRecordPickerMenuItem = ({
   morphItem,
@@ -39,56 +36,75 @@ export const SingleRecordPickerMenuItem = ({
   const selectableListComponentInstanceId =
     getSingleRecordPickerSelectableListId(recordPickerComponentInstanceId);
 
-  const isSelectedByKeyboard = useRecoilComponentFamilyValue(
-    isSelectedItemIdComponentFamilySelector,
+  const isSelectedItemId = useAtomComponentFamilyStateValue(
+    isSelectedItemIdComponentFamilyState,
     morphItem.recordId,
     selectableListComponentInstanceId,
   );
 
-  const searchRecord = useRecoilValue(
-    searchRecordStoreFamilyState(morphItem.recordId),
+  const searchRecordStore = useAtomFamilyStateValue(
+    searchRecordStoreFamilyState,
+    morphItem.recordId,
   );
 
-  const searchableObjectMetadataItems = useRecoilComponentValue(
-    singleRecordPickerSearchableObjectMetadataItemsComponentState,
-    recordPickerComponentInstanceId,
+  const singleRecordPickerSearchableObjectMetadataItems =
+    useAtomComponentStateValue(
+      singleRecordPickerSearchableObjectMetadataItemsComponentState,
+      recordPickerComponentInstanceId,
+    );
+
+  const objectMetadataItem = useMemo(
+    () =>
+      singleRecordPickerSearchableObjectMetadataItems.find(
+        (searchableObjectMetadataItem: EnrichedObjectMetadataItem) =>
+          searchableObjectMetadataItem.id === morphItem.objectMetadataId,
+      ),
+    [
+      singleRecordPickerSearchableObjectMetadataItems,
+      morphItem.objectMetadataId,
+    ],
   );
 
-  if (!isDefined(searchRecord)) {
+  if (!isDefined(searchRecordStore)) {
     return null;
   }
 
-  const showObjectName = searchableObjectMetadataItems.length > 1;
+  const showObjectName =
+    singleRecordPickerSearchableObjectMetadataItems.length > 1;
 
   return (
-    <StyledSelectableItem
+    <SelectableListItem
       itemId={morphItem.recordId}
       key={morphItem.recordId}
       onEnter={() => {
         onMorphItemSelected(morphItem);
       }}
     >
-      <MenuItemSelectAvatar
-        testId="menu-item"
+      <ListItemButton
         onClick={() => onMorphItemSelected(morphItem)}
-        text={searchRecord.label}
+        focused={isSelectedItemId}
+        role="option"
+        aria-selected={isRecordSelected}
         selected={isRecordSelected}
-        focused={isSelectedByKeyboard}
-        avatar={
-          <Avatar
-            avatarUrl={searchRecord.imageUrl}
-            placeholderColorSeed={morphItem.recordId}
-            placeholder={searchRecord.label}
-            size="md"
-            type={getAvatarType(searchRecord.objectNameSingular) ?? 'rounded'}
-          />
-        }
-        contextualText={
+        indicator="check"
+        data-testid={'menu-item'}
+        description={
           showObjectName
-            ? capitalize(searchRecord.objectNameSingular)
+            ? capitalize(searchRecordStore.objectLabelSingular)
             : undefined
         }
-      />
-    </StyledSelectableItem>
+        startIcon={
+          <Avatar
+            src={getAbsoluteImageUrl(searchRecordStore.imageUrl)}
+            colorSeed={morphItem.recordId}
+            name={searchRecordStore.label}
+            size="md"
+            shape={getAvatarShape(objectMetadataItem)}
+          />
+        }
+      >
+        {searchRecordStore.label}
+      </ListItemButton>
+    </SelectableListItem>
   );
 };

@@ -1,10 +1,12 @@
-import { type AllFlatEntityTypesByMetadataName } from 'src/engine/metadata-modules/flat-entity/types/all-flat-entity-types-by-metadata-name';
-import { type FlatEntityMaps } from 'src/engine/metadata-modules/flat-entity/types/flat-entity-maps.type';
-import { type MetadataFlatEntity } from 'src/engine/metadata-modules/flat-entity/types/metadata-flat-entity.type';
-import { type MetadataToFlatEntityMapsKey } from 'src/engine/metadata-modules/flat-entity/types/metadata-to-flat-entity-maps-key';
+import { type AllMetadataName } from 'twenty-shared/metadata';
 
-export type AllFlatEntityMaps = {
-  [P in keyof AllFlatEntityTypesByMetadataName as MetadataToFlatEntityMapsKey<P>]: FlatEntityMaps<
-    MetadataFlatEntity<P>
-  >;
+import { type MetadataFlatEntityMaps } from 'src/engine/metadata-modules/flat-entity/types/metadata-flat-entity-maps.type';
+import { type MetadataToFlatEntityMapsKey } from 'src/engine/metadata-modules/flat-entity/types/metadata-to-flat-entity-maps-key.type';
+
+export type AllFlatEntityMaps<
+  TWithCustomMapsProperties extends boolean = false,
+> = {
+  [
+    P in AllMetadataName as MetadataToFlatEntityMapsKey<P>
+  ]: MetadataFlatEntityMaps<P, TWithCustomMapsProperties>;
 };

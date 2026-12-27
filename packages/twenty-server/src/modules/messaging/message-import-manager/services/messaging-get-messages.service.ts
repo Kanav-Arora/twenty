@@ -2,15 +2,16 @@ import { Injectable } from '@nestjs/common';
 
 import { ConnectedAccountProvider } from 'twenty-shared/types';
 
-import { type ConnectedAccountWorkspaceEntity } from 'src/modules/connected-account/standard-objects/connected-account.workspace-entity';
+import { type MessageChannelEntity } from 'src/engine/metadata-modules/message-channel/entities/message-channel.entity';
+import { type ConnectedAccountEntity } from 'src/engine/metadata-modules/connected-account/entities/connected-account.entity';
+import {
+  MessageImportDriverException,
+  MessageImportDriverExceptionCode,
+} from 'src/modules/messaging/message-import-manager/drivers/exceptions/message-import-driver.exception';
 import { GmailGetMessagesService } from 'src/modules/messaging/message-import-manager/drivers/gmail/services/gmail-get-messages.service';
 import { ImapGetMessagesService } from 'src/modules/messaging/message-import-manager/drivers/imap/services/imap-get-messages.service';
 import { MicrosoftGetMessagesService } from 'src/modules/messaging/message-import-manager/drivers/microsoft/services/microsoft-get-messages.service';
-import {
-  MessageImportException,
-  MessageImportExceptionCode,
-} from 'src/modules/messaging/message-import-manager/exceptions/message-import.exception';
-import { type MessageWithParticipants } from 'src/modules/messaging/message-import-manager/types/message';
+import { type MessageWithParticipants } from 'src/modules/messaging/message-import-manager/types/message.type';
 
 export type GetMessagesResponse = MessageWithParticipants[];
 
@@ -25,15 +26,20 @@ export class MessagingGetMessagesService {
   public async getMessages(
     messageIds: string[],
     connectedAccount: Pick<
-      ConnectedAccountWorkspaceEntity,
+      ConnectedAccountEntity,
       | 'provider'
       | 'accessToken'
       | 'refreshToken'
       | 'id'
       | 'handle'
       | 'handleAliases'
-      | 'accountOwnerId'
+      | 'userWorkspaceId'
       | 'connectionParameters'
+      | 'workspaceId'
+    >,
+    messageChannel: Pick<
+      MessageChannelEntity,
+      'messageFolders' | 'messageFolderImportPolicy' | 'excludeGroupEmails'
     >,
   ): Promise<GetMessagesResponse> {
     switch (connectedAccount.provider) {
@@ -41,6 +47,7 @@ export class MessagingGetMessagesService {
         return this.gmailGetMessagesService.getMessages(
           messageIds,
           connectedAccount,
+          messageChannel,
         );
       case ConnectedAccountProvider.MICROSOFT:
         return this.microsoftGetMessagesService.getMessages(
@@ -53,9 +60,9 @@ export class MessagingGetMessagesService {
           connectedAccount,
         );
       default:
-        throw new MessageImportException(
+        throw new MessageImportDriverException(
           `Provider ${connectedAccount.provider} is not supported`,
-          MessageImportExceptionCode.PROVIDER_NOT_SUPPORTED,
+          MessageImportDriverExceptionCode.PROVIDER_NOT_SUPPORTED,
         );
     }
   }

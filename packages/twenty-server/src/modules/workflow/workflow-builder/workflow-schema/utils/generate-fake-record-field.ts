@@ -1,6 +1,8 @@
-import { type FieldMetadataType } from 'twenty-shared/types';
+import {
+  type FieldMetadataType,
+  compositeTypeDefinitions,
+} from 'twenty-shared/types';
 
-import { compositeTypeDefinitions } from 'src/engine/metadata-modules/field-metadata/composite-types';
 import { generateFakeValue } from 'src/engine/utils/generate-fake-value';
 import {
   type Leaf,
@@ -34,8 +36,9 @@ export const generateFakeRecordField = ({
       icon: icon,
       label: label,
       fieldMetadataId,
-      value: compositeType.properties.reduce((acc, property) => {
-        // @ts-expect-error legacy noImplicitAny
+      value: compositeType.properties.reduce<
+        Record<string, Leaf & { fieldMetadataId: string }>
+      >((acc, property) => {
         acc[property.name] = {
           isLeaf: true,
           type: property.type,

@@ -1,16 +1,18 @@
 import { SettingsAdminWorkerQueueMetricsSection } from '@/settings/admin-panel/health-status/components/SettingsAdminWorkerQueueMetricsSection';
-import styled from '@emotion/styled';
-import { t } from '@lingui/core/macro';
+import { styled } from '@linaria/react';
 import { useContext } from 'react';
-import { AdminPanelHealthServiceStatus } from '~/generated-metadata/graphql';
-import { SettingsAdminIndicatorHealthContext } from '../contexts/SettingsAdminIndicatorHealthContext';
+import { AdminPanelHealthServiceStatus } from '~/generated-admin/graphql';
+import { SettingsAdminIndicatorHealthContext } from '@/settings/admin-panel/health-status/contexts/SettingsAdminIndicatorHealthContext';
+import { themeCssVariables } from 'twenty-ui/theme';
+import { useLingui } from '@lingui/react/macro';
 
 const StyledErrorMessage = styled.div`
-  color: ${({ theme }) => theme.color.red};
-  margin-top: ${({ theme }) => theme.spacing(2)};
+  color: ${themeCssVariables.color.red};
+  margin-top: ${themeCssVariables.spacing[2]};
 `;
 
 export const SettingsAdminWorkerHealthStatus = () => {
+  const { t } = useLingui();
   const { indicatorHealth } = useContext(SettingsAdminIndicatorHealthContext);
 
   const isWorkerDown =

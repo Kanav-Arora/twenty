@@ -3,17 +3,20 @@ import { gql } from '@apollo/client';
 export const OBJECT_METADATA_FRAGMENT = gql`
   fragment ObjectMetadataFields on Object {
     id
+    universalIdentifier
     nameSingular
     namePlural
     labelSingular
     labelPlural
+    color
     description
     icon
-    isCustom
     isRemote
     isActive
     isSystem
-    isUIReadOnly
+    isAuditLogged
+    isUIEditable
+    isUICreatable
     createdAt
     updatedAt
     labelIdentifierFieldMetadataId
@@ -22,7 +25,17 @@ export const OBJECT_METADATA_FRAGMENT = gql`
     shortcut
     isLabelSyncedWithName
     isSearchable
+    openRecordIn
     duplicateCriteria
+    disabledObjectPermissionActions
+    searchFieldMetadataList {
+      id
+      fieldMetadataId
+      tsVectorFieldMetadataId
+      position
+      createdAt
+      updatedAt
+    }
     indexMetadataList {
       id
       createdAt
@@ -31,10 +44,12 @@ export const OBJECT_METADATA_FRAGMENT = gql`
       indexWhereClause
       indexType
       isUnique
-      isCustom
+      applicationId
+      isSystemSideEffect
       indexFieldMetadataList {
         id
         fieldMetadataId
+        subFieldName
         createdAt
         updatedAt
         order
@@ -42,23 +57,28 @@ export const OBJECT_METADATA_FRAGMENT = gql`
     }
     fieldsList {
       id
+      universalIdentifier
       type
       name
       label
       description
       icon
-      isCustom
       isActive
       isSystem
-      isUIReadOnly
+      isUIEditable
+      isSystemSideEffect
       isNullable
       isUnique
+      isSearchable
       createdAt
       updatedAt
       defaultValue
       options
       settings
+      formula
       isLabelSyncedWithName
+      morphId
+      applicationId
       relation {
         type
         sourceObjectMetadata {

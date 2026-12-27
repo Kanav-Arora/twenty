@@ -1,42 +1,33 @@
-import { type CalendarStartDay } from '@/localization/constants/CalendarStartDay';
+import { isDefined } from 'twenty-shared/utils';
+import { FirstDayOfTheWeek } from 'twenty-shared/types';
 
-const MONDAY_KEY: keyof typeof CalendarStartDay = 'MONDAY';
-const SATURDAY_KEY: keyof typeof CalendarStartDay = 'SATURDAY';
-const SUNDAY_KEY: keyof typeof CalendarStartDay = 'SUNDAY';
-
-export const detectCalendarStartDay = (): keyof typeof CalendarStartDay => {
-  // Use Intl.Locale to get the first day of the week from the user's locale
-  // This requires a modern browser that supports Intl.Locale
+export const detectCalendarStartDay = (): FirstDayOfTheWeek => {
   try {
     const locale = new Intl.Locale(navigator?.language || 'en-US');
 
-    // Check if the weekInfo property is available (newer browsers)
     if (
       'weekInfo' in locale &&
-      locale.weekInfo !== null &&
-      locale.weekInfo !== undefined &&
+      isDefined(locale.weekInfo) &&
       typeof locale.weekInfo === 'object' &&
       'firstDay' in locale.weekInfo
     ) {
       const firstDay = locale.weekInfo.firstDay;
 
-      // Map Intl.Locale firstDay values to our enum keys
       // Intl.Locale uses 1=Monday, 7=Sunday, 6=Saturday
       switch (firstDay) {
         case 1:
-          return MONDAY_KEY;
+          return FirstDayOfTheWeek.MONDAY;
         case 6:
-          return SATURDAY_KEY;
+          return FirstDayOfTheWeek.SATURDAY;
         case 7:
         default:
-          return SUNDAY_KEY;
+          return FirstDayOfTheWeek.SUNDAY;
       }
     }
   } catch {
     // Fallback if Intl.Locale is not supported or fails
   }
 
-  // Fallback: Use a heuristic based on common locale patterns
   const language = (navigator?.language || 'en-US').toLowerCase();
 
   // Most European countries, Australia, New Zealand start with Monday
@@ -57,7 +48,7 @@ export const detectCalendarStartDay = (): keyof typeof CalendarStartDay => {
     language.startsWith('en-au') || // Australian English
     language.startsWith('en-nz') // New Zealand English
   ) {
-    return MONDAY_KEY;
+    return FirstDayOfTheWeek.MONDAY;
   }
 
   // Middle Eastern countries often start with Saturday
@@ -66,9 +57,9 @@ export const detectCalendarStartDay = (): keyof typeof CalendarStartDay => {
     language.startsWith('he') || // Hebrew
     language.startsWith('fa') // Persian
   ) {
-    return SATURDAY_KEY;
+    return FirstDayOfTheWeek.SATURDAY;
   }
 
   // Default to Sunday (US, Canada, Japan, etc.)
-  return SUNDAY_KEY;
+  return FirstDayOfTheWeek.SUNDAY;
 };

@@ -1,18 +1,18 @@
-import { useTheme } from '@emotion/react';
-import styled from '@emotion/styled';
+import { FieldFocusStaticFocusedProvider } from '@/object-record/record-field/ui/contexts/FieldFocusContextProvider';
+import { SettingsDataModelFieldPreviewLabel } from '@/settings/data-model/fields/preview/components/SettingsDataModelFieldPreviewLabel';
+import { styled } from '@linaria/react';
 
 import { useLabelIdentifierFieldMetadataItem } from '@/object-metadata/hooks/useLabelIdentifierFieldMetadataItem';
 import { type FieldMetadataItem } from '@/object-metadata/types/FieldMetadataItem';
 import { FieldDisplay } from '@/object-record/record-field/ui/components/FieldDisplay';
 import { FieldContext } from '@/object-record/record-field/ui/contexts/FieldContext';
-import { BooleanFieldInput } from '@/object-record/record-field/ui/meta-types/input/components/BooleanFieldInput';
-import { RatingFieldInput } from '@/object-record/record-field/ui/meta-types/input/components/RatingFieldInput';
 import { RecordFieldComponentInstanceContext } from '@/object-record/record-field/ui/states/contexts/RecordFieldComponentInstanceContext';
 import { SettingsDataModelLabelIdentifierPreviewContextWrapper } from '@/settings/data-model/fields/preview/components/SettingsDataModelLabelIdentifierPreviewContextWrapper';
 import { SettingsDataModelSetFieldValueEffect } from '@/settings/data-model/fields/preview/components/SettingsDataModelSetFieldValueEffect';
 import { SettingsDataModelSetLabelIdentifierRecordEffect } from '@/settings/data-model/fields/preview/components/SettingsDataModelSetLabelIdentifierRecordEffect';
 import { useFieldPreviewValue } from '@/settings/data-model/fields/preview/hooks/useFieldPreviewValue';
-import { useIcons } from 'twenty-ui/display';
+import { useIcons } from 'twenty-ui/icon/provider';
+import { useTheme, themeCssVariables } from 'twenty-ui/theme';
 import { FieldMetadataType } from '~/generated-metadata/graphql';
 
 type SettingsDataModelFieldPreviewProps = {
@@ -21,47 +21,45 @@ type SettingsDataModelFieldPreviewProps = {
     'name' | 'icon' | 'label' | 'type' | 'defaultValue' | 'options' | 'settings'
   >;
   objectNameSingular: string;
-  shrink?: boolean;
   withFieldLabel?: boolean;
 };
 
-const StyledFieldPreview = styled.div<{ shrink?: boolean }>`
-  align-items: center;
-  background-color: ${({ theme }) => theme.background.primary};
-  border: 1px solid ${({ theme }) => theme.border.color.medium};
-  border-radius: ${({ theme }) => theme.border.radius.sm};
+const StyledFieldPreview = styled.div`
+  align-items: flex-start;
   display: flex;
-  gap: ${({ theme }) => theme.spacing(2)};
-  height: fit-content;
+  gap: ${themeCssVariables.spacing[2]};
   line-height: 24px;
   overflow: hidden;
-  padding: 0
-    ${({ shrink, theme }) => (shrink ? theme.spacing(1) : theme.spacing(2))};
   white-space: nowrap;
-  margin-top: ${({ theme }) => theme.spacing(2)};
-  padding-top: ${({ theme }) => theme.spacing(2)};
-  padding-bottom: ${({ theme }) => theme.spacing(2)};
 `;
 
 const StyledFieldLabel = styled.div`
   align-items: center;
-  color: ${({ theme }) => theme.font.color.tertiary};
+  color: ${themeCssVariables.font.color.tertiary};
   display: flex;
-  gap: ${({ theme }) => theme.spacing(1)};
+  flex-shrink: 0;
+  gap: ${themeCssVariables.spacing[1]};
+  height: ${themeCssVariables.spacing[6]};
+`;
+
+const StyledFieldValue = styled.div`
+  align-items: center;
+  display: flex;
+  min-height: ${themeCssVariables.spacing[6]};
+  min-width: 0;
 `;
 
 export const SettingsDataModelFieldPreview = ({
   fieldMetadataItem,
   objectNameSingular,
-  shrink,
   withFieldLabel = true,
 }: SettingsDataModelFieldPreviewProps) => {
-  const theme = useTheme();
   const { labelIdentifierFieldMetadataItem } =
     useLabelIdentifierFieldMetadataItem({
       objectNameSingular: objectNameSingular,
     });
 
+  const theme = useTheme();
   const { getIcon } = useIcons();
   const FieldIcon = getIcon(fieldMetadataItem.icon);
 
@@ -69,7 +67,9 @@ export const SettingsDataModelFieldPreview = ({
     labelIdentifierFieldMetadataItem?.name === fieldMetadataItem.name;
 
   const fieldName = fieldMetadataItem.name;
-  const recordId = `${objectNameSingular}-${fieldName}-preview`;
+  const fieldType = fieldMetadataItem.type;
+
+  const recordId = `${objectNameSingular}-${fieldName}-${fieldType}-preview`;
 
   const fieldPreviewValue = useFieldPreviewValue({
     fieldMetadataItem,
@@ -106,14 +106,16 @@ export const SettingsDataModelFieldPreview = ({
               value={fieldPreviewValue}
             />
           )}
-          <StyledFieldPreview shrink={shrink}>
+          <StyledFieldPreview>
             {!!withFieldLabel && (
               <StyledFieldLabel>
                 <FieldIcon
                   size={theme.icon.size.md}
                   stroke={theme.icon.stroke.sm}
                 />
-                {fieldMetadataItem.label}:
+                <SettingsDataModelFieldPreviewLabel
+                  label={fieldMetadataItem.label}
+                />
               </StyledFieldLabel>
             )}
             <FieldContext.Provider
@@ -129,20 +131,15 @@ export const SettingsDataModelFieldPreview = ({
                   defaultValue: fieldMetadataItem.defaultValue,
                 },
                 isRecordFieldReadOnly:
-                  fieldMetadataItem.type === FieldMetadataType.BOOLEAN ||
-                  fieldMetadataItem.type === FieldMetadataType.RATING
-                    ? true
-                    : false,
+                  fieldMetadataItem.type === FieldMetadataType.RATING,
                 disableChipClick: true,
               }}
             >
-              {fieldMetadataItem.type === FieldMetadataType.BOOLEAN ? (
-                <BooleanFieldInput />
-              ) : fieldMetadataItem.type === FieldMetadataType.RATING ? (
-                <RatingFieldInput />
-              ) : (
-                <FieldDisplay />
-              )}
+              <StyledFieldValue>
+                <FieldFocusStaticFocusedProvider>
+                  <FieldDisplay />
+                </FieldFocusStaticFocusedProvider>
+              </StyledFieldValue>
             </FieldContext.Provider>
           </StyledFieldPreview>
         </RecordFieldComponentInstanceContext.Provider>

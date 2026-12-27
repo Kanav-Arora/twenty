@@ -12,7 +12,7 @@ export const computeEmptyGqlOperationFilterForEmails = ({
   recordFilter,
   correspondingFieldMetadataItem,
 }: {
-  recordFilter: RecordFilter;
+  recordFilter: Omit<RecordFilter, 'id'>;
   correspondingFieldMetadataItem: Pick<
     PartialFieldMetadataItem,
     'name' | 'type'
@@ -50,6 +50,22 @@ export const computeEmptyGqlOperationFilterForEmails = ({
             {
               [correspondingFieldMetadataItem.name]: {
                 additionalEmails: { like: '[]' },
+              } satisfies EmailsFilter,
+            },
+          ],
+        };
+      }
+      case 'categories': {
+        return {
+          or: [
+            {
+              [correspondingFieldMetadataItem.name]: {
+                categories: { is: 'NULL' },
+              } satisfies EmailsFilter,
+            },
+            {
+              [correspondingFieldMetadataItem.name]: {
+                categories: { like: '{}' },
               } satisfies EmailsFilter,
             },
           ],

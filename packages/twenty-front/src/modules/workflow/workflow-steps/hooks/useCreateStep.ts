@@ -1,9 +1,9 @@
-import { useSetRecoilComponentState } from '@/ui/utilities/state/component-state/hooks/useSetRecoilComponentState';
+import { useSetAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentState';
 import { useGetUpdatableWorkflowVersionOrThrow } from '@/workflow/hooks/useGetUpdatableWorkflowVersionOrThrow';
 import { workflowLastCreatedStepIdComponentState } from '@/workflow/states/workflowLastCreatedStepIdComponentState';
 import { type WorkflowActionType } from '@/workflow/types/Workflow';
 import { workflowSelectedNodeComponentState } from '@/workflow/workflow-diagram/states/workflowSelectedNodeComponentState';
-import { type WorkflowStepConnectionOptions } from '@/workflow/workflow-diagram/workflow-iterator/types/WorkflowStepConnectionOptions';
+import { type WorkflowStepConnectionOptions } from '@/workflow/workflow-diagram/types/WorkflowStepConnectionOptions';
 import { useCreateWorkflowVersionStep } from '@/workflow/workflow-steps/hooks/useCreateWorkflowVersionStep';
 import {
   type Difference,
@@ -13,15 +13,16 @@ import {
 import { useState } from 'react';
 import { type Nullable } from 'twenty-shared/types';
 import { isDefined } from 'twenty-shared/utils';
+import { doNotTranslate } from 'twenty-shared/i18n';
 import { v4 } from 'uuid';
 
 export const useCreateStep = () => {
   const [isLoading, setIsLoading] = useState(false);
   const { createWorkflowVersionStep } = useCreateWorkflowVersionStep();
-  const setWorkflowSelectedNode = useSetRecoilComponentState(
+  const setWorkflowSelectedNode = useSetAtomComponentState(
     workflowSelectedNodeComponentState,
   );
-  const setWorkflowLastCreatedStepId = useSetRecoilComponentState(
+  const setWorkflowLastCreatedStepId = useSetAtomComponentState(
     workflowLastCreatedStepIdComponentState,
   );
 
@@ -29,27 +30,33 @@ export const useCreateStep = () => {
     useGetUpdatableWorkflowVersionOrThrow();
 
   const createStep = async ({
+    id = v4(),
     newStepType,
     parentStepId,
     nextStepId,
-    position,
     connectionOptions,
+    shouldSelectNode = true,
+    workflowVersionId: providedWorkflowVersionId,
+    defaultSettings,
   }: {
+    id?: string;
     newStepType: WorkflowActionType;
     parentStepId: string | undefined;
     nextStepId: string | undefined;
-    position?: { x: number; y: number };
     connectionOptions?: WorkflowStepConnectionOptions;
+    shouldSelectNode?: boolean;
+    workflowVersionId?: string;
+    defaultSettings?: Record<string, unknown>;
   }) => {
-    if (isLoading === true) {
+    if (isLoading) {
       return;
     }
 
     setIsLoading(true);
 
     try {
-      const workflowVersionId = await getUpdatableWorkflowVersion();
-      const id = v4();
+      const workflowVersionId =
+        providedWorkflowVersionId ?? (await getUpdatableWorkflowVersion());
 
       const workflowVersionStepChanges = (
         await createWorkflowVersionStep({
@@ -58,8 +65,8 @@ export const useCreateStep = () => {
           stepType: newStepType,
           parentStepId,
           nextStepId,
-          position,
           parentStepConnectionOptions: connectionOptions,
+          defaultSettings,
         })
       )?.data?.createWorkflowVersionStep;
 
@@ -74,10 +81,12 @@ export const useCreateStep = () => {
       ) as Nullable<DifferenceChange>;
 
       if (!isDefined(createdFirstStepDiff) && !isDefined(addedStepDiff)) {
-        throw new Error("Couldn't create step");
+        throw new Error(doNotTranslate("Couldn't create step"));
       }
 
-      setWorkflowSelectedNode(id);
+      if (shouldSelectNode) {
+        setWorkflowSelectedNode(id);
+      }
       setWorkflowLastCreatedStepId(id);
 
       return isDefined(createdFirstStepDiff)

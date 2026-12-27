@@ -1,202 +1,170 @@
-import { MAIN_CONTEXT_STORE_INSTANCE_ID } from '@/context-store/constants/MainContextStoreInstanceId';
+import { useContextStoreInstanceId } from '@/context-store/hooks/useContextStoreInstanceId';
 import { contextStoreCurrentViewIdComponentState } from '@/context-store/states/contextStoreCurrentViewIdComponentState';
 
 import { useRecordIndexContextOrThrow } from '@/object-record/record-index/contexts/RecordIndexContext';
 import { useLoadRecordIndexStates } from '@/object-record/record-index/hooks/useLoadRecordIndexStates';
 import { recordIndexViewTypeState } from '@/object-record/record-index/states/recordIndexViewTypeState';
-import { usePersistViewGroupRecords } from '@/views/hooks/internal/usePersistViewGroupRecords';
+import { useSetAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentState';
 import { useUpdateCurrentView } from '@/views/hooks/useUpdateCurrentView';
-import { coreViewsState } from '@/views/states/coreViewState';
+import { viewsSelector } from '@/views/states/selectors/viewsSelector';
 import { type GraphQLView } from '@/views/types/GraphQLView';
-import { type ViewGroup } from '@/views/types/ViewGroup';
-import { ViewType, viewTypeIconMapping } from '@/views/types/ViewType';
-import { convertCoreViewToView } from '@/views/utils/convertCoreViewToView';
-import { convertViewTypeToCore } from '@/views/utils/convertViewTypeToCore';
+import { type ViewWithRelations } from '@/views/types/ViewWithRelations';
+import { ViewType, viewTypeIconKeyMapping } from '@/views/types/ViewType';
+import { resolveMainGroupByFieldMetadataId } from '@/views/utils/resolveMainGroupByFieldMetadataId';
 import { useGetAvailableFieldsForCalendar } from '@/views/view-picker/hooks/useGetAvailableFieldsForCalendar';
-import { useGetAvailableFieldsForKanban } from '@/views/view-picker/hooks/useGetAvailableFieldsForKanban';
+import { useGetAvailableFieldsToGroupRecordsBy } from '@/views/view-picker/hooks/useGetAvailableFieldsToGroupRecordsBy';
+import { useStore } from 'jotai';
 import { useCallback } from 'react';
-import { useRecoilCallback, useSetRecoilState } from 'recoil';
-import { assertUnreachable, isDefined } from 'twenty-shared/utils';
-import { v4 } from 'uuid';
-import { ViewCalendarLayout } from '~/generated/graphql';
+import { assertUnreachable, findById, isDefined } from 'twenty-shared/utils';
+import { doNotTranslate } from 'twenty-shared/i18n';
+import { ViewCalendarLayout } from '~/generated-metadata/graphql';
 
 export const useSetViewTypeFromLayoutOptionsMenu = () => {
   const { updateCurrentView } = useUpdateCurrentView();
-  const setRecordIndexViewType = useSetRecoilState(recordIndexViewTypeState);
-  const { availableFieldsForKanban } = useGetAvailableFieldsForKanban();
+  const setRecordIndexViewType = useSetAtomComponentState(
+    recordIndexViewTypeState,
+  );
+  const { availableFieldsForGrouping } =
+    useGetAvailableFieldsToGroupRecordsBy();
   const { objectMetadataItem } = useRecordIndexContextOrThrow();
 
-  const { loadRecordIndexStates } = useLoadRecordIndexStates();
-
-  const { createViewGroupRecords } = usePersistViewGroupRecords();
+  const { loadRecordIndexStates, syncRecordIndexViewFields } =
+    useLoadRecordIndexStates();
 
   const { availableFieldsForCalendar } = useGetAvailableFieldsForCalendar();
 
-  const createViewGroupAssociatedWithKanbanField = useCallback(
-    async (randomFieldForKanban: string, currentViewId: string) => {
-      const viewGroupsToCreate =
-        objectMetadataItem.fields
-          ?.find((field) => field.id === randomFieldForKanban)
-          ?.options?.map(
-            (option, index) =>
-              ({
-                id: v4(),
-                __typename: 'ViewGroup',
-                fieldMetadataId: randomFieldForKanban,
-                fieldValue: option.value,
-                isVisible: true,
-                position: index,
-              }) satisfies ViewGroup,
-          ) ?? [];
+  const contextStoreInstanceId = useContextStoreInstanceId();
 
-      viewGroupsToCreate.push({
-        __typename: 'ViewGroup',
-        id: v4(),
-        fieldValue: '',
-        position: viewGroupsToCreate.length,
-        isVisible: true,
-        fieldMetadataId: randomFieldForKanban,
-      } satisfies ViewGroup);
+  const store = useStore();
 
-      await createViewGroupRecords(
-        viewGroupsToCreate.map(({ __typename, ...viewGroup }) => ({
-          input: {
-            ...viewGroup,
-            viewId: currentViewId,
-          },
-        })),
+  // Nothing else reloads the type-dependent fields here; the latest view keeps columns changed meanwhile
+  const syncViewFieldsForViewType = useCallback(
+    ({ view, viewType }: { view: ViewWithRelations; viewType: ViewType }) => {
+      const latestView =
+        store.get(viewsSelector.atom).find(findById(view.id)) ?? view;
+
+      syncRecordIndexViewFields(
+        { ...latestView, type: viewType },
+        objectMetadataItem,
       );
-
-      return viewGroupsToCreate;
     },
-    [objectMetadataItem, createViewGroupRecords],
+    [store, syncRecordIndexViewFields, objectMetadataItem],
   );
 
-  const setAndPersistViewType = useRecoilCallback(
-    ({ snapshot, set }) =>
-      async (viewType: ViewType) => {
-        const currentViewId = snapshot
-          .getLoadable(
-            contextStoreCurrentViewIdComponentState.atomFamily({
-              instanceId: MAIN_CONTEXT_STORE_INSTANCE_ID,
-            }),
-          )
-          .getValue();
+  const setAndPersistViewType = useCallback(
+    async (viewType: ViewType) => {
+      const currentViewId = store.get(
+        contextStoreCurrentViewIdComponentState.atomFamily({
+          instanceId: contextStoreInstanceId,
+        }),
+      );
 
-        const existingCoreViews = snapshot
-          .getLoadable(coreViewsState)
-          .getValue();
+      const existingViews = store.get(viewsSelector.atom);
 
-        if (!isDefined(currentViewId)) {
-          throw new Error('No view id found');
+      if (!isDefined(currentViewId)) {
+        throw new Error(doNotTranslate('No view id found'));
+      }
+
+      const currentView = existingViews.find(
+        (view) => view.id === currentViewId,
+      );
+
+      if (!isDefined(currentView)) {
+        throw new Error(doNotTranslate('No current view found'));
+      }
+
+      const updateCurrentViewParams: Partial<GraphQLView> = {};
+      updateCurrentViewParams.type = viewType;
+
+      switch (viewType) {
+        case ViewType.KANBAN: {
+          const mainGroupByFieldMetadataId = resolveMainGroupByFieldMetadataId({
+            availableFieldsForGrouping,
+            currentMainGroupByFieldMetadataId:
+              currentView.mainGroupByFieldMetadataId,
+          });
+
+          if (!isDefined(mainGroupByFieldMetadataId)) {
+            throw new Error(
+              doNotTranslate('No fields for kanban - should not happen'),
+            );
+          }
+
+          updateCurrentViewParams.mainGroupByFieldMetadataId =
+            mainGroupByFieldMetadataId;
+
+          if (shouldChangeIcon(currentView.icon, currentView.type)) {
+            updateCurrentViewParams.icon = viewTypeIconKeyMapping(viewType);
+          }
+
+          setRecordIndexViewType(viewType);
+          await updateCurrentView(updateCurrentViewParams);
+          syncViewFieldsForViewType({ view: currentView, viewType });
+          return;
         }
-
-        const currentCoreView = existingCoreViews.find(
-          (coreView) => coreView.id === currentViewId,
-        );
-
-        if (!isDefined(currentCoreView)) {
-          throw new Error('No current view found');
+        case ViewType.TABLE:
+        case ViewType.LIST: {
+          if (shouldChangeIcon(currentView.icon, currentView.type)) {
+            updateCurrentViewParams.icon = viewTypeIconKeyMapping(viewType);
+          }
+          updateCurrentViewParams.mainGroupByFieldMetadataId = null;
+          await updateCurrentView(updateCurrentViewParams);
+          setRecordIndexViewType(viewType);
+          syncViewFieldsForViewType({ view: currentView, viewType });
+          return;
         }
-
-        const currentView = convertCoreViewToView(currentCoreView);
-
-        const updateCurrentViewParams: Partial<GraphQLView> = {};
-        updateCurrentViewParams.type = viewType;
-
-        switch (viewType) {
-          case ViewType.Kanban: {
-            if (availableFieldsForKanban.length === 0) {
-              throw new Error('No fields for kanban - should not happen');
-            }
-
-            if (currentView.viewGroups.length === 0) {
-              const viewGroups = await createViewGroupAssociatedWithKanbanField(
-                availableFieldsForKanban[0].id,
-                currentView.id,
-              );
-              loadRecordIndexStates(
-                { ...currentView, viewGroups },
-                objectMetadataItem,
-              );
-            }
-            setRecordIndexViewType(viewType);
-            set(coreViewsState, [
-              ...existingCoreViews.filter(
-                (coreView) => coreView.id !== currentView.id,
-              ),
-              {
-                ...currentCoreView,
-                type: convertViewTypeToCore(viewType),
-              },
-            ]);
-
-            if (shouldChangeIcon(currentView.icon, currentView.type)) {
-              updateCurrentViewParams.icon =
-                viewTypeIconMapping(viewType).displayName;
-            }
-            return await updateCurrentView(updateCurrentViewParams);
+        case ViewType.CALENDAR: {
+          if (availableFieldsForCalendar.length === 0) {
+            throw new Error(doNotTranslate('No date fields for calendar'));
           }
-          case ViewType.Table: {
-            setRecordIndexViewType(viewType);
-            set(coreViewsState, [
-              ...existingCoreViews.filter(
-                (coreView) => coreView.id !== currentView.id,
-              ),
-              {
-                ...currentCoreView,
-                type: convertViewTypeToCore(viewType),
-              },
-            ]);
 
-            if (shouldChangeIcon(currentView.icon, currentView.type)) {
-              updateCurrentViewParams.icon =
-                viewTypeIconMapping(viewType).displayName;
-            }
-            return await updateCurrentView(updateCurrentViewParams);
+          const calendarFieldMetadataId = availableFieldsForCalendar[0].id;
+
+          setRecordIndexViewType(viewType);
+
+          loadRecordIndexStates(
+            {
+              ...currentView,
+              type: viewType,
+              calendarFieldMetadataId,
+              calendarEndFieldMetadataId: null,
+              calendarLayout: ViewCalendarLayout.MONTH,
+            },
+            objectMetadataItem,
+          );
+
+          if (shouldChangeIcon(currentView.icon, currentView.type)) {
+            updateCurrentViewParams.icon = viewTypeIconKeyMapping(viewType);
           }
-          case ViewType.Calendar: {
-            if (availableFieldsForCalendar.length === 0) {
-              throw new Error('No date fields for calendar');
-            }
-
-            const calendarFieldMetadataId = availableFieldsForCalendar[0].id;
-
-            setRecordIndexViewType(viewType);
-            set(coreViewsState, [
-              ...existingCoreViews.filter(
-                (coreView) => coreView.id !== currentView.id,
-              ),
-              {
-                ...currentCoreView,
-                type: convertViewTypeToCore(viewType),
-                calendarLayout: ViewCalendarLayout.MONTH,
-                calendarFieldMetadataId,
-              },
-            ]);
-
-            if (shouldChangeIcon(currentView.icon, currentView.type)) {
-              updateCurrentViewParams.icon =
-                viewTypeIconMapping(viewType).displayName;
-            }
-            updateCurrentViewParams.calendarLayout = ViewCalendarLayout.MONTH;
-            updateCurrentViewParams.calendarFieldMetadataId =
-              calendarFieldMetadataId;
-            return await updateCurrentView(updateCurrentViewParams);
-          }
-          default: {
-            return assertUnreachable(viewType);
-          }
+          updateCurrentViewParams.calendarLayout = ViewCalendarLayout.MONTH;
+          updateCurrentViewParams.calendarFieldMetadataId =
+            calendarFieldMetadataId;
+          updateCurrentViewParams.calendarEndFieldMetadataId = null;
+          updateCurrentViewParams.mainGroupByFieldMetadataId = null;
+          return await updateCurrentView(updateCurrentViewParams);
         }
-      },
+        case ViewType.TABLE_WIDGET:
+        case ViewType.KANBAN_WIDGET:
+        case ViewType.LIST_WIDGET:
+        case ViewType.CALENDAR_WIDGET:
+        case ViewType.FIELDS_WIDGET: {
+          return;
+        }
+        default: {
+          return assertUnreachable(viewType);
+        }
+      }
+    },
     [
-      availableFieldsForKanban,
-      objectMetadataItem,
-      updateCurrentView,
+      availableFieldsForGrouping,
       setRecordIndexViewType,
-      createViewGroupAssociatedWithKanbanField,
-      loadRecordIndexStates,
+      store,
+      updateCurrentView,
       availableFieldsForCalendar,
+      loadRecordIndexStates,
+      syncViewFieldsForViewType,
+      objectMetadataItem,
+      contextStoreInstanceId,
     ],
   );
 
@@ -205,20 +173,26 @@ export const useSetViewTypeFromLayoutOptionsMenu = () => {
     oldViewType: ViewType,
   ): boolean => {
     if (
-      oldViewType === ViewType.Kanban &&
-      oldIcon === viewTypeIconMapping(ViewType.Kanban).displayName
+      oldViewType === ViewType.KANBAN &&
+      oldIcon === viewTypeIconKeyMapping(ViewType.KANBAN)
     ) {
       return true;
     }
     if (
-      oldViewType === ViewType.Table &&
-      oldIcon === viewTypeIconMapping(ViewType.Table).displayName
+      oldViewType === ViewType.TABLE &&
+      oldIcon === viewTypeIconKeyMapping(ViewType.TABLE)
     ) {
       return true;
     }
     if (
-      oldViewType === ViewType.Calendar &&
-      oldIcon === viewTypeIconMapping(ViewType.Calendar).displayName
+      oldViewType === ViewType.CALENDAR &&
+      oldIcon === viewTypeIconKeyMapping(ViewType.CALENDAR)
+    ) {
+      return true;
+    }
+    if (
+      oldViewType === ViewType.LIST &&
+      oldIcon === viewTypeIconKeyMapping(ViewType.LIST)
     ) {
       return true;
     }

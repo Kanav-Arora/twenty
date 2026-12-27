@@ -1,40 +1,55 @@
 import { triggerAttachRelationOptimisticEffect } from '@/apollo/optimistic-effect/utils/triggerAttachRelationOptimisticEffect';
 import { triggerDestroyRecordsOptimisticEffect } from '@/apollo/optimistic-effect/utils/triggerDestroyRecordsOptimisticEffect';
 import { triggerDetachRelationOptimisticEffect } from '@/apollo/optimistic-effect/utils/triggerDetachRelationOptimisticEffect';
-import { CORE_OBJECT_NAMES_TO_DELETE_ON_TRIGGER_RELATION_DETACH } from '@/apollo/types/coreObjectNamesToDeleteOnRelationDetach';
-import { type CoreObjectNameSingular } from '@/object-metadata/types/CoreObjectNameSingular';
+import { invalidateCachedRelationsWithArguments } from '@/apollo/optimistic-effect/utils/invalidateCachedRelationsWithArguments';
+import {
+  FieldMetadataType,
+  type ObjectRecordsPermissions,
+  RelationType,
+} from 'twenty-shared/types';
 import { type FieldMetadataItem } from '@/object-metadata/types/FieldMetadataItem';
 import { type FieldMetadataItemRelation } from '@/object-metadata/types/FieldMetadataItemRelation';
-import { type ObjectMetadataItem } from '@/object-metadata/types/ObjectMetadataItem';
+import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
 import { getFieldMetadataItemById } from '@/object-metadata/utils/getFieldMetadataItemById';
-import { isObjectRecordConnection } from '@/object-record/cache/utils/isObjectRecordConnection';
-import { type RecordGqlConnection } from '@/object-record/graphql/types/RecordGqlConnection';
+import { getObjectTypename } from '@/object-record/cache/utils/getObjectTypename';
+import { type RecordGqlConnectionEdgesRequired } from '@/object-record/graphql/types/RecordGqlConnectionEdgesRequired';
 import { type RecordGqlNode } from '@/object-record/graphql/types/RecordGqlNode';
 import { isFieldMorphRelation } from '@/object-record/record-field/ui/types/guards/isFieldMorphRelation';
 import { isFieldRelation } from '@/object-record/record-field/ui/types/guards/isFieldRelation';
+import { getJunctionObjectMetadataIds } from '@/object-record/record-field/ui/utils/junction/getJunctionObjectMetadataIds';
 import { type ObjectRecord } from '@/object-record/types/ObjectRecord';
 import { type ApolloCache } from '@apollo/client';
 import { isArray } from '@sniptt/guards';
-import { FieldMetadataType, type ObjectPermissions } from 'twenty-shared/types';
 import {
-  computeMorphRelationFieldName,
+  computeMorphRelationGqlFieldName,
   CustomError,
   isDefined,
 } from 'twenty-shared/utils';
+import { doNotTranslate } from 'twenty-shared/i18n';
 import { isDeeplyEqual } from '~/utils/isDeeplyEqual';
 
 type TriggerUpdateRelationsOptimisticEffectArgs = {
-  cache: ApolloCache<unknown>;
-  sourceObjectMetadataItem: ObjectMetadataItem;
+  cache: ApolloCache;
+  sourceObjectMetadataItem: EnrichedObjectMetadataItem;
   currentSourceRecord: RecordGqlNode | null;
   updatedSourceRecord: RecordGqlNode | null;
-  objectMetadataItems: ObjectMetadataItem[];
-  objectPermissionsByObjectMetadataId: Record<
-    string,
-    ObjectPermissions & { objectMetadataId: string }
-  >;
-  upsertRecordsInStore: (records: ObjectRecord[]) => void;
+  objectMetadataItems: EnrichedObjectMetadataItem[];
+  objectPermissionsByObjectMetadataId: Record<string, ObjectRecordsPermissions>;
+  upsertRecordsInStore: (props: { partialRecords: ObjectRecord[] }) => void;
 };
+
+const COMMENT_OBJECT_NAME_SINGULAR = 'comment';
+
+// A junction only links its two sides, so detaching destroys it; comments are the one non-junction cascade.
+const shouldCascadeDeleteOnDetach = ({
+  targetObjectMetadata,
+  junctionObjectMetadataIds,
+}: {
+  targetObjectMetadata: FieldMetadataItemRelation['targetObjectMetadata'];
+  junctionObjectMetadataIds: ReadonlySet<string>;
+}) =>
+  junctionObjectMetadataIds.has(targetObjectMetadata.id) ||
+  targetObjectMetadata.nameSingular === COMMENT_OBJECT_NAME_SINGULAR;
 
 export const triggerUpdateRelationsOptimisticEffect = ({
   cache,
@@ -48,6 +63,8 @@ export const triggerUpdateRelationsOptimisticEffect = ({
   const isDeletion =
     isDefined(updatedSourceRecord) &&
     isDefined(updatedSourceRecord['deletedAt']);
+  const junctionObjectMetadataIds =
+    getJunctionObjectMetadataIds(objectMetadataItems);
 
   sourceObjectMetadataItem.fields.forEach((fieldMetadataItemOnSourceRecord) => {
     if (
@@ -68,6 +85,7 @@ export const triggerUpdateRelationsOptimisticEffect = ({
         isDeletion,
         upsertRecordsInStore,
         objectPermissionsByObjectMetadataId,
+        junctionObjectMetadataIds,
       });
     }
 
@@ -82,6 +100,7 @@ export const triggerUpdateRelationsOptimisticEffect = ({
         isDeletion,
         upsertRecordsInStore,
         objectPermissionsByObjectMetadataId,
+        junctionObjectMetadataIds,
       });
     }
   });
@@ -97,19 +116,18 @@ const triggerUpdateRelationOptimisticEffect = ({
   isDeletion,
   upsertRecordsInStore,
   objectPermissionsByObjectMetadataId,
+  junctionObjectMetadataIds,
 }: {
   fieldMetadataItemOnSourceRecord: FieldMetadataItem;
   updatedSourceRecord: RecordGqlNode | null;
   currentSourceRecord: RecordGqlNode | null;
-  objectMetadataItems: ObjectMetadataItem[];
-  sourceObjectMetadataItem: ObjectMetadataItem;
-  cache: ApolloCache<unknown>;
+  objectMetadataItems: EnrichedObjectMetadataItem[];
+  sourceObjectMetadataItem: EnrichedObjectMetadataItem;
+  cache: ApolloCache;
   isDeletion: boolean;
-  upsertRecordsInStore: (records: ObjectRecord[]) => void;
-  objectPermissionsByObjectMetadataId: Record<
-    string,
-    ObjectPermissions & { objectMetadataId: string }
-  >;
+  upsertRecordsInStore: (props: { partialRecords: ObjectRecord[] }) => void;
+  objectPermissionsByObjectMetadataId: Record<string, ObjectRecordsPermissions>;
+  junctionObjectMetadataIds: ReadonlySet<string>;
 }) => {
   const fieldDoesNotExist =
     isDefined(updatedSourceRecord) &&
@@ -133,7 +151,7 @@ const triggerUpdateRelationOptimisticEffect = ({
     });
   if (!targetFieldMetadataFullObject) {
     throw new CustomError(
-      'Target field metadata full object not found',
+      doNotTranslate('Target field metadata full object not found'),
       'TARGET_FIELD_METADATA_FULL_OBJECT_NOT_FOUND',
     );
   }
@@ -147,12 +165,12 @@ const triggerUpdateRelationOptimisticEffect = ({
   }
 
   const currentFieldValueOnSourceRecord:
-    | RecordGqlConnection
+    | RecordGqlConnectionEdgesRequired
     | RecordGqlNode
     | null = currentSourceRecord?.[fieldMetadataItemOnSourceRecord.name];
 
   const updatedFieldValueOnSourceRecord:
-    | RecordGqlConnection
+    | RecordGqlConnectionEdgesRequired
     | RecordGqlNode
     | null = updatedSourceRecord?.[fieldMetadataItemOnSourceRecord.name];
 
@@ -162,6 +180,23 @@ const triggerUpdateRelationOptimisticEffect = ({
     { strict: true },
   );
   if (noDiff && !isDeletion) {
+    // The record stays attached, but its new values may move it in or out of its target's copies with arguments
+    if (
+      relation.type === RelationType.MANY_TO_ONE &&
+      isDefined(updatedFieldValueOnSourceRecord)
+    ) {
+      invalidateCachedRelationsWithArguments({
+        cache,
+        recordCacheId: cache.identify({
+          id: updatedFieldValueOnSourceRecord.id,
+          __typename: getObjectTypename(
+            fullTargetObjectMetadataItem.nameSingular,
+          ),
+        }),
+        relationFieldName: targetFieldMetadataFullObject.name,
+      });
+    }
+
     return;
   }
 
@@ -173,23 +208,25 @@ const triggerUpdateRelationOptimisticEffect = ({
     relation,
   );
 
-  // TODO: see if we can de-hardcode this, put cascade delete in relation metadata item
-  //   Instead of hardcoding it here
-  const shouldCascadeDeleteTargetRecords =
-    CORE_OBJECT_NAMES_TO_DELETE_ON_TRIGGER_RELATION_DETACH.includes(
-      targetObjectMetadata.nameSingular as CoreObjectNameSingular,
-    );
+  const shouldCascadeDeleteTargetRecords = shouldCascadeDeleteOnDetach({
+    targetObjectMetadata,
+    junctionObjectMetadataIds,
+  });
+
   const gqlFieldNameOnTargetRecord =
     targetFieldMetadataFullObject.type === FieldMetadataType.RELATION
       ? targetFieldMetadataFullObject.name
-      : computeMorphRelationFieldName({
+      : computeMorphRelationGqlFieldName({
           fieldName: targetFieldMetadataFullObject.name,
           relationType: targetFieldMetadataFullObject.settings?.relationType,
           targetObjectMetadataNameSingular:
             sourceObjectMetadataItem.nameSingular,
           targetObjectMetadataNamePlural: sourceObjectMetadataItem.namePlural,
         });
-  if (shouldCascadeDeleteTargetRecords) {
+  if (
+    shouldCascadeDeleteTargetRecords &&
+    targetRecordsToDetachFrom.length > 0
+  ) {
     triggerDestroyRecordsOptimisticEffect({
       cache,
       objectMetadataItem: fullTargetObjectMetadataItem,
@@ -198,7 +235,10 @@ const triggerUpdateRelationOptimisticEffect = ({
       upsertRecordsInStore,
       objectPermissionsByObjectMetadataId,
     });
-  } else if (isDefined(currentSourceRecord)) {
+  } else if (
+    isDefined(currentSourceRecord) &&
+    targetRecordsToDetachFrom.length > 0
+  ) {
     targetRecordsToDetachFrom.forEach((targetRecordToDetachFrom) => {
       triggerDetachRelationOptimisticEffect({
         cache,
@@ -224,7 +264,7 @@ const triggerUpdateRelationOptimisticEffect = ({
       triggerAttachRelationOptimisticEffect({
         cache,
         sourceObjectNameSingular: sourceObjectMetadataItem.nameSingular,
-        sourceRecordId: updatedSourceRecord.id,
+        sourceRecord: updatedSourceRecord,
         fieldNameOnTargetRecord: gqlFieldNameOnTargetRecord,
         targetObjectMetadataItem: fullTargetObjectMetadataItem,
         targetRecordId: targetRecordToAttachTo.id,
@@ -246,19 +286,18 @@ const triggerUpdateMorphRelationOptimisticEffect = ({
   isDeletion,
   objectPermissionsByObjectMetadataId,
   upsertRecordsInStore,
+  junctionObjectMetadataIds,
 }: {
   fieldMetadataItemOnSourceRecord: FieldMetadataItem;
   updatedSourceRecord: RecordGqlNode | null;
   currentSourceRecord: RecordGqlNode | null;
-  objectMetadataItems: ObjectMetadataItem[];
-  sourceObjectMetadataItem: ObjectMetadataItem;
-  cache: ApolloCache<unknown>;
+  objectMetadataItems: EnrichedObjectMetadataItem[];
+  sourceObjectMetadataItem: EnrichedObjectMetadataItem;
+  cache: ApolloCache;
   isDeletion: boolean;
-  upsertRecordsInStore: (records: ObjectRecord[]) => void;
-  objectPermissionsByObjectMetadataId: Record<
-    string,
-    ObjectPermissions & { objectMetadataId: string }
-  >;
+  upsertRecordsInStore: (props: { partialRecords: ObjectRecord[] }) => void;
+  objectPermissionsByObjectMetadataId: Record<string, ObjectRecordsPermissions>;
+  junctionObjectMetadataIds: ReadonlySet<string>;
 }) => {
   const morphRelations = fieldMetadataItemOnSourceRecord.morphRelations;
   if (!morphRelations) {
@@ -266,7 +305,7 @@ const triggerUpdateMorphRelationOptimisticEffect = ({
   }
 
   morphRelations.forEach((morphRelation) => {
-    const gqlFieldMorphRelation = computeMorphRelationFieldName({
+    const gqlFieldMorphRelation = computeMorphRelationGqlFieldName({
       fieldName: fieldMetadataItemOnSourceRecord.name,
       relationType: morphRelation.type,
       targetObjectMetadataNameSingular:
@@ -282,7 +321,7 @@ const triggerUpdateMorphRelationOptimisticEffect = ({
       });
     if (!targetFieldMetadataFullObject) {
       throw new CustomError(
-        'Target field metadata full object not found',
+        doNotTranslate('Target field metadata full object not found'),
         'TARGET_FIELD_METADATA_FULL_OBJECT_NOT_FOUND',
       );
     }
@@ -306,12 +345,12 @@ const triggerUpdateMorphRelationOptimisticEffect = ({
     }
 
     const currentFieldValueOnSourceRecord:
-      | RecordGqlConnection
+      | RecordGqlConnectionEdgesRequired
       | RecordGqlNode
       | null = currentSourceRecord?.[gqlFieldMorphRelation];
 
     const updatedFieldValueOnSourceRecord:
-      | RecordGqlConnection
+      | RecordGqlConnectionEdgesRequired
       | RecordGqlNode
       | null = updatedSourceRecord?.[gqlFieldMorphRelation];
 
@@ -332,13 +371,14 @@ const triggerUpdateMorphRelationOptimisticEffect = ({
       morphRelation,
     );
 
-    // TODO: see if we can de-hardcode this, put cascade delete in relation metadata item
-    //   Instead of hardcoding it here
-    const shouldCascadeDeleteTargetRecords =
-      CORE_OBJECT_NAMES_TO_DELETE_ON_TRIGGER_RELATION_DETACH.includes(
-        targetObjectMetadata.nameSingular as CoreObjectNameSingular,
-      );
-    if (shouldCascadeDeleteTargetRecords) {
+    const shouldCascadeDeleteTargetRecords = shouldCascadeDeleteOnDetach({
+      targetObjectMetadata,
+      junctionObjectMetadataIds,
+    });
+    if (
+      shouldCascadeDeleteTargetRecords &&
+      targetRecordsToDetachFrom.length > 0
+    ) {
       triggerDestroyRecordsOptimisticEffect({
         cache,
         objectMetadataItem: fullTargetObjectMetadataItem,
@@ -347,7 +387,10 @@ const triggerUpdateMorphRelationOptimisticEffect = ({
         objectPermissionsByObjectMetadataId,
         upsertRecordsInStore,
       });
-    } else if (isDefined(currentSourceRecord)) {
+    } else if (
+      isDefined(currentSourceRecord) &&
+      targetRecordsToDetachFrom.length > 0
+    ) {
       targetRecordsToDetachFrom.forEach((targetRecordToDetachFrom) => {
         triggerDetachRelationOptimisticEffect({
           cache,
@@ -373,7 +416,7 @@ const triggerUpdateMorphRelationOptimisticEffect = ({
         triggerAttachRelationOptimisticEffect({
           cache,
           sourceObjectNameSingular: sourceObjectMetadataItem.nameSingular,
-          sourceRecordId: updatedSourceRecord.id,
+          sourceRecord: updatedSourceRecord,
           fieldNameOnTargetRecord: targetFieldMetadata.name,
           targetObjectMetadataItem: fullTargetObjectMetadataItem,
           objectMetadataItems,
@@ -387,21 +430,20 @@ const triggerUpdateMorphRelationOptimisticEffect = ({
 };
 
 const extractTargetRecordsFromRelation = (
-  value: RecordGqlConnection | RecordGqlNode | null,
+  value: RecordGqlConnectionEdgesRequired | RecordGqlNode | null,
   relation: FieldMetadataItemRelation,
 ): RecordGqlNode[] => {
-  // TODO investigate on the root cause of array injection here, should never occurs
-  // Cache might be corrupted somewhere due to ObjectRecord and RecordGqlNode inclusion
+  // TODO: find why arrays get injected here; ObjectRecord/RecordGqlNode mixing may corrupt the cache.
 
   if (!isDefined(value) || isArray(value)) {
     return [];
   }
   if (!isDefined(relation)) {
-    throw new Error('Relation found is undefined');
+    throw new Error(doNotTranslate('Relation found is undefined'));
   }
-  if (isObjectRecordConnection(relation, value)) {
-    return value.edges.map(({ node }) => node);
+  if (relation.type === RelationType.ONE_TO_MANY) {
+    return value.edges.map(({ node }: { node: RecordGqlNode }) => node);
   }
 
-  return [value];
+  return [value as RecordGqlNode];
 };

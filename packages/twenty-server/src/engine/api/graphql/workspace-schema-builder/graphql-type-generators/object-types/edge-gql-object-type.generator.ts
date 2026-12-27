@@ -1,50 +1,46 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import { GraphQLObjectType, isInputObjectType } from 'graphql';
-import { isDefined } from 'twenty-shared/utils';
+import { isDefined, pascalCase } from 'twenty-shared/utils';
 
 import { ObjectTypeDefinitionKind } from 'src/engine/api/graphql/workspace-schema-builder/enums/object-type-definition-kind.enum';
 import { CursorScalarType } from 'src/engine/api/graphql/workspace-schema-builder/graphql-types/scalars';
-import { TypeMapperService } from 'src/engine/api/graphql/workspace-schema-builder/services/type-mapper.service';
 import { GqlTypesStorage } from 'src/engine/api/graphql/workspace-schema-builder/storages/gql-types.storage';
-import { GraphQLOutputTypeFieldConfigMap } from 'src/engine/api/graphql/workspace-schema-builder/types/graphql-field-config-map.types';
+import { applyTypeOptionsForOutputType } from 'src/engine/api/graphql/workspace-schema-builder/utils/apply-type-options-for-output-type.util';
+import { GraphQLOutputTypeFieldConfigMap } from 'src/engine/api/graphql/workspace-schema-builder/types/graphql-field-config-map.type';
 import { computeObjectMetadataObjectTypeKey } from 'src/engine/api/graphql/workspace-schema-builder/utils/compute-stored-gql-type-key-utils/compute-object-metadata-object-type-key.util';
-import { type ObjectMetadataEntity } from 'src/engine/metadata-modules/object-metadata/object-metadata.entity';
-import { pascalCase } from 'src/utils/pascal-case';
+import { type FlatObjectMetadata } from 'src/engine/metadata-modules/flat-object-metadata/types/flat-object-metadata.type';
 
 @Injectable()
 export class EdgeGqlObjectTypeGenerator {
   private readonly logger = new Logger(EdgeGqlObjectTypeGenerator.name);
 
-  constructor(
-    private readonly typeMapperService: TypeMapperService,
-    private readonly gqlTypesStorage: GqlTypesStorage,
-  ) {}
+  constructor(private readonly gqlTypesStorage: GqlTypesStorage) {}
 
-  public buildAndStore(objectMetadata: ObjectMetadataEntity) {
+  public buildAndStore(flatObjectMetadata: FlatObjectMetadata) {
     const kind = ObjectTypeDefinitionKind.Edge;
     const key = computeObjectMetadataObjectTypeKey(
-      objectMetadata.nameSingular,
+      flatObjectMetadata.nameSingular,
       kind,
     );
 
     this.gqlTypesStorage.addGqlType(
       key,
       new GraphQLObjectType({
-        name: `${pascalCase(objectMetadata.nameSingular)}${kind.toString()}`,
-        description: objectMetadata.description,
-        fields: () => this.generateFields(objectMetadata),
+        name: `${pascalCase(flatObjectMetadata.nameSingular)}${kind.toString()}`,
+        description: flatObjectMetadata.description,
+        fields: () => this.generateFields(flatObjectMetadata.nameSingular),
       }),
     );
   }
 
   private generateFields(
-    objectMetadata: ObjectMetadataEntity,
+    objectNameSingular: string,
   ): GraphQLOutputTypeFieldConfigMap {
     const fields: GraphQLOutputTypeFieldConfigMap = {};
 
     const key = computeObjectMetadataObjectTypeKey(
-      objectMetadata.nameSingular,
+      objectNameSingular,
       ObjectTypeDefinitionKind.Plain,
     );
 
@@ -52,30 +48,24 @@ export class EdgeGqlObjectTypeGenerator {
 
     if (!isDefined(objectType) || isInputObjectType(objectType)) {
       this.logger.error(
-        `Node type for ${objectMetadata.nameSingular} was not found. Please, check if you have defined it.`,
-        {
-          objectMetadata,
-        },
+        `Node type for ${objectNameSingular} was not found. Please, check if you have defined it.`,
       );
 
       throw new Error(
-        `Node type for ${objectMetadata.nameSingular} was not found. Please, check if you have defined it.`,
+        `Node type for ${objectNameSingular} was not found. Please, check if you have defined it.`,
       );
     }
 
     const typeOptions = {
-      nullable: false,
+      nullable: false as const,
     };
 
     fields.node = {
-      type: this.typeMapperService.applyTypeOptions(objectType, typeOptions),
+      type: applyTypeOptionsForOutputType(objectType, typeOptions),
     };
 
     fields.cursor = {
-      type: this.typeMapperService.applyTypeOptions(
-        CursorScalarType,
-        typeOptions,
-      ),
+      type: applyTypeOptionsForOutputType(CursorScalarType, typeOptions),
     };
 
     return fields;

@@ -4,29 +4,21 @@ import {
   Column,
   CreateDateColumn,
   Entity,
-  JoinColumn,
-  ManyToOne,
   PrimaryGeneratedColumn,
   Unique,
   UpdateDateColumn,
 } from 'typeorm';
 
-import { Relation } from 'src/engine/workspace-manager/workspace-sync-metadata/interfaces/relation.interface';
-
-import {
-  EmailingDomainDriver,
-  EmailingDomainStatus,
-} from 'src/engine/core-modules/emailing-domain/drivers/types/emailing-domain';
-import { VerificationRecord } from 'src/engine/core-modules/emailing-domain/drivers/types/verifications-record';
-import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
+import { EmailingDomainStatus } from 'src/engine/core-modules/emailing-domain/drivers/types/emailing-domain-status.type';
+import { EmailingDomainTenantStatus } from 'src/engine/core-modules/emailing-domain/drivers/types/emailing-domain-tenant-status.type';
+import { UnsubscribeHostnameStatus } from 'src/engine/core-modules/emailing-domain/drivers/types/unsubscribe-hostname-status.type';
+import { VerificationRecord } from 'src/engine/core-modules/emailing-domain/drivers/types/verifications-record.type';
+import { WorkspaceRelatedEntity } from 'src/engine/workspace-manager/types/workspace-related-entity.type';
 
 @Entity({ name: 'emailingDomain', schema: 'core' })
 @ObjectType('EmailingDomain')
-@Unique('IDX_EMAILING_DOMAIN_DOMAIN_WORKSPACE_ID_UNIQUE', [
-  'domain',
-  'workspaceId',
-])
-export class EmailingDomainEntity {
+@Unique('IDX_EMAILING_DOMAIN_DOMAIN_UNIQUE', ['domain'])
+export class EmailingDomainEntity extends WorkspaceRelatedEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
@@ -38,13 +30,6 @@ export class EmailingDomainEntity {
 
   @Column({ type: 'varchar', nullable: false })
   domain: string;
-
-  @Column({
-    type: 'enum',
-    enum: Object.values(EmailingDomainDriver),
-    nullable: false,
-  })
-  driver: EmailingDomainDriver;
 
   @Column({
     type: 'enum',
@@ -60,12 +45,24 @@ export class EmailingDomainEntity {
   @Column({ type: 'timestamptz', nullable: true })
   verifiedAt: Date | null;
 
-  @Column({ nullable: false })
-  workspaceId: string;
-
-  @ManyToOne(() => WorkspaceEntity, (workspace) => workspace.emailingDomains, {
-    onDelete: 'CASCADE',
+  @Column({
+    type: 'enum',
+    enum: Object.values(EmailingDomainTenantStatus),
+    default: EmailingDomainTenantStatus.ACTIVE,
+    nullable: false,
   })
-  @JoinColumn({ name: 'workspaceId' })
-  workspace: Relation<WorkspaceEntity>;
+  tenantStatus: EmailingDomainTenantStatus;
+
+  @Column({ type: 'varchar', nullable: true })
+  unsubscribeHostname: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  unsubscribeHostnameId: string | null;
+
+  @Column({
+    type: 'enum',
+    enum: Object.values(UnsubscribeHostnameStatus),
+    nullable: true,
+  })
+  unsubscribeHostnameStatus: UnsubscribeHostnameStatus | null;
 }

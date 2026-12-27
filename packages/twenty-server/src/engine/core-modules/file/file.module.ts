@@ -1,40 +1,39 @@
-import { HttpModule } from '@nestjs/axios';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
-import { FilePathGuard } from 'src/engine/core-modules/file/guards/file-path-guard';
+import { ApplicationEntity } from 'src/engine/core-modules/application/application.entity';
 import { FileDeletionJob } from 'src/engine/core-modules/file/jobs/file-deletion.job';
 import { FileWorkspaceFolderDeletionJob } from 'src/engine/core-modules/file/jobs/file-workspace-folder-deletion.job';
-import { FileAttachmentListener } from 'src/engine/core-modules/file/listeners/file-attachment.listener';
-import { FileWorkspaceMemberListener } from 'src/engine/core-modules/file/listeners/file-workspace-member.listener';
 import { JwtModule } from 'src/engine/core-modules/jwt/jwt.module';
-import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
-
-import { FileController } from './controllers/file.controller';
+import { provideWorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/provide-workspace-scoped-repository';
 import { FileEntity } from './entities/file.entity';
-import { FileUploadService } from './file-upload/services/file-upload.service';
-import { FileResolver } from './resolvers/file.resolver';
-import { FileMetadataService } from './services/file-metadata.service';
+import { FileCorePictureModule } from './file-core-picture/file-core-picture.module';
+import { FileUploadModule } from './file-upload/file-upload.module';
+import { FileUrlModule } from './file-url/file-url.module';
+import { FileRemoteContentModule } from './file-remote-content/file-remote-content.module';
 import { FileService } from './services/file.service';
 
 @Module({
   imports: [
     JwtModule,
-    TypeOrmModule.forFeature([FileEntity, WorkspaceEntity]),
-    HttpModule,
+    TypeOrmModule.forFeature([FileEntity, ApplicationEntity]),
+    FileUrlModule,
+    FileCorePictureModule,
+    FileUploadModule,
+    FileRemoteContentModule,
   ],
   providers: [
     FileService,
-    FileMetadataService,
-    FileResolver,
-    FilePathGuard,
-    FileAttachmentListener,
-    FileWorkspaceMemberListener,
     FileWorkspaceFolderDeletionJob,
     FileDeletionJob,
-    FileUploadService,
+    provideWorkspaceScopedRepository(FileEntity),
+    provideWorkspaceScopedRepository(ApplicationEntity),
   ],
-  exports: [FileService, FileMetadataService],
-  controllers: [FileController],
+  exports: [
+    FileService,
+    FileUrlModule,
+    FileCorePictureModule,
+    FileUploadModule,
+  ],
 })
 export class FileModule {}

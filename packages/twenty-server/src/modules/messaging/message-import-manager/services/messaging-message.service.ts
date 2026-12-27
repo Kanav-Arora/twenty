@@ -1,15 +1,33 @@
 import { Injectable, Logger } from '@nestjs/common';
 
+import chunk from 'lodash.chunk';
+import { QUERY_MAX_RECORDS } from 'twenty-shared/constants';
+import { STANDARD_OBJECTS } from 'twenty-shared/metadata';
+import { type ActorMetadata } from 'twenty-shared/types';
 import { isDefined } from 'twenty-shared/utils';
 import { In } from 'typeorm';
 import { v4 } from 'uuid';
 
-import { type WorkspaceEntityManager } from 'src/engine/twenty-orm/entity-manager/workspace-entity-manager';
-import { TwentyORMManager } from 'src/engine/twenty-orm/twenty-orm.manager';
+import { WorkspaceOrmManager } from 'src/engine/twenty-orm/workspace-orm.manager';
+import { type WorkspaceTransactionScope } from 'src/engine/twenty-orm/types/workspace-transaction-scope.type';
+import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
+import { WorkspaceCacheService } from 'src/engine/workspace-cache/services/workspace-cache.service';
 import { type MessageChannelMessageAssociationWorkspaceEntity } from 'src/modules/messaging/common/standard-objects/message-channel-message-association.workspace-entity';
 import { type MessageThreadWorkspaceEntity } from 'src/modules/messaging/common/standard-objects/message-thread.workspace-entity';
 import { type MessageWorkspaceEntity } from 'src/modules/messaging/common/standard-objects/message.workspace-entity';
-import { type MessageWithParticipants } from 'src/modules/messaging/message-import-manager/types/message';
+import { type MessageWithParticipants } from 'src/modules/messaging/message-import-manager/types/message.type';
+
+type MessageToRefresh = Pick<
+  MessageWorkspaceEntity,
+  'id' | 'subject' | 'receivedAt' | 'text' | 'isDraft'
+>;
+
+type MessageChannelMessageAssociationSource = Partial<
+  Pick<
+    MessageChannelMessageAssociationWorkspaceEntity,
+    'accountOwnerId' | 'handle'
+  >
+>;
 
 type MessageAccumulator = {
   existingMessageInDB?: MessageWorkspaceEntity;
@@ -23,218 +41,505 @@ type MessageAccumulator = {
     | 'receivedAt'
     | 'text'
     | 'messageThreadId'
-  >;
-  threadToCreate?: Pick<MessageThreadWorkspaceEntity, 'id'>;
+    | 'isDraft'
+  > &
+    Partial<Pick<MessageWorkspaceEntity, 'createdBy' | 'isEdited'>>;
+  sentDraftToRefresh?: MessageToRefresh;
+  editedMessageToRefresh?: Pick<MessageWorkspaceEntity, 'id' | 'text'>;
+  threadToCreate?: Pick<MessageThreadWorkspaceEntity, 'id' | 'subject'> &
+    Partial<Pick<MessageThreadWorkspaceEntity, 'createdBy'>>;
   messageChannelMessageAssociationToCreate?: Pick<
     MessageChannelMessageAssociationWorkspaceEntity,
+    | 'id'
     | 'messageChannelId'
     | 'messageId'
     | 'messageExternalId'
     | 'messageThreadExternalId'
     | 'direction'
-  >;
+  > &
+    MessageChannelMessageAssociationSource &
+    Partial<Pick<MessageChannelMessageAssociationWorkspaceEntity, 'createdBy'>>;
 };
 @Injectable()
 export class MessagingMessageService {
   private readonly logger = new Logger(MessagingMessageService.name);
 
-  constructor(private readonly twentyORMManager: TwentyORMManager) {}
+  constructor(
+    private readonly workspaceOrmManager: WorkspaceOrmManager,
+    private readonly workspaceCacheService: WorkspaceCacheService,
+  ) {}
 
-  public async saveMessagesWithinTransaction(
-    messages: MessageWithParticipants[],
-    messageChannelId: string,
-    transactionManager: WorkspaceEntityManager,
-    workspaceId: string,
-  ): Promise<{
+  public async saveMessagesWithinTransaction({
+    messages,
+    messageChannelId,
+    transactionScope,
+    workspaceId,
+    associationSource,
+    createdBy,
+  }: {
+    messages: MessageWithParticipants[];
+    messageChannelId: string;
+    transactionScope: WorkspaceTransactionScope;
+    workspaceId: string;
+    associationSource: MessageChannelMessageAssociationSource;
+    // stamped on the records this call creates, never on existing ones
+    createdBy?: ActorMetadata;
+  }): Promise<{
     createdMessages: Partial<MessageWorkspaceEntity>[];
+    refetchedMessageChannelMessageAssociationIds: string[];
+    sentDraftMessageIds: string[];
     messageExternalIdsAndIdsMap: Map<string, string>;
+    messageExternalIdToMessageChannelMessageAssociationIdMap: Map<
+      string,
+      string
+    >;
+    messageExternalIdToMessageThreadIdMap: Map<string, string>;
   }> {
-    const messageChannelMessageAssociationRepository =
-      await this.twentyORMManager.getRepository<MessageChannelMessageAssociationWorkspaceEntity>(
-        'messageChannelMessageAssociation',
-      );
+    const authContext = buildSystemAuthContext(workspaceId);
+    const refetchedMessageChannelMessageAssociationIds: string[] = [];
+    const canStoreEdits =
+      messages.some((message) => message.isEdited) &&
+      (await this.hasMessageIsEditedField(workspaceId));
 
+    return this.workspaceOrmManager.executeInWorkspaceContext(
+      async () => {
+        const messageChannelMessageAssociationRepository =
+          transactionScope.getRepositoryWithoutPermissionChecks<MessageChannelMessageAssociationWorkspaceEntity>(
+            'messageChannelMessageAssociation',
+          );
+
+        const messageRepository =
+          transactionScope.getRepositoryWithoutPermissionChecks<MessageWorkspaceEntity>(
+            'message',
+          );
+
+        const messageThreadRepository =
+          transactionScope.getRepositoryWithoutPermissionChecks<MessageThreadWorkspaceEntity>(
+            'messageThread',
+          );
+
+        const messageAccumulatorMap = new Map<string, MessageAccumulator>();
+
+        const existingMessagesInDB = await messageRepository.find({
+          where: {
+            headerMessageId: In(
+              messages.map((message) => message.headerMessageId),
+            ),
+          },
+        });
+
+        const messageChannelMessageAssociationsReferencingMessageThread =
+          await messageChannelMessageAssociationRepository.find({
+            where: {
+              messageThreadExternalId: In(
+                messages.map((message) => message.messageThreadExternalId),
+              ),
+              messageChannelId,
+            },
+            relations: { message: true },
+          });
+
+        const existingMessageChannelMessageAssociations =
+          await messageChannelMessageAssociationRepository.find({
+            where: {
+              messageId: In(existingMessagesInDB.map((message) => message.id)),
+              messageChannelId,
+            },
+          });
+
+        await this.enrichMessageAccumulatorWithExistingMessages(
+          messages,
+          messageAccumulatorMap,
+          existingMessagesInDB,
+          messageChannelMessageAssociationsReferencingMessageThread,
+        );
+
+        await this.enrichMessageAccumulatorWithExistingMessageThreadIds(
+          messages,
+          messageAccumulatorMap,
+          messageChannelMessageAssociationsReferencingMessageThread,
+          workspaceId,
+        );
+
+        await this.enrichMessageAccumulatorWithExistingMessageChannelMessageAssociations(
+          messages,
+          messageAccumulatorMap,
+          [
+            ...existingMessageChannelMessageAssociations,
+            ...messageChannelMessageAssociationsReferencingMessageThread,
+          ],
+        );
+
+        await this.enrichMessageAccumulatorWithMessageThreadToCreate(
+          messages,
+          messageAccumulatorMap,
+          createdBy,
+        );
+
+        const associationToCreateByMessageId = new Map<
+          string,
+          NonNullable<
+            MessageAccumulator['messageChannelMessageAssociationToCreate']
+          >
+        >();
+
+        for (const message of messages) {
+          const messageAccumulator = messageAccumulatorMap.get(
+            message.externalId,
+          );
+
+          if (!isDefined(messageAccumulator)) {
+            throw new Error(
+              `Message accumulator should reference the message, this should never happen`,
+            );
+          }
+
+          const messageThreadId =
+            messageAccumulator.threadToCreate?.id ??
+            messageAccumulator.existingThreadInDB?.id;
+
+          if (!isDefined(messageThreadId)) {
+            throw new Error(
+              `Message thread id should be defined, either in the threadToCreate or existingThreadInDB`,
+            );
+          }
+
+          const messageCreatedBy = message.createdBy ?? createdBy;
+
+          let newOrExistingMessageId: string;
+
+          if (!isDefined(messageAccumulator.existingMessageInDB)) {
+            newOrExistingMessageId = v4();
+
+            const messageToCreate = {
+              id: newOrExistingMessageId,
+              headerMessageId: message.headerMessageId,
+              subject: message.subject,
+              receivedAt: message.receivedAt,
+              text: message.text,
+              messageThreadId,
+              isDraft: message.isDraft,
+              ...(canStoreEdits && message.isEdited ? { isEdited: true } : {}),
+              ...(isDefined(messageCreatedBy)
+                ? { createdBy: messageCreatedBy }
+                : {}),
+            };
+
+            messageAccumulator.messageToCreate = messageToCreate;
+          } else {
+            newOrExistingMessageId = messageAccumulator.existingMessageInDB.id;
+          }
+
+          const existingAssociation =
+            messageAccumulator.existingMessageChannelMessageAssociationInDB;
+
+          const isRefetched =
+            isDefined(existingAssociation) &&
+            existingAssociation.messageExternalId === message.externalId;
+
+          if (isRefetched) {
+            refetchedMessageChannelMessageAssociationIds.push(
+              existingAssociation.id,
+            );
+          }
+
+          if (
+            isRefetched &&
+            messageAccumulator.existingMessageInDB?.isDraft === true &&
+            !message.isDraft
+          ) {
+            messageAccumulator.sentDraftToRefresh = {
+              id: newOrExistingMessageId,
+              subject: message.subject,
+              receivedAt: message.receivedAt,
+              text: message.text,
+              isDraft: message.isDraft,
+            };
+          }
+
+          if (
+            isRefetched &&
+            canStoreEdits &&
+            message.isEdited &&
+            (!messageAccumulator.existingMessageInDB?.isEdited ||
+              messageAccumulator.existingMessageInDB?.text !== message.text)
+          ) {
+            messageAccumulator.editedMessageToRefresh = {
+              id: newOrExistingMessageId,
+              text: message.text,
+            };
+          }
+
+          if (!isDefined(existingAssociation)) {
+            const associationToCreate = associationToCreateByMessageId.get(
+              newOrExistingMessageId,
+            ) ?? {
+              id: v4(),
+              messageChannelId,
+              messageId: newOrExistingMessageId,
+              messageExternalId: message.externalId,
+              messageThreadExternalId: message.messageThreadExternalId,
+              direction: message.direction,
+              ...associationSource,
+              ...(isDefined(messageCreatedBy)
+                ? { createdBy: messageCreatedBy }
+                : {}),
+            };
+
+            associationToCreateByMessageId.set(
+              newOrExistingMessageId,
+              associationToCreate,
+            );
+
+            messageAccumulator.messageChannelMessageAssociationToCreate =
+              associationToCreate;
+          }
+
+          messageAccumulatorMap.set(message.externalId, messageAccumulator);
+        }
+
+        const messageThreadsToCreate = Array.from(
+          messageAccumulatorMap.values(),
+        )
+          .map((accumulator) => accumulator.threadToCreate)
+          .filter(isDefined);
+
+        const threadSubjectUpdates = new Map<
+          string,
+          { subject: string; receivedAt: number }
+        >();
+
+        for (const message of messages) {
+          const messageAccumulator = messageAccumulatorMap.get(
+            message.externalId,
+          );
+
+          if (!isDefined(messageAccumulator)) {
+            continue;
+          }
+
+          const hasRefreshedSubject =
+            isDefined(messageAccumulator.sentDraftToRefresh) &&
+            messageAccumulator.existingMessageInDB?.subject !== message.subject;
+
+          if (
+            isDefined(messageAccumulator.existingThreadInDB) &&
+            (isDefined(messageAccumulator.messageToCreate) ||
+              hasRefreshedSubject) &&
+            isDefined(message.subject)
+          ) {
+            const threadId = messageAccumulator.existingThreadInDB.id;
+            const existing = threadSubjectUpdates.get(threadId);
+            const receivedAt = message.receivedAt?.getTime() ?? 0;
+
+            if (!isDefined(existing) || receivedAt > existing.receivedAt) {
+              threadSubjectUpdates.set(threadId, {
+                subject: message.subject,
+                receivedAt,
+              });
+            }
+          }
+        }
+
+        if (messageThreadsToCreate.length > 0) {
+          await messageThreadRepository.insert(messageThreadsToCreate);
+        }
+
+        if (threadSubjectUpdates.size > 0) {
+          await messageThreadRepository.upsert(
+            Array.from(threadSubjectUpdates.entries()).map(
+              ([id, { subject }]) => ({ id, subject }),
+            ),
+            ['id'],
+          );
+        }
+
+        const messagesToCreate = Array.from(messageAccumulatorMap.values())
+          .map((accumulator) => accumulator.messageToCreate)
+          .filter(isDefined);
+
+        await messageRepository.insert(messagesToCreate);
+
+        // Sync can import a just-sent message before the outbound path saves it
+        const existingMessageActorUpdates = messages.flatMap((message) => {
+          const existingMessage = messageAccumulatorMap.get(
+            message.externalId,
+          )?.existingMessageInDB;
+
+          return isDefined(existingMessage) && isDefined(message.createdBy)
+            ? [
+                {
+                  criteria: existingMessage.id,
+                  partialEntity: { createdBy: message.createdBy },
+                },
+              ]
+            : [];
+        });
+
+        if (existingMessageActorUpdates.length > 0) {
+          await messageRepository.updateMany(existingMessageActorUpdates);
+        }
+
+        const sentDraftsToRefresh = Array.from(messageAccumulatorMap.values())
+          .map((accumulator) => accumulator.sentDraftToRefresh)
+          .filter(isDefined);
+
+        await this.refreshSentDrafts(sentDraftsToRefresh, transactionScope);
+
+        await this.refreshEditedMessages(
+          Array.from(messageAccumulatorMap.values())
+            .map((accumulator) => accumulator.editedMessageToRefresh)
+            .filter(isDefined),
+          transactionScope,
+        );
+
+        const messageChannelMessageAssociationsToCreate = Array.from(
+          associationToCreateByMessageId.values(),
+        );
+
+        await messageChannelMessageAssociationRepository.insert(
+          messageChannelMessageAssociationsToCreate,
+        );
+
+        const messageExternalIdsAndIdsMap = new Map<string, string>();
+        const messageExternalIdToMessageChannelMessageAssociationIdMap =
+          new Map<string, string>();
+        const messageExternalIdToMessageThreadIdMap = new Map<string, string>();
+
+        for (const [
+          externalId,
+          accumulator,
+        ] of messageAccumulatorMap.entries()) {
+          if (isDefined(accumulator.messageToCreate)) {
+            messageExternalIdsAndIdsMap.set(
+              externalId,
+              accumulator.messageToCreate.id,
+            );
+          }
+
+          if (isDefined(accumulator.existingMessageInDB)) {
+            messageExternalIdsAndIdsMap.set(
+              externalId,
+              accumulator.existingMessageInDB.id,
+            );
+          }
+
+          const messageThreadId =
+            accumulator.messageToCreate?.messageThreadId ??
+            accumulator.existingMessageInDB?.messageThreadId;
+
+          if (isDefined(messageThreadId)) {
+            messageExternalIdToMessageThreadIdMap.set(
+              externalId,
+              messageThreadId,
+            );
+          }
+
+          const createdAssociationId =
+            accumulator.messageChannelMessageAssociationToCreate?.id;
+          const existingAssociationId =
+            accumulator.existingMessageChannelMessageAssociationInDB?.id;
+          const associationId = createdAssociationId ?? existingAssociationId;
+
+          if (isDefined(associationId)) {
+            messageExternalIdToMessageChannelMessageAssociationIdMap.set(
+              externalId,
+              associationId,
+            );
+          }
+        }
+
+        return {
+          createdMessages: messagesToCreate,
+          refetchedMessageChannelMessageAssociationIds,
+          sentDraftMessageIds: sentDraftsToRefresh.map(({ id }) => id),
+          messageExternalIdsAndIdsMap,
+          messageExternalIdToMessageChannelMessageAssociationIdMap,
+          messageExternalIdToMessageThreadIdMap,
+        };
+      },
+      authContext,
+      { lite: true },
+    );
+  }
+
+  private async refreshSentDrafts(
+    sentDrafts: MessageToRefresh[],
+    transactionScope: WorkspaceTransactionScope,
+  ) {
     const messageRepository =
-      await this.twentyORMManager.getRepository<MessageWorkspaceEntity>(
+      transactionScope.getRepositoryWithoutPermissionChecks<MessageWorkspaceEntity>(
         'message',
       );
 
-    const messageThreadRepository =
-      await this.twentyORMManager.getRepository<MessageThreadWorkspaceEntity>(
-        'messageThread',
+    for (const sentDraftsChunk of chunk(sentDrafts, QUERY_MAX_RECORDS)) {
+      await messageRepository.updateMany(
+        sentDraftsChunk.map(({ id, subject, receivedAt, text, isDraft }) => ({
+          criteria: id,
+          partialEntity: { subject, receivedAt, text, isDraft },
+        })),
+      );
+    }
+  }
+
+  // isEdited only exists once the workspace upgrade has run
+  private async hasMessageIsEditedField(workspaceId: string): Promise<boolean> {
+    const { flatFieldMetadataMaps } =
+      await this.workspaceCacheService.getOrRecompute(workspaceId, [
+        'flatFieldMetadataMaps',
+      ]);
+
+    return isDefined(
+      flatFieldMetadataMaps.byUniversalIdentifier[
+        STANDARD_OBJECTS.message.fields.isEdited.universalIdentifier
+      ],
+    );
+  }
+
+  private async refreshEditedMessages(
+    editedMessages: Pick<MessageWorkspaceEntity, 'id' | 'text'>[],
+    transactionScope: WorkspaceTransactionScope,
+  ) {
+    const messageRepository =
+      transactionScope.getRepositoryWithoutPermissionChecks<MessageWorkspaceEntity>(
+        'message',
       );
 
-    const messageAccumulatorMap = new Map<string, MessageAccumulator>();
-
-    const existingMessagesInDB = await messageRepository.find({
-      where: {
-        headerMessageId: In(messages.map((message) => message.headerMessageId)),
-      },
-    });
-
-    const messageChannelMessageAssociationsReferencingMessageThread =
-      await messageChannelMessageAssociationRepository.find(
-        {
-          where: {
-            messageThreadExternalId: In(
-              messages.map((message) => message.messageThreadExternalId),
-            ),
-            messageChannelId,
-          },
-          relations: ['message'],
-        },
-        transactionManager,
+    for (const editedMessagesChunk of chunk(
+      editedMessages,
+      QUERY_MAX_RECORDS,
+    )) {
+      await messageRepository.updateMany(
+        editedMessagesChunk.map(({ id, text }) => ({
+          criteria: id,
+          partialEntity: { text, isEdited: true },
+        })),
       );
-
-    const existingMessageChannelMessageAssociations =
-      await messageChannelMessageAssociationRepository.find({
-        where: {
-          messageId: In(existingMessagesInDB.map((message) => message.id)),
-          messageChannelId,
-        },
-      });
-
-    await this.enrichMessageAccumulatorWithExistingMessages(
-      messages,
-      messageAccumulatorMap,
-      existingMessagesInDB,
-    );
-
-    await this.enrichMessageAccumulatorWithExistingMessageThreadIds(
-      messages,
-      messageAccumulatorMap,
-      messageChannelMessageAssociationsReferencingMessageThread,
-      workspaceId,
-    );
-
-    await this.enrichMessageAccumulatorWithExistingMessageChannelMessageAssociations(
-      messages,
-      messageAccumulatorMap,
-      existingMessageChannelMessageAssociations,
-    );
-
-    await this.enrichMessageAccumulatorWithMessageThreadToCreate(
-      messages,
-      messageAccumulatorMap,
-    );
-
-    for (const message of messages) {
-      const messageAccumulator = messageAccumulatorMap.get(message.externalId);
-
-      if (!isDefined(messageAccumulator)) {
-        throw new Error(
-          `Message accumulator should reference the message, this should never happen`,
-        );
-      }
-
-      const messageThreadId =
-        messageAccumulator.threadToCreate?.id ??
-        messageAccumulator.existingThreadInDB?.id;
-
-      if (!isDefined(messageThreadId)) {
-        throw new Error(
-          `Message thread id should be defined, either in the threadToCreate or existingThreadInDB`,
-        );
-      }
-
-      let newOrExistingMessageId: string;
-
-      if (!isDefined(messageAccumulator.existingMessageInDB)) {
-        newOrExistingMessageId = v4();
-
-        const messageToCreate = {
-          id: newOrExistingMessageId,
-          headerMessageId: message.headerMessageId,
-          subject: message.subject,
-          receivedAt: message.receivedAt,
-          text: message.text,
-          messageThreadId,
-        };
-
-        messageAccumulator.messageToCreate = messageToCreate;
-      } else {
-        newOrExistingMessageId = messageAccumulator.existingMessageInDB.id;
-      }
-
-      if (
-        !isDefined(
-          messageAccumulator.existingMessageChannelMessageAssociationInDB,
-        )
-      ) {
-        messageAccumulator.messageChannelMessageAssociationToCreate = {
-          messageChannelId,
-          messageId: newOrExistingMessageId,
-          messageExternalId: message.externalId,
-          messageThreadExternalId: message.messageThreadExternalId,
-          direction: message.direction,
-        };
-
-        messageAccumulatorMap.set(message.externalId, messageAccumulator);
-      }
     }
-
-    const messageThreadsToCreate = Array.from(messageAccumulatorMap.values())
-      .map((accumulator) => accumulator.threadToCreate)
-      .filter(isDefined);
-
-    await messageThreadRepository.insert(
-      messageThreadsToCreate,
-      transactionManager,
-    );
-
-    const messagesToCreate = Array.from(messageAccumulatorMap.values())
-      .map((accumulator) => accumulator.messageToCreate)
-      .filter(isDefined);
-
-    await messageRepository.insert(messagesToCreate, transactionManager);
-
-    const messageChannelMessageAssociationsToCreate = Array.from(
-      messageAccumulatorMap.values(),
-    )
-      .map(
-        (accumulator) => accumulator.messageChannelMessageAssociationToCreate,
-      )
-      .filter(isDefined);
-
-    await messageChannelMessageAssociationRepository.insert(
-      messageChannelMessageAssociationsToCreate,
-      transactionManager,
-    );
-
-    const messageExternalIdsAndIdsMap = new Map<string, string>();
-
-    for (const [externalId, accumulator] of messageAccumulatorMap.entries()) {
-      if (isDefined(accumulator.messageToCreate)) {
-        messageExternalIdsAndIdsMap.set(
-          externalId,
-          accumulator.messageToCreate.id,
-        );
-      }
-
-      if (isDefined(accumulator.existingMessageInDB)) {
-        messageExternalIdsAndIdsMap.set(
-          externalId,
-          accumulator.existingMessageInDB.id,
-        );
-      }
-    }
-
-    return {
-      createdMessages: messagesToCreate,
-      messageExternalIdsAndIdsMap,
-    };
   }
 
   private async enrichMessageAccumulatorWithExistingMessages(
     messages: MessageWithParticipants[],
     messageAccumulatorMap: Map<string, MessageAccumulator>,
     existingMessagesInDB: MessageWorkspaceEntity[],
+    messageChannelMessageAssociationsReferencingMessageThread: Pick<
+      MessageChannelMessageAssociationWorkspaceEntity,
+      'messageExternalId' | 'message'
+    >[],
   ) {
     for (const message of messages) {
-      const existingMessage = existingMessagesInDB.find(
+      const messageWithSameExternalIdInChannel =
+        messageChannelMessageAssociationsReferencingMessageThread.find(
+          (association) => association.messageExternalId === message.externalId,
+        )?.message;
+
+      const messageWithSameHeaderMessageId = existingMessagesInDB.find(
         (existingMessage) =>
           existingMessage.headerMessageId === message.headerMessageId,
       );
+
+      const existingMessage =
+        messageWithSameExternalIdInChannel ?? messageWithSameHeaderMessageId;
 
       if (!isDefined(existingMessage)) {
         messageAccumulatorMap.set(message.externalId, {});
@@ -302,11 +607,6 @@ export class MessagingMessageService {
         existingThreadIdInDBIfMessageIsExistingInDB !==
           existingThreadIdInDBIfMessageIsReferencedInMessageChannelMessageAssociation
       ) {
-        // TODO: this can be handled better
-        // If we find a messageThreadId different on the existingMessage (found by messageHeaderId which is cross channel)
-        // And on the the one associatied to the messageThreadExternalId (found by which is channel specific)
-        // this means that we have to channels that have imported messages separately and that this message is the first connection between the two channels
-        // we should merge messageThreads
         this.logger.warn(
           `
           WorkspaceId: ${workspaceId} /
@@ -351,11 +651,8 @@ export class MessagingMessageService {
         );
 
       if (existingMessageChannelMessageAssociation) {
-        messageAccumulatorMap.set(message.externalId, {
-          existingMessageInDB: existingMessage,
-          existingMessageChannelMessageAssociationInDB:
-            existingMessageChannelMessageAssociation,
-        });
+        messageAccumulator.existingMessageChannelMessageAssociationInDB =
+          existingMessageChannelMessageAssociation;
       }
     }
   }
@@ -363,6 +660,7 @@ export class MessagingMessageService {
   private async enrichMessageAccumulatorWithMessageThreadToCreate(
     messages: MessageWithParticipants[],
     messageAccumulatorMap: Map<string, MessageAccumulator>,
+    createdBy?: ActorMetadata,
   ) {
     for (const [index, message] of messages.entries()) {
       const messageAccumulator = messageAccumulatorMap.get(message.externalId);
@@ -409,8 +707,12 @@ export class MessagingMessageService {
       if (!isDefined(newOrExistingMessageThreadId)) {
         newOrExistingMessageThreadId = v4();
 
+        const threadCreatedBy = message.createdBy ?? createdBy;
+
         messageAccumulator.threadToCreate = {
           id: newOrExistingMessageThreadId,
+          subject: message.subject,
+          ...(isDefined(threadCreatedBy) ? { createdBy: threadCreatedBy } : {}),
         };
       }
 

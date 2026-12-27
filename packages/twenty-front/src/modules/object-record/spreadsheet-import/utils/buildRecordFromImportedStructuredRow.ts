@@ -8,12 +8,20 @@ import {
 } from '@/spreadsheet-import/types';
 import { isNonEmptyString } from '@sniptt/guards';
 import { parsePhoneNumberWithError, type CountryCode } from 'libphonenumber-js';
-import { assertUnreachable, isDefined } from 'twenty-shared/utils';
+import { type FieldMetadataSettings } from 'twenty-shared/types';
+import {
+  assertUnreachable,
+  convertCurrencyAmountToCurrencyMicros,
+  getLinkUrlNormalizer,
+  isDefined,
+  isEmptyObject,
+  normalizeUrlOrigin,
+  parseToPlainDateOrThrow,
+  turnJSDateToPlainDate,
+} from 'twenty-shared/utils';
 import { z } from 'zod';
 import { FieldMetadataType, RelationType } from '~/generated-metadata/graphql';
 import { castToString } from '~/utils/castToString';
-import { convertCurrencyAmountToCurrencyMicros } from '~/utils/convertCurrencyToCurrencyMicros';
-import { isEmptyObject } from '~/utils/isEmptyObject';
 import { stripSimpleQuotesFromString } from '~/utils/string/stripSimpleQuotesFromString';
 
 type BuildRecordFromImportedStructuredRowArgs = {
@@ -48,9 +56,13 @@ const buildRelationConnectFieldRecord = (
   fieldMetadataItem: FieldMetadataItem,
   importedStructuredRow: ImportedStructuredRow,
   spreadsheetImportFields: SpreadsheetImportFields,
+  compositeFieldTransformConfigs: Partial<
+    Record<FieldMetadataType, Record<string, ((value: any) => any) | undefined>>
+  >,
 ) => {
-  if (fieldMetadataItem.relation?.type !== RelationType.MANY_TO_ONE)
+  if (fieldMetadataItem.relation?.type !== RelationType.MANY_TO_ONE) {
     return undefined;
+  }
 
   const relationConnectFields = spreadsheetImportFields.filter(
     (field) =>
@@ -59,24 +71,34 @@ const buildRelationConnectFieldRecord = (
       isNonEmptyString(importedStructuredRow[field.key]),
   );
 
-  if (relationConnectFields.length === 0) return undefined;
+  if (relationConnectFields.length === 0) {
+    return undefined;
+  }
 
   const relationConnectFieldValue = relationConnectFields.reduce(
     (acc, field) => {
       const uniqueFieldMetadataItem = field.uniqueFieldMetadataItem;
-      if (!isDefined(uniqueFieldMetadataItem)) return acc;
+      if (!isDefined(uniqueFieldMetadataItem)) {
+        return acc;
+      }
 
       if (
         isCompositeFieldType(uniqueFieldMetadataItem.type) &&
         isDefined(field.compositeSubFieldKey)
       ) {
+        const rawValue = importedStructuredRow[field.key];
+        const transformConfig =
+          compositeFieldTransformConfigs[uniqueFieldMetadataItem.type];
+        const transform = transformConfig?.[field.compositeSubFieldKey];
+        const value = transform ? transform(rawValue) : rawValue;
+
         return {
           ...acc,
           [uniqueFieldMetadataItem.name]: {
             ...(isDefined(acc?.[uniqueFieldMetadataItem.name])
               ? acc[uniqueFieldMetadataItem.name]
               : {}),
-            [field.compositeSubFieldKey]: importedStructuredRow[field.key],
+            [field.compositeSubFieldKey]: value,
           },
         };
       }
@@ -91,6 +113,14 @@ const buildRelationConnectFieldRecord = (
   return isEmptyObject(relationConnectFieldValue)
     ? undefined
     : { connect: { where: relationConnectFieldValue } };
+};
+
+const computeDateOnlyImportedValue = (value: string): string => {
+  try {
+    return parseToPlainDateOrThrow(value).toString();
+  } catch {
+    return turnJSDateToPlainDate(new Date(value)).toString();
+  }
 };
 
 export const buildRecordFromImportedStructuredRow = ({
@@ -149,10 +179,35 @@ export const buildRecordFromImportedStructuredRow = ({
           number: z.string(),
           callingCode: z.string(),
           countryCode: z.string(),
+          category: z.string().nullable().optional(),
         }),
       ),
     )
     .catch([]);
+
+  const emailCategoriesJSONSchema = z
+    .preprocess(
+      (value) => {
+        try {
+          if (typeof value !== 'string') {
+            return {};
+          }
+          return JSON.parse(value);
+        } catch {
+          return {};
+        }
+      },
+      z.record(z.string(), z.string()),
+    )
+    .transform((categories) =>
+      Object.fromEntries(
+        Object.entries(categories).map(([email, category]) => [
+          email.toLowerCase(),
+          category,
+        ]),
+      ),
+    )
+    .catch({});
 
   const recordToBuild: Record<string, any> = {};
 
@@ -172,7 +227,7 @@ export const buildRecordFromImportedStructuredRow = ({
     },
     [FieldMetadataType.LINKS]: {
       primaryLinkLabel: castToString,
-      primaryLinkUrl: castToString,
+      primaryLinkUrl: normalizeUrlOrigin,
       secondaryLinks: linkArrayJSONSchema.parse,
     },
 
@@ -180,17 +235,20 @@ export const buildRecordFromImportedStructuredRow = ({
       primaryPhoneCountryCode: castToString,
       primaryPhoneNumber: castToString,
       primaryPhoneCallingCode: castToString,
+      primaryPhoneCategory: castToString,
       additionalPhones: phoneArrayJSONSchema.parse,
     },
 
-    [FieldMetadataType.RICH_TEXT_V2]: {
+    [FieldMetadataType.RICH_TEXT]: {
       blocknote: castToString,
       markdown: castToString,
+      tiptap: castToString,
     },
 
     [FieldMetadataType.EMAILS]: {
-      primaryEmail: castToString,
+      primaryEmail: (value: unknown) => castToString(value).toLowerCase(),
       additionalEmails: stringArrayJSONSchema.parse,
+      categories: emailCategoriesJSONSchema.parse,
     },
     [FieldMetadataType.FULL_NAME]: {
       firstName: undefined,
@@ -208,14 +266,31 @@ export const buildRecordFromImportedStructuredRow = ({
     switch (field.type) {
       case FieldMetadataType.CURRENCY:
       case FieldMetadataType.ADDRESS:
-      case FieldMetadataType.LINKS:
-      case FieldMetadataType.RICH_TEXT_V2:
+      case FieldMetadataType.RICH_TEXT:
       case FieldMetadataType.EMAILS:
       case FieldMetadataType.FULL_NAME: {
         const compositeData = buildCompositeFieldRecord(
           field,
           importedStructuredRow,
           COMPOSITE_FIELD_TRANSFORM_CONFIGS[field.type],
+        );
+        if (isDefined(compositeData)) {
+          recordToBuild[field.name] = compositeData;
+        }
+        break;
+      }
+      case FieldMetadataType.LINKS: {
+        const linksVariant = (
+          field.settings as FieldMetadataSettings<FieldMetadataType.LINKS>
+        )?.type;
+
+        const compositeData = buildCompositeFieldRecord(
+          field,
+          importedStructuredRow,
+          {
+            ...COMPOSITE_FIELD_TRANSFORM_CONFIGS[FieldMetadataType.LINKS],
+            primaryLinkUrl: getLinkUrlNormalizer(linksVariant),
+          },
         );
         if (isDefined(compositeData)) {
           recordToBuild[field.name] = compositeData;
@@ -271,11 +346,13 @@ export const buildRecordFromImportedStructuredRow = ({
             );
 
             recordToBuild[field.name] = {
+              ...compositeData,
               primaryPhoneNumber: parsedNumber,
               primaryPhoneCallingCode: `+${parsedCountryCallingCode}`,
             };
           } catch {
             recordToBuild[field.name] = {
+              ...compositeData,
               primaryPhoneNumber,
               primaryPhoneCallingCode:
                 stripSimpleQuotesFromString(
@@ -303,6 +380,7 @@ export const buildRecordFromImportedStructuredRow = ({
           field,
           importedStructuredRow,
           spreadsheetImportFields,
+          COMPOSITE_FIELD_TRANSFORM_CONFIGS,
         );
         if (isDefined(relationConnectFieldValue)) {
           recordToBuild[field.name] = relationConnectFieldValue;
@@ -335,13 +413,30 @@ export const buildRecordFromImportedStructuredRow = ({
         break;
       }
       case FieldMetadataType.UUID:
-      case FieldMetadataType.DATE:
-      case FieldMetadataType.DATE_TIME:
         if (
           isDefined(importedFieldValue) &&
           isNonEmptyString(importedFieldValue)
         ) {
           recordToBuild[field.name] = importedFieldValue;
+        }
+        break;
+      case FieldMetadataType.DATE:
+        if (
+          isDefined(importedFieldValue) &&
+          isNonEmptyString(importedFieldValue)
+        ) {
+          recordToBuild[field.name] =
+            computeDateOnlyImportedValue(importedFieldValue);
+        }
+        break;
+      case FieldMetadataType.DATE_TIME:
+        if (
+          isDefined(importedFieldValue) &&
+          isNonEmptyString(importedFieldValue)
+        ) {
+          recordToBuild[field.name] = new Date(
+            importedFieldValue,
+          ).toISOString();
         }
         break;
       case FieldMetadataType.SELECT:
@@ -351,10 +446,11 @@ export const buildRecordFromImportedStructuredRow = ({
           recordToBuild[field.name] = importedFieldValue;
         }
         break;
+      case FieldMetadataType.FILES:
       case FieldMetadataType.MORPH_RELATION:
       case FieldMetadataType.POSITION:
-      case FieldMetadataType.RICH_TEXT:
       case FieldMetadataType.TS_VECTOR:
+      case FieldMetadataType.AVATAR:
         break;
       default:
         assertUnreachable(field.type);

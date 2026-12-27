@@ -2,8 +2,9 @@ import { v4 } from 'uuid';
 
 import { type FieldMetadataItemOption } from '@/object-metadata/types/FieldMetadataItem';
 import { generateNewSelectOptionLabel } from '@/settings/data-model/fields/forms/select/utils/generateNewSelectOptionLabel';
-import { getNextThemeColor } from 'twenty-ui/theme';
-import { computeOptionValueFromLabel } from '~/pages/settings/data-model/utils/computeOptionValueFromLabel';
+import { MAIN_COLOR_NAMES, getNextThemeColor } from 'twenty-ui/theme';
+
+import { computeOptionValueFromLabel } from '@/object-metadata/utils/computeOptionValueFromLabel';
 
 export const generateNewSelectOption = (
   options: FieldMetadataItemOption[],
@@ -11,7 +12,10 @@ export const generateNewSelectOption = (
 ): FieldMetadataItemOption => {
   const newOptionLabel = label ?? generateNewSelectOptionLabel(options);
   return {
-    color: getNextThemeColor(options[options.length - 1]?.color),
+    color: getNextThemeColor(
+      MAIN_COLOR_NAMES,
+      options[options.length - 1]?.color,
+    ),
     id: v4(),
     label: newOptionLabel,
     position: options.length,

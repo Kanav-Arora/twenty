@@ -1,62 +1,82 @@
 import { i18n } from '@lingui/core';
 import { I18nProvider } from '@lingui/react';
 import { act, renderHook } from '@testing-library/react';
-import { RecoilRoot } from 'recoil';
+import { Provider as JotaiProvider } from 'jotai';
+import { type ReactNode, createElement } from 'react';
 
 import { useHandleResetPassword } from '@/auth/sign-in-up/hooks/useHandleResetPassword';
 import { workspacePublicDataState } from '@/auth/states/workspacePublicDataState';
-import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
+import { useGetCaptchaToken } from '@/captcha/hooks/useGetCaptchaToken';
+
+import { jotaiStore } from '@/ui/utilities/state/jotai/jotaiStore';
 import { SOURCE_LOCALE } from 'twenty-shared/translations';
-import {
-  type PublicWorkspaceDataOutput,
-  useEmailPasswordResetLinkMutation,
-} from '~/generated-metadata/graphql';
+import { type PublicWorkspaceData } from '~/generated-metadata/graphql';
 import { dynamicActivate } from '~/utils/i18n/dynamicActivate';
 
-// Mocks
-jest.mock('@/ui/feedback/snack-bar-manager/hooks/useSnackBar');
-jest.mock('~/generated-metadata/graphql');
+const mockEnqueueToast = jest.fn();
+
+jest.mock('twenty-ui/components/feedback', () => ({
+  ...jest.requireActual('twenty-ui/components/feedback'),
+  useToast: () => ({ enqueueToast: mockEnqueueToast }),
+}));
+const mockUseMutation = jest.fn();
+
+jest.mock('@apollo/client/react', () => ({
+  useMutation: () => mockUseMutation(),
+}));
+jest.mock('@/captcha/hooks/useGetCaptchaToken');
 
 dynamicActivate(SOURCE_LOCALE);
 
 const renderHooks = () => {
+  jotaiStore.set(workspacePublicDataState.atom, {
+    id: 'workspace-id',
+  } as PublicWorkspaceData);
+
   const { result } = renderHook(() => useHandleResetPassword(), {
-    wrapper: ({ children }) =>
-      RecoilRoot({
-        initializeState: ({ set }) => {
-          set(workspacePublicDataState, {
-            id: 'workspace-id',
-          } as PublicWorkspaceDataOutput);
-        },
-        children: I18nProvider({ i18n, children }),
-      }),
+    wrapper: ({ children }: { children: ReactNode }) =>
+      createElement(
+        JotaiProvider,
+        { store: jotaiStore },
+        createElement(I18nProvider, { i18n }, children),
+      ),
+  });
+  return { result };
+};
+
+const renderHooksWithoutWorkspace = () => {
+  jotaiStore.set(workspacePublicDataState.atom, null);
+
+  const { result } = renderHook(() => useHandleResetPassword(), {
+    wrapper: ({ children }: { children: ReactNode }) =>
+      createElement(
+        JotaiProvider,
+        { store: jotaiStore },
+        createElement(I18nProvider, { i18n }, children),
+      ),
   });
   return { result };
 };
 
 describe('useHandleResetPassword', () => {
-  const enqueueErrorSnackBarMock = jest.fn();
-  const enqueueSuccessSnackBarMock = jest.fn();
   const emailPasswordResetLinkMock = jest.fn();
 
   beforeEach(() => {
     jest.clearAllMocks();
 
-    (useSnackBar as jest.Mock).mockReturnValue({
-      enqueueErrorSnackBar: enqueueErrorSnackBarMock,
-      enqueueSuccessSnackBar: enqueueSuccessSnackBarMock,
+    mockUseMutation.mockReturnValue([emailPasswordResetLinkMock]);
+    jest.mocked(useGetCaptchaToken).mockReturnValue({
+      getCaptchaToken: async () => 'mock-captcha-token',
     });
-    (useEmailPasswordResetLinkMutation as jest.Mock).mockReturnValue([
-      emailPasswordResetLinkMock,
-    ]);
   });
 
   it('should show error message if email is invalid', async () => {
     const { result } = renderHooks();
     await act(() => result.current.handleResetPassword('')());
 
-    expect(enqueueErrorSnackBarMock).toHaveBeenCalledWith({
-      message: 'Invalid email',
+    expect(mockEnqueueToast).toHaveBeenCalledWith({
+      status: 'error',
+      children: 'Invalid email',
     });
   });
 
@@ -68,8 +88,38 @@ describe('useHandleResetPassword', () => {
     const { result } = renderHooks();
     await act(() => result.current.handleResetPassword('test@example.com')());
 
-    expect(enqueueSuccessSnackBarMock).toHaveBeenCalledWith({
-      message: 'Password reset link has been sent to the email',
+    expect(emailPasswordResetLinkMock).toHaveBeenCalledWith({
+      variables: {
+        email: 'test@example.com',
+        workspaceId: 'workspace-id',
+        captchaToken: 'mock-captcha-token',
+      },
+    });
+    expect(mockEnqueueToast).toHaveBeenCalledWith({
+      status: 'success',
+      children:
+        'If this email is registered, a password reset link has been sent',
+    });
+  });
+
+  it('should send reset link without workspaceId if workspace context is missing', async () => {
+    emailPasswordResetLinkMock.mockResolvedValue({
+      data: { emailPasswordResetLink: { success: true } },
+    });
+
+    const { result } = renderHooksWithoutWorkspace();
+    await act(() => result.current.handleResetPassword('test@example.com')());
+
+    expect(emailPasswordResetLinkMock).toHaveBeenCalledWith({
+      variables: {
+        email: 'test@example.com',
+        captchaToken: 'mock-captcha-token',
+      },
+    });
+    expect(mockEnqueueToast).toHaveBeenCalledWith({
+      status: 'success',
+      children:
+        'If this email is registered, a password reset link has been sent',
     });
   });
 
@@ -81,7 +131,10 @@ describe('useHandleResetPassword', () => {
     const { result } = renderHooks();
     await act(() => result.current.handleResetPassword('test@example.com')());
 
-    expect(enqueueErrorSnackBarMock).toHaveBeenCalledWith({});
+    expect(mockEnqueueToast).toHaveBeenCalledWith({
+      status: 'error',
+      children: 'An error occurred.',
+    });
   });
 
   it('should show error message in case of request error', async () => {
@@ -91,6 +144,9 @@ describe('useHandleResetPassword', () => {
     const { result } = renderHooks();
     await act(() => result.current.handleResetPassword('test@example.com')());
 
-    expect(enqueueErrorSnackBarMock).toHaveBeenCalledWith({});
+    expect(mockEnqueueToast).toHaveBeenCalledWith({
+      status: 'error',
+      children: errorMessage,
+    });
   });
 });

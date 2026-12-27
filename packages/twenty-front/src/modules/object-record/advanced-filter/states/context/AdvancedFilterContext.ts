@@ -1,5 +1,5 @@
-import { type ObjectMetadataItem } from '@/object-metadata/types/ObjectMetadataItem';
-import { type VariablePickerComponent } from '@/object-record/record-field/ui/form-types/types/VariablePickerComponent';
+import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
+import { type VariablePickerComponent } from '@/ui/input/types/VariablePickerComponent';
 import { createContext } from 'react';
 
 type AdvancedFilterContextType = {
@@ -7,7 +7,10 @@ type AdvancedFilterContextType = {
   isWorkflowFindRecords?: boolean;
   readonly?: boolean;
   VariablePicker?: VariablePickerComponent;
-  objectMetadataItem: ObjectMetadataItem;
+  objectMetadataItem: EnrichedObjectMetadataItem;
+  shouldHideRelationFields?: boolean;
+  shouldOfferRecordEntryForEveryRelation?: boolean;
+  hasLeadingFilterRules?: boolean;
 };
 
 export const AdvancedFilterContext = createContext<AdvancedFilterContextType>(

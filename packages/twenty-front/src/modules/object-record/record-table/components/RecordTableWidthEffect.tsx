@@ -1,13 +1,19 @@
 import { recordTableWidthComponentState } from '@/object-record/record-table/states/recordTableWidthComponentState';
+import { isResizablePanelDraggingState } from '@/ui/layout/resizable-panel/states/isResizablePanelDraggingState';
 import { useScrollWrapperHTMLElement } from '@/ui/utilities/scroll/hooks/useScrollWrapperHTMLElement';
-import { useSetRecoilComponentState } from '@/ui/utilities/state/component-state/hooks/useSetRecoilComponentState';
+import { useSetAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentState';
+import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 
 import { useEffect } from 'react';
 import { isDefined } from 'twenty-shared/utils';
 
 export const RecordTableWidthEffect = () => {
-  const setRecordTableWidth = useSetRecoilComponentState(
+  const setRecordTableWidth = useSetAtomComponentState(
     recordTableWidthComponentState,
+  );
+
+  const isResizablePanelDragging = useAtomStateValue(
+    isResizablePanelDraggingState,
   );
 
   const { scrollWrapperHTMLElement } = useScrollWrapperHTMLElement();
@@ -15,28 +21,29 @@ export const RecordTableWidthEffect = () => {
   useEffect(() => {
     const tableWidth = scrollWrapperHTMLElement?.clientWidth ?? 0;
 
-    if (tableWidth > 0) {
-      setRecordTableWidth(tableWidth);
-    }
-
-    const tableResizeObserver = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        if (entry.target === scrollWrapperHTMLElement) {
-          const newWidth = scrollWrapperHTMLElement.clientWidth;
-
-          setRecordTableWidth(newWidth);
-        }
+    if (!isResizablePanelDragging) {
+      if (tableWidth > 0) {
+        setRecordTableWidth(tableWidth);
       }
-    });
 
-    if (isDefined(scrollWrapperHTMLElement)) {
-      tableResizeObserver.observe(scrollWrapperHTMLElement);
+      const tableResizeObserver = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          if (entry.target === scrollWrapperHTMLElement) {
+            const newWidth = scrollWrapperHTMLElement.clientWidth;
+            setRecordTableWidth(newWidth);
+          }
+        }
+      });
+
+      if (isDefined(scrollWrapperHTMLElement)) {
+        tableResizeObserver.observe(scrollWrapperHTMLElement);
+      }
+
+      return () => {
+        tableResizeObserver.disconnect();
+      };
     }
-
-    return () => {
-      tableResizeObserver.disconnect();
-    };
-  }, [setRecordTableWidth, scrollWrapperHTMLElement]);
+  }, [setRecordTableWidth, scrollWrapperHTMLElement, isResizablePanelDragging]);
 
   return null;
 };

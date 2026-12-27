@@ -1,29 +1,29 @@
-import styled from '@emotion/styled';
-
-import { FormFieldInputContainer } from '@/object-record/record-field/ui/form-types/components/FormFieldInputContainer';
+import { hasFullFormFieldBorder } from '@/ui/input/utils/hasFullFormFieldBorder';
+import { styled } from '@linaria/react';
+import { FormFieldInputContainer } from '@/ui/input/components/FormFieldInputContainer';
 import { FormFieldInputInnerContainer } from '@/object-record/record-field/ui/form-types/components/FormFieldInputInnerContainer';
 import { FormFieldInputRowContainer } from '@/object-record/record-field/ui/form-types/components/FormFieldInputRowContainer';
 import { FormFieldPlaceholder } from '@/object-record/record-field/ui/form-types/components/FormFieldPlaceholder';
 import { VariableChipStandalone } from '@/object-record/record-field/ui/form-types/components/VariableChipStandalone';
-import { type VariablePickerComponent } from '@/object-record/record-field/ui/form-types/types/VariablePickerComponent';
-import { SELECT_FIELD_INPUT_SELECTABLE_LIST_COMPONENT_INSTANCE_ID } from '@/object-record/record-field/ui/meta-types/input/constants/SelectFieldInputSelectableListComponentInstanceId';
+import { type VariablePickerComponent } from '@/ui/input/types/VariablePickerComponent';
 import { type FieldMultiSelectValue } from '@/object-record/record-field/ui/types/FieldMetadata';
 import { MultiSelectDisplay } from '@/ui/field/display/components/MultiSelectDisplay';
 import { MultiSelectInput } from '@/ui/field/input/components/MultiSelectInput';
-import { InputLabel } from '@/ui/input/components/InputLabel';
+import { Field, type SelectOption } from 'twenty-ui/primitives/input';
 import { GenericDropdownContentWidth } from '@/ui/layout/dropdown/constants/GenericDropdownContentWidth';
-import { OverlayContainer } from '@/ui/layout/overlay/components/OverlayContainer';
-import { usePushFocusItemToFocusStack } from '@/ui/utilities/focus/hooks/usePushFocusItemToFocusStack';
-import { useRemoveFocusItemFromFocusStackById } from '@/ui/utilities/focus/hooks/useRemoveFocusItemFromFocusStackById';
-import { FocusComponentType } from '@/ui/utilities/focus/types/FocusComponentType';
-import { isStandaloneVariableString } from '@/workflow/utils/isStandaloneVariableString';
-import { useTheme } from '@emotion/react';
-import { isArray } from '@sniptt/guards';
+import { isStandaloneVariableString } from 'twenty-shared/workflow';
+import { isArray, isNonEmptyString } from '@sniptt/guards';
 import { useId, useState } from 'react';
-import { isDefined } from 'twenty-shared/utils';
-import { VisibilityHidden } from 'twenty-ui/accessibility';
-import { IconChevronDown } from 'twenty-ui/display';
-import { type SelectOption } from 'twenty-ui/input';
+import { isDefined, isNonEmptyArray } from 'twenty-shared/utils';
+import { doNotTranslate } from 'twenty-shared/i18n';
+import { Dropdown } from 'twenty-ui/components/navigation';
+import { DropdownContent } from '@/ui/layout/dropdown/components/DropdownContent';
+import { DropdownRoot } from '@/ui/layout/dropdown/components/DropdownRoot';
+import { useCloseDropdown } from '@/ui/layout/dropdown/hooks/useCloseDropdown';
+import { preventDropdownDismissOnInputElement } from '@/ui/layout/dropdown/utils/preventDropdownDismissOnInputElement';
+import { IconChevronDown } from 'twenty-ui/icon';
+import { useTheme, themeCssVariables } from 'twenty-ui/theme';
+import { useLingui } from '@lingui/react/macro';
 
 type FormMultiSelectFieldInputProps = {
   label?: string;
@@ -34,7 +34,18 @@ type FormMultiSelectFieldInputProps = {
   readonly?: boolean;
   placeholder?: string;
   testId?: string;
+  hint?: string;
+  dropdownWidth?: number;
 };
+
+const StyledFormFieldInputRowContainer = styled(FormFieldInputRowContainer)`
+  height: auto;
+  min-height: 32px;
+`;
+
+const StyledMultiSelectDisplay = styled(MultiSelectDisplay)`
+  flex-wrap: wrap;
+`;
 
 const StyledDisplayModeReadonlyContainer = styled.div`
   align-items: center;
@@ -42,26 +53,20 @@ const StyledDisplayModeReadonlyContainer = styled.div`
   border: none;
   display: flex;
   font-family: inherit;
-  padding-inline: ${({ theme }) => theme.spacing(2)};
+  padding: ${themeCssVariables.spacing[1]} ${themeCssVariables.spacing[2]};
   width: 100%;
 `;
 
-const StyledDisplayModeContainer = styled(StyledDisplayModeReadonlyContainer)`
+const StyledDisplayModeContainer = styled.div<{ hasOutline: boolean }>`
+  align-items: center;
   cursor: pointer;
-
-  &:hover,
-  &[data-open='true'] {
-    background-color: ${({ theme }) => theme.background.transparent.lighter};
-  }
+  display: flex;
+  outline: ${({ hasOutline }) => (hasOutline ? 'revert' : 'none')};
+  padding: ${themeCssVariables.spacing[1]} ${themeCssVariables.spacing[2]};
+  width: 100%;
 `;
 
-const StyledSelectInputContainer = styled.div`
-  position: absolute;
-  z-index: 1;
-  top: ${({ theme }) => theme.spacing(9)};
-`;
-
-const StyledPlaceholder = styled(FormFieldPlaceholder)`
+const StyledPlaceholderContainer = styled.div`
   width: 100%;
 `;
 
@@ -82,19 +87,18 @@ export const FormMultiSelectFieldInput = ({
   readonly,
   placeholder,
   testId,
+  hint,
+  dropdownWidth,
 }: FormMultiSelectFieldInputProps) => {
-  const instanceId = useId();
+  const { t } = useLingui();
   const theme = useTheme();
-
-  const { pushFocusItemToFocusStack } = usePushFocusItemToFocusStack();
-  const { removeFocusItemFromFocusStackById } =
-    useRemoveFocusItemFromFocusStackById();
+  const instanceId = useId();
+  const { closeDropdown } = useCloseDropdown();
 
   const [draftValue, setDraftValue] = useState<
     | {
         type: 'static';
         value: FieldMultiSelectValue | string;
-        editingMode: 'view' | 'edit';
       }
     | {
         type: 'variable';
@@ -109,59 +113,22 @@ export const FormMultiSelectFieldInput = ({
       : {
           type: 'static',
           value: isDefined(defaultValue) ? defaultValue : [],
-          editingMode: 'view',
         },
   );
 
-  const handleDisplayModeClick = () => {
-    if (draftValue.type !== 'static') {
-      throw new Error(
-        'This function can only be called when editing a static value.',
-      );
-    }
-
-    setDraftValue({
-      ...draftValue,
-      editingMode: 'edit',
-    });
-
-    pushFocusItemToFocusStack({
-      focusId: instanceId,
-      component: {
-        type: FocusComponentType.FORM_FIELD_INPUT,
-        instanceId,
-      },
-      globalHotkeysConfig: {
-        enableGlobalHotkeysConflictingWithKeyboard: false,
-      },
-    });
-  };
-
   const onOptionSelected = (value: FieldMultiSelectValue) => {
     if (draftValue.type !== 'static') {
-      throw new Error('Can only be called when editing a static value');
+      throw new Error(
+        doNotTranslate('Can only be called when editing a static value'),
+      );
     }
 
     setDraftValue({
       type: 'static',
       value,
-      editingMode: 'edit',
     });
 
     onChange(value);
-  };
-
-  const onCancel = () => {
-    if (draftValue.type !== 'static') {
-      throw new Error('Can only be called when editing a static value');
-    }
-
-    setDraftValue({
-      ...draftValue,
-      editingMode: 'view',
-    });
-
-    removeFocusItemFromFocusStackById({ focusId: instanceId });
   };
 
   const handleVariableTagInsert = (variableName: string) => {
@@ -177,7 +144,6 @@ export const FormMultiSelectFieldInput = ({
     setDraftValue({
       type: 'static',
       value: [],
-      editingMode: 'view',
     });
 
     onChange([]);
@@ -198,26 +164,35 @@ export const FormMultiSelectFieldInput = ({
       : undefined;
 
   const placeholderText = placeholder ?? label;
+  const hasRightElement = isDefined(VariablePicker) && !readonly;
+
+  const accessibleLabel =
+    [label, placeholder].find(isNonEmptyString) ?? t`Select options`;
 
   return (
     <FormFieldInputContainer data-testid={testId}>
-      {label ? <InputLabel>{label}</InputLabel> : null}
+      {label ? <Field.Label>{label}</Field.Label> : null}
 
-      <FormFieldInputRowContainer>
+      <StyledFormFieldInputRowContainer>
         <FormFieldInputInnerContainer
           formFieldInputInstanceId={instanceId}
-          hasRightElement={isDefined(VariablePicker) && !readonly}
+          hasRightElement={hasRightElement}
+          shouldHighlightOnTriggerFocus
+          hoverable={!readonly}
+          preventFocusStackUpdate={draftValue.type === 'static' && !readonly}
         >
           {draftValue.type === 'static' ? (
             readonly ? (
               <StyledDisplayModeReadonlyContainer>
-                {isDefined(selectedOptions) && selectedOptions.length > 0 ? (
-                  <MultiSelectDisplay
+                {isNonEmptyArray(selectedOptions) ? (
+                  <StyledMultiSelectDisplay
                     values={selectedNames}
                     options={selectedOptions}
                   />
                 ) : (
-                  <StyledPlaceholder />
+                  <StyledPlaceholderContainer>
+                    <FormFieldPlaceholder />
+                  </StyledPlaceholderContainer>
                 )}
                 <IconChevronDown
                   size={theme.icon.size.md}
@@ -225,25 +200,58 @@ export const FormMultiSelectFieldInput = ({
                 />
               </StyledDisplayModeReadonlyContainer>
             ) : (
-              <StyledDisplayModeContainer
-                data-open={draftValue.editingMode === 'edit'}
-                onClick={handleDisplayModeClick}
+              <DropdownRoot
+                dropdownId={instanceId}
+                type="picker"
+                multiple
+                onInteractOutside={preventDropdownDismissOnInputElement}
               >
-                <VisibilityHidden>Edit</VisibilityHidden>
-
-                {isDefined(selectedOptions) && selectedOptions.length > 0 ? (
-                  <MultiSelectDisplay
-                    values={selectedNames}
-                    options={selectedOptions}
+                <Dropdown.Trigger
+                  render={
+                    <StyledDisplayModeContainer
+                      hasOutline={
+                        !hasFullFormFieldBorder({
+                          hasRightElement,
+                        })
+                      }
+                    />
+                  }
+                  nativeButton={false}
+                  aria-label={accessibleLabel}
+                >
+                  {isNonEmptyArray(selectedOptions) ? (
+                    <StyledMultiSelectDisplay
+                      values={selectedNames}
+                      options={selectedOptions}
+                    />
+                  ) : (
+                    <StyledPlaceholderContainer>
+                      <FormFieldPlaceholder>
+                        {placeholderText}
+                      </FormFieldPlaceholder>
+                    </StyledPlaceholderContainer>
+                  )}
+                  <IconChevronDown
+                    size={theme.icon.size.md}
+                    color={theme.font.color.tertiary}
                   />
-                ) : (
-                  <StyledPlaceholder>{placeholderText}</StyledPlaceholder>
-                )}
-                <IconChevronDown
-                  size={theme.icon.size.md}
-                  color={theme.font.color.tertiary}
-                />
-              </StyledDisplayModeContainer>
+                </Dropdown.Trigger>
+                <DropdownContent
+                  align="start"
+                  sideOffset={parseInt(theme.spacing[1], 10)}
+                  width={
+                    dropdownWidth ?? GenericDropdownContentWidth.ExtraLarge
+                  }
+                  aria-label={accessibleLabel}
+                >
+                  <MultiSelectInput
+                    options={options}
+                    onOptionSelected={onOptionSelected}
+                    onEnter={() => closeDropdown(instanceId)}
+                    values={selectedNames}
+                  />
+                </DropdownContent>
+              </DropdownRoot>
             )
           ) : (
             <VariableChipStandalone
@@ -252,32 +260,15 @@ export const FormMultiSelectFieldInput = ({
             />
           )}
         </FormFieldInputInnerContainer>
-        <StyledSelectInputContainer>
-          {draftValue.type === 'static' &&
-            draftValue.editingMode === 'edit' && (
-              <OverlayContainer>
-                <MultiSelectInput
-                  selectableListComponentInstanceId={
-                    SELECT_FIELD_INPUT_SELECTABLE_LIST_COMPONENT_INSTANCE_ID
-                  }
-                  focusId={instanceId}
-                  options={options}
-                  onCancel={onCancel}
-                  onOptionSelected={onOptionSelected}
-                  values={selectedNames}
-                  dropdownWidth={GenericDropdownContentWidth.ExtraLarge}
-                />
-              </OverlayContainer>
-            )}
-        </StyledSelectInputContainer>
 
-        {VariablePicker && !readonly && (
+        {hasRightElement && isDefined(VariablePicker) && (
           <VariablePicker
             instanceId={instanceId}
             onVariableSelect={handleVariableTagInsert}
           />
         )}
-      </FormFieldInputRowContainer>
+      </StyledFormFieldInputRowContainer>
+      {hint ? <Field.Description>{hint}</Field.Description> : null}
     </FormFieldInputContainer>
   );
 };

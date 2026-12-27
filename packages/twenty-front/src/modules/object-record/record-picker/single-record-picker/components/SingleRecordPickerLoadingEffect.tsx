@@ -1,5 +1,5 @@
 import { singleRecordPickerShouldShowSkeletonComponentState } from '@/object-record/record-picker/single-record-picker/states/singleRecordPickerShouldShowSkeletonComponentState';
-import { useSetRecoilComponentState } from '@/ui/utilities/state/component-state/hooks/useSetRecoilComponentState';
+import { useSetAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentState';
 import { useEffect, useState } from 'react';
 import { useDebouncedCallback } from 'use-debounce';
 
@@ -8,9 +8,12 @@ export const SingleRecordPickerLoadingEffect = ({
 }: {
   loading: boolean;
 }) => {
-  const [previousLoading, setPreviousLoading] = useState(false);
+  // Undefined on mount, so a picker opened on cached results clears the skeleton
+  const [previousLoading, setPreviousLoading] = useState<boolean | undefined>(
+    undefined,
+  );
 
-  const setSingleRecordPickerShouldShowSkeleton = useSetRecoilComponentState(
+  const setSingleRecordPickerShouldShowSkeleton = useSetAtomComponentState(
     singleRecordPickerShouldShowSkeletonComponentState,
   );
 

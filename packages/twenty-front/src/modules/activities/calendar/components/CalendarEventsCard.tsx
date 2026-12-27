@@ -1,88 +1,41 @@
-import styled from '@emotion/styled';
-import { format, getYear } from 'date-fns';
-import { useRecoilValue } from 'recoil';
-
-import { CalendarMonthCard } from '@/activities/calendar/components/CalendarMonthCard';
+import { ToastOnQueryErrorEffect } from '@/apollo/components/ToastOnQueryErrorEffect';
+import { CalendarEventsCardContent } from '@/activities/calendar/components/CalendarEventsCardContent';
 import { TIMELINE_CALENDAR_EVENTS_DEFAULT_PAGE_SIZE } from '@/activities/calendar/constants/Calendar';
-import { CalendarContext } from '@/activities/calendar/contexts/CalendarContext';
-import { getTimelineCalendarEventsFromCompanyId } from '@/activities/calendar/graphql/queries/getTimelineCalendarEventsFromCompanyId';
-import { getTimelineCalendarEventsFromOpportunityId } from '@/activities/calendar/graphql/queries/getTimelineCalendarEventsFromOpportunityId';
-import { getTimelineCalendarEventsFromPersonId } from '@/activities/calendar/graphql/queries/getTimelineCalendarEventsFromPersonId';
-import { useCalendarEvents } from '@/activities/calendar/hooks/useCalendarEvents';
-import { CustomResolverFetchMoreLoader } from '@/activities/components/CustomResolverFetchMoreLoader';
-import { SkeletonLoader } from '@/activities/components/SkeletonLoader';
+import { getTimelineCalendarEventsFromObjectRecord } from '@/activities/calendar/graphql/queries/getTimelineCalendarEventsFromObjectRecord';
 import { useCustomResolver } from '@/activities/hooks/useCustomResolver';
-import { CoreObjectNameSingular } from '@/object-metadata/types/CoreObjectNameSingular';
+import { useSubscribeTimelineToParticipantChanges } from '@/activities/hooks/useSubscribeTimelineToParticipantChanges';
+import { WidgetHeaderCountEffect } from '@/page-layout/widgets/components/WidgetHeaderCountEffect';
 import { useTargetRecord } from '@/ui/layout/contexts/useTargetRecord';
-import { H3Title } from 'twenty-ui/display';
-import {
-  AnimatedPlaceholder,
-  AnimatedPlaceholderEmptyContainer,
-  AnimatedPlaceholderEmptySubTitle,
-  AnimatedPlaceholderEmptyTextContainer,
-  AnimatedPlaceholderEmptyTitle,
-  EMPTY_PLACEHOLDER_TRANSITION_PROPS,
-  Section,
-} from 'twenty-ui/layout';
 import { type TimelineCalendarEventsWithTotal } from '~/generated/graphql';
-import { dateLocaleState } from '~/localization/states/dateLocaleState';
-
-const StyledContainer = styled.div`
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.spacing(8)};
-  padding: ${({ theme }) => theme.spacing(6)};
-  width: 100%;
-  overflow: scroll;
-`;
-
-const StyledYear = styled.span`
-  color: ${({ theme }) => theme.font.color.light};
-`;
-
-const StyledTitleContainer = styled.div`
-  margin-bottom: ${({ theme }) => theme.spacing(4)};
-`;
 
 export const CalendarEventsCard = () => {
   const targetRecord = useTargetRecord();
-  const { localeCatalog } = useRecoilValue(dateLocaleState);
-
-  const [query, queryName] =
-    targetRecord.targetObjectNameSingular === CoreObjectNameSingular.Person
-      ? [
-          getTimelineCalendarEventsFromPersonId,
-          'getTimelineCalendarEventsFromPersonId',
-        ]
-      : targetRecord.targetObjectNameSingular === CoreObjectNameSingular.Company
-        ? [
-            getTimelineCalendarEventsFromCompanyId,
-            'getTimelineCalendarEventsFromCompanyId',
-          ]
-        : [
-            getTimelineCalendarEventsFromOpportunityId,
-            'getTimelineCalendarEventsFromOpportunityId',
-          ];
-
-  const { data, firstQueryLoading, isFetchingMore, fetchMoreRecords } =
-    useCustomResolver<TimelineCalendarEventsWithTotal>(
-      query,
-      queryName,
-      'timelineCalendarEvents',
-      targetRecord,
-      TIMELINE_CALENDAR_EVENTS_DEFAULT_PAGE_SIZE,
-    );
-
-  const { timelineCalendarEvents, totalNumberOfCalendarEvents } =
-    data?.[queryName] ?? {};
 
   const {
-    calendarEventsByDayTime,
-    daysByMonthTime,
-    monthTimes,
-    monthTimesByYear,
-  } = useCalendarEvents(timelineCalendarEvents || []);
+    data,
+    error,
+    firstQueryLoading,
+    isFetchingMore,
+    fetchMoreRecords,
+    refetch,
+  } = useCustomResolver<TimelineCalendarEventsWithTotal>({
+    query: getTimelineCalendarEventsFromObjectRecord,
+    queryName: 'getTimelineCalendarEventsFromObjectRecord',
+    objectName: 'timelineCalendarEvents',
+    activityTargetableObject: targetRecord,
+    pageSize: TIMELINE_CALENDAR_EVENTS_DEFAULT_PAGE_SIZE,
+  });
+
+  useSubscribeTimelineToParticipantChanges({
+    queryId: `calendar-${targetRecord.id}`,
+    participantObjectNameSingular: 'calendarEventParticipant',
+    relatedPersonIds:
+      data?.getTimelineCalendarEventsFromObjectRecord?.relatedPersonIds ?? [],
+    refetch,
+  });
+
+  const { timelineCalendarEvents, totalNumberOfCalendarEvents } =
+    data?.getTimelineCalendarEventsFromObjectRecord ?? {};
 
   const hasMoreCalendarEvents =
     timelineCalendarEvents && totalNumberOfCalendarEvents
@@ -95,68 +48,18 @@ export const CalendarEventsCard = () => {
     }
   };
 
-  if (firstQueryLoading) {
-    return <SkeletonLoader />;
-  }
-
-  if (!firstQueryLoading && !timelineCalendarEvents?.length) {
-    // TODO: change animated placeholder
-    return (
-      <AnimatedPlaceholderEmptyContainer
-        // eslint-disable-next-line react/jsx-props-no-spreading
-        {...EMPTY_PLACEHOLDER_TRANSITION_PROPS}
-      >
-        <AnimatedPlaceholder type="noMatchRecord" />
-        <AnimatedPlaceholderEmptyTextContainer>
-          <AnimatedPlaceholderEmptyTitle>
-            No Events
-          </AnimatedPlaceholderEmptyTitle>
-          <AnimatedPlaceholderEmptySubTitle>
-            No events have been scheduled with this{' '}
-            {targetRecord.targetObjectNameSingular} yet.
-          </AnimatedPlaceholderEmptySubTitle>
-        </AnimatedPlaceholderEmptyTextContainer>
-      </AnimatedPlaceholderEmptyContainer>
-    );
-  }
-
   return (
-    <CalendarContext.Provider
-      value={{
-        calendarEventsByDayTime,
-      }}
-    >
-      <StyledContainer>
-        {monthTimes.map((monthTime) => {
-          const monthDayTimes = daysByMonthTime[monthTime] || [];
-          const year = getYear(monthTime);
-          const lastMonthTimeOfYear = monthTimesByYear[year]?.[0];
-          const isLastMonthOfYear = lastMonthTimeOfYear === monthTime;
-          const monthLabel = format(monthTime, 'MMMM', {
-            locale: localeCatalog,
-          });
+    <>
+      <ToastOnQueryErrorEffect error={error} />
 
-          return (
-            <Section key={monthTime}>
-              <StyledTitleContainer>
-                <H3Title
-                  title={
-                    <>
-                      {monthLabel}
-                      {isLastMonthOfYear && <StyledYear> {year}</StyledYear>}
-                    </>
-                  }
-                />
-              </StyledTitleContainer>
-              <CalendarMonthCard dayTimes={monthDayTimes} />
-            </Section>
-          );
-        })}
-        <CustomResolverFetchMoreLoader
-          loading={isFetchingMore || firstQueryLoading}
-          onLastRowVisible={handleLastRowVisible}
-        />
-      </StyledContainer>
-    </CalendarContext.Provider>
+      <WidgetHeaderCountEffect count={totalNumberOfCalendarEvents} />
+      <CalendarEventsCardContent
+        firstQueryLoading={firstQueryLoading}
+        isFetchingMore={isFetchingMore}
+        objectName={targetRecord.targetObjectNameSingular}
+        onLastRowVisible={handleLastRowVisible}
+        timelineCalendarEvents={timelineCalendarEvents}
+      />
+    </>
   );
 };

@@ -1,4 +1,3 @@
-import { isNonEmptyArray } from '@apollo/client/utilities';
 import { isNonEmptyString } from '@sniptt/guards';
 
 import { type FieldMetadataItem } from '@/object-metadata/types/FieldMetadataItem';
@@ -31,7 +30,7 @@ export const getMultiSelectFieldPreviewValue = ({
       (value) =>
         value?.map(stripSimpleQuotesFromString).filter(isNonEmptyString) ?? [],
     )
-    .refine(isNonEmptyArray)
+    .refine((value) => value.length > 0)
     .catch(allOptionValues)
     .parse(fieldMetadataItem.defaultValue);
 };

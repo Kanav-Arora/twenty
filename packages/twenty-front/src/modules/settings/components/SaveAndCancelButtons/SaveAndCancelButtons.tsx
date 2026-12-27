@@ -1,4 +1,7 @@
-import styled from '@emotion/styled';
+import { styled } from '@linaria/react';
+import type { IconComponent } from 'twenty-ui/icon';
+import { type ButtonColor } from 'twenty-ui/primitives/input';
+import { themeCssVariables } from 'twenty-ui/theme';
 
 import { CancelButton } from './CancelButton';
 import { SaveButton } from './SaveButton';
@@ -6,7 +9,7 @@ import { SaveButton } from './SaveButton';
 const StyledContainer = styled.div`
   align-items: center;
   display: flex;
-  gap: ${({ theme }) => theme.spacing(1)};
+  gap: ${themeCssVariables.spacing[1]};
 `;
 
 type SaveAndCancelButtonsProps = {
@@ -15,6 +18,8 @@ type SaveAndCancelButtonsProps = {
   onCancel?: () => void;
   isSaveDisabled?: boolean;
   isCancelDisabled?: boolean;
+  color?: ButtonColor;
+  saveIcon?: IconComponent;
 };
 
 export const SaveAndCancelButtons = ({
@@ -23,14 +28,22 @@ export const SaveAndCancelButtons = ({
   onCancel,
   isSaveDisabled,
   isCancelDisabled,
+  color,
+  saveIcon,
 }: SaveAndCancelButtonsProps) => {
   return (
     <StyledContainer>
-      <CancelButton onCancel={onCancel} disabled={isCancelDisabled} />
+      <CancelButton
+        onCancel={onCancel}
+        disabled={isCancelDisabled}
+        color={color}
+      />
       <SaveButton
         onSave={onSave}
         disabled={isSaveDisabled}
         isLoading={isLoading}
+        color={color}
+        saveIcon={saveIcon}
       />
     </StyledContainer>
   );

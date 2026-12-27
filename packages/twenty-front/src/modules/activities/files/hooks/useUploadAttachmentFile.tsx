@@ -1,23 +1,28 @@
 import { type Attachment } from '@/activities/files/types/Attachment';
-import { getFileType } from '@/activities/files/utils/getFileType';
 import { type ActivityTargetableObject } from '@/activities/types/ActivityTargetableEntity';
 import { getActivityTargetObjectFieldIdName } from '@/activities/utils/getActivityTargetObjectFieldIdName';
-import { useApolloCoreClient } from '@/object-metadata/hooks/useApolloCoreClient';
-import { CoreObjectNameSingular } from '@/object-metadata/types/CoreObjectNameSingular';
+import { useDirectFileUpload } from '@/file/hooks/useDirectFileUpload';
+import { useObjectMetadataItem } from '@/object-metadata/hooks/useObjectMetadataItem';
+import { StandardObjectNameSingular } from 'twenty-shared/types';
 import { useCreateOneRecord } from '@/object-record/hooks/useCreateOneRecord';
-import { isDefined } from 'twenty-shared/utils';
-import {
-  FileFolder,
-  useUploadFileMutation,
-} from '~/generated-metadata/graphql';
+import { assertIsDefinedOrThrow, isDefined } from 'twenty-shared/utils';
+import { FieldMetadataType, FileFolder } from '~/generated-metadata/graphql';
+import { useLingui } from '@lingui/react/macro';
 
 export const useUploadAttachmentFile = () => {
-  const coreClient = useApolloCoreClient();
-  const [uploadFile] = useUploadFileMutation({ client: coreClient });
+  const { t } = useLingui();
+  const { uploadFile: directUploadFile } = useDirectFileUpload();
+  const { objectMetadataItem: attachmentMetadata } = useObjectMetadataItem({
+    objectNameSingular: StandardObjectNameSingular.Attachment,
+  });
+
+  const filesFieldMetadataId = attachmentMetadata.fields.find(
+    (field) => field.type === FieldMetadataType.FILES && field.name === 'file',
+  )?.id;
 
   const { createOneRecord: createOneAttachment } =
     useCreateOneRecord<Attachment>({
-      objectNameSingular: CoreObjectNameSingular.Attachment,
+      objectNameSingular: StandardObjectNameSingular.Attachment,
       shouldMatchRootQueryFilter: true,
     });
 
@@ -25,20 +30,19 @@ export const useUploadAttachmentFile = () => {
     file: File,
     targetableObject: ActivityTargetableObject,
   ) => {
-    const result = await uploadFile({
-      variables: {
-        file,
-        fileFolder: FileFolder.Attachment,
-      },
+    assertIsDefinedOrThrow(
+      filesFieldMetadataId,
+      new Error(t`File field not found for attachment object`),
+    );
+
+    const uploadedFile = await directUploadFile(file, {
+      fileFolder: FileFolder.FilesField,
+      fieldMetadataId: filesFieldMetadataId,
     });
 
-    const signedFile = result?.data?.uploadFile;
-
-    if (!isDefined(signedFile)) {
-      throw new Error("Couldn't upload the attachment.");
+    if (!isDefined(uploadedFile)) {
+      throw new Error(t`Couldn't upload the attachment.`);
     }
-
-    const { path: attachmentPath } = signedFile;
 
     const targetableObjectFieldIdName = getActivityTargetObjectFieldIdName({
       nameSingular: targetableObject.targetObjectNameSingular,
@@ -46,14 +50,21 @@ export const useUploadAttachmentFile = () => {
 
     const attachmentToCreate = {
       name: file.name,
-      fullPath: attachmentPath,
-      fileCategory: getFileType(file.name),
       [targetableObjectFieldIdName]: targetableObject.id,
+      file: [
+        {
+          fileId: uploadedFile.id,
+          label: file.name,
+        },
+      ],
     } as Partial<Attachment>;
 
-    const createdAttachment = await createOneAttachment(attachmentToCreate);
+    await createOneAttachment(attachmentToCreate);
 
-    return { attachmentAbsoluteURL: createdAttachment.fullPath };
+    return {
+      attachmentAbsoluteURL: uploadedFile.url,
+      attachmentFileId: uploadedFile.id,
+    };
   };
 
   return { uploadAttachmentFile };

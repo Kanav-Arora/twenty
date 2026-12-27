@@ -1,8 +1,8 @@
-import { FormFieldInputContainer } from '@/object-record/record-field/ui/form-types/components/FormFieldInputContainer';
 import { FormRawJsonFieldInput } from '@/object-record/record-field/ui/form-types/components/FormRawJsonFieldInput';
 import { FormTextFieldInput } from '@/object-record/record-field/ui/form-types/components/FormTextFieldInput';
-import { InputLabel } from '@/ui/input/components/InputLabel';
+import { FormFieldInputContainer } from '@/ui/input/components/FormFieldInputContainer';
 import { Select } from '@/ui/input/components/Select';
+import { InputLabel } from '@/ui/input/components/internal/InputLabel/InputLabel';
 import {
   BODY_TYPES,
   DEFAULT_JSON_BODY_PLACEHOLDER,
@@ -12,7 +12,7 @@ import {
 import { getBodyTypeFromHeaders } from '@/workflow/workflow-steps/workflow-actions/http-request-action/utils/getBodyTypeFromHeaders';
 import { parseHttpJsonBodyWithoutVariablesOrThrow } from '@/workflow/workflow-steps/workflow-actions/http-request-action/utils/parseHttpJsonBodyWithoutVariablesOrThrow';
 import { WorkflowVariablePicker } from '@/workflow/workflow-variables/components/WorkflowVariablePicker';
-import styled from '@emotion/styled';
+import { styled } from '@linaria/react';
 import { isString } from '@sniptt/guards';
 import { useState } from 'react';
 import { isDefined, parseJson } from 'twenty-shared/utils';
@@ -20,22 +20,25 @@ import {
   CONTENT_TYPE_VALUES_HTTP_REQUEST,
   type BodyType,
 } from 'twenty-shared/workflow';
-import { IconFileText, IconKey } from 'twenty-ui/display';
+import { IconFileText, IconKey } from 'twenty-ui/icon';
+import { themeCssVariables } from 'twenty-ui/theme';
 import { type JsonValue } from 'type-fest';
 import { KeyValuePairInput } from './KeyValuePairInput';
+import { useLingui } from '@lingui/react/macro';
 
 const StyledContainer = styled.div`
   display: flex;
   flex-direction: column;
-  gap: ${({ theme }) => theme.spacing(2)};
+  gap: ${themeCssVariables.spacing[2]};
 `;
 
-const StyledSelectDropdown = styled(Select)`
-  margin-bottom: ${({ theme }) => theme.spacing(2)};
+const StyledSelectDropdownContainer = styled.div`
+  margin-bottom: ${themeCssVariables.spacing[2]};
 `;
 const StyledNoBodyMessage = styled.div`
-  font-size: ${({ theme }) => theme.font.size.md};
-  padding: ${({ theme }) => theme.spacing(2)};
+  color: ${themeCssVariables.font.color.light};
+  font-size: ${themeCssVariables.font.size.md};
+  padding: ${themeCssVariables.spacing[2]};
   text-align: left;
 `;
 
@@ -56,6 +59,7 @@ export const BodyInput = ({
   readonly,
   headers,
 }: BodyInputProps) => {
+  const { t } = useLingui();
   const defaultValueParsed = isString(defaultValue)
     ? (parseJson<JsonValue>(defaultValue) ?? {})
     : defaultValue;
@@ -159,20 +163,26 @@ export const BodyInput = ({
 
   return (
     <FormFieldInputContainer>
-      <InputLabel>Body Input</InputLabel>
-      <StyledSelectDropdown
-        options={[
-          { label: 'Key/Value', value: BODY_TYPES.KEY_VALUE, Icon: IconKey },
-          { label: 'Raw JSON', value: BODY_TYPES.RAW_JSON, Icon: IconFileText },
-          { label: 'Form Data', value: BODY_TYPES.FORM_DATA, Icon: IconKey },
-          { label: 'Text', value: BODY_TYPES.TEXT, Icon: IconFileText },
-          { label: 'None', value: BODY_TYPES.NONE, Icon: IconFileText },
-        ]}
-        dropdownId="body-input-mode"
-        value={getBodyTypeFromHeaders(headers) || BODY_TYPES.NONE}
-        onChange={(value) => handleModeChange(value as BodyType)}
-        disabled={readonly}
-      />
+      <InputLabel>{t`Body Input`}</InputLabel>
+      <StyledSelectDropdownContainer>
+        <Select
+          options={[
+            { label: t`Key/Value`, value: BODY_TYPES.KEY_VALUE, Icon: IconKey },
+            {
+              label: t`Raw JSON`,
+              value: BODY_TYPES.RAW_JSON,
+              Icon: IconFileText,
+            },
+            { label: t`Form Data`, value: BODY_TYPES.FORM_DATA, Icon: IconKey },
+            { label: t`Text`, value: BODY_TYPES.TEXT, Icon: IconFileText },
+            { label: t`None`, value: BODY_TYPES.NONE, Icon: IconFileText },
+          ]}
+          dropdownId="body-input-mode"
+          value={getBodyTypeFromHeaders(headers) || BODY_TYPES.NONE}
+          onChange={(value) => handleModeChange(value as BodyType)}
+          disabled={readonly}
+        />
+      </StyledSelectDropdownContainer>
 
       <StyledContainer>
         {isBodyTypeRawJson ? (
@@ -191,8 +201,8 @@ export const BodyInput = ({
             defaultValue={defaultValueParsed as Record<string, string>}
             onChange={handleKeyValueChange}
             readonly={readonly}
-            keyPlaceholder="Property name"
-            valuePlaceholder="Property value"
+            keyPlaceholder={t`Property name`}
+            valuePlaceholder={t`Property value`}
           />
         ) : getBodyTypeFromHeaders(headers) === BODY_TYPES.FORM_DATA ? (
           <KeyValuePairInput
@@ -200,19 +210,19 @@ export const BodyInput = ({
             defaultValue={defaultValueParsed as Record<string, string>}
             onChange={handleKeyValueChange}
             readonly={readonly}
-            keyPlaceholder="Property name"
-            valuePlaceholder="Property value"
+            keyPlaceholder={t`Property name`}
+            valuePlaceholder={t`Property value`}
           />
         ) : getBodyTypeFromHeaders(headers) === BODY_TYPES.TEXT ? (
           <FormTextFieldInput
-            placeholder={'Enter text'}
+            placeholder={t`Enter text`}
             readonly={readonly}
             defaultValue={textValue}
             onChange={(value: string) => handleChangeTextValue(value)}
             VariablePicker={WorkflowVariablePicker}
           />
         ) : (
-          <StyledNoBodyMessage>No body</StyledNoBodyMessage>
+          <StyledNoBodyMessage>{t`No body`}</StyledNoBodyMessage>
         )}
       </StyledContainer>
     </FormFieldInputContainer>

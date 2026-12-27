@@ -1,5 +1,5 @@
-import { type HttpMethodWithBody } from '../../constants/HttpRequest';
-import { isMethodWithBody } from '../isMethodWithBody';
+import { type HttpMethodWithBody } from '@/workflow/workflow-steps/workflow-actions/http-request-action/constants/HttpRequest';
+import { isMethodWithBody } from '@/workflow/workflow-steps/workflow-actions/http-request-action/utils/isMethodWithBody';
 
 describe('isMethodWithBody', () => {
   it('should return false for null input', () => {
@@ -7,7 +7,7 @@ describe('isMethodWithBody', () => {
   });
 
   it('should return false for undefined input', () => {
-    expect(isMethodWithBody(undefined as unknown as string)).toBe(false);
+    expect(isMethodWithBody(undefined)).toBe(false);
   });
 
   it('should return false for non-body methods', () => {

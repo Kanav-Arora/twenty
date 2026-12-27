@@ -2,43 +2,40 @@ import {
   SettingsRoleAssignmentTableRow,
   type RoleTarget,
 } from '@/settings/roles/role-assignment/components/SettingsRoleAssignmentTableRow';
-import { settingsDraftRoleFamilyState } from '@/settings/roles/states/settingsDraftRoleFamilyState';
+import { useSettingsRoleTargets } from '@/settings/roles/hooks/useSettingsRoleTargets';
 import { SettingsTextInput } from '@/ui/input/components/SettingsTextInput';
 import { TableCell } from '@/ui/layout/table/components/TableCell';
 import { TableHeader } from '@/ui/layout/table/components/TableHeader';
 import { TableRow } from '@/ui/layout/table/components/TableRow';
-import styled from '@emotion/styled';
-import { t } from '@lingui/core/macro';
+import { styled } from '@linaria/react';
 import { useMemo, useState } from 'react';
-import { useRecoilValue } from 'recoil';
 
-import { H2Title, IconSearch } from 'twenty-ui/display';
-import { type Agent } from '~/generated-metadata/graphql';
-import { type ApiKeyForRole } from '~/generated/graphql';
-import { normalizeSearchText } from '~/utils/normalizeSearchText';
-import { type PartialWorkspaceMember } from '../../types/RoleWithPartialMembers';
+import { Section } from 'twenty-ui/components/layout';
+import { IconSearch } from 'twenty-ui/icon';
+import { type FlatAgent } from '@/metadata-store/types/FlatAgent';
+import { type ApiKeyForRole } from '~/generated-metadata/graphql';
+import { type PartialWorkspaceMember } from '@/settings/roles/types/RoleWithPartialMembers';
+import { themeCssVariables } from 'twenty-ui/theme';
+import { normalizeSearchText } from 'twenty-ui/utilities';
+import { useLingui } from '@lingui/react/macro';
 
 const StyledTable = styled.div`
-  border-bottom: 1px solid ${({ theme }) => theme.border.color.light};
+  border-bottom: 1px solid ${themeCssVariables.border.color.light};
 `;
 
 const StyledTableRows = styled.div`
-  gap: ${({ theme }) => theme.spacing(0.5)};
-  padding-block: ${({ theme }) => theme.spacing(2)};
-`;
-
-const StyledEmptyState = styled(TableCell)`
-  color: ${({ theme }) => theme.font.color.tertiary};
+  gap: ${themeCssVariables.spacing['0.5']};
+  padding-block: ${themeCssVariables.spacing[2]};
 `;
 
 const StyledSearchContainer = styled.div`
-  padding-bottom: ${({ theme }) => theme.spacing(2)};
+  padding-bottom: ${themeCssVariables.spacing[2]};
 `;
 
-const StyledSearchInput = styled(SettingsTextInput)`
-  input {
-    background: ${({ theme }) => theme.background.transparent.lighter};
-    border: 1px solid ${({ theme }) => theme.border.color.medium};
+const StyledSearchInputContainer = styled.div`
+  > * input {
+    background: ${themeCssVariables.background.transparent.lighter};
+    border: 1px solid ${themeCssVariables.border.color.medium};
   }
 `;
 
@@ -53,9 +50,8 @@ export const SettingsRoleAssignmentTable = <T extends RoleTargetType>({
   roleTargetType,
   roleId,
 }: SettingsRoleAssignmentTableProps<T>) => {
-  const settingsDraftRole = useRecoilValue(
-    settingsDraftRoleFamilyState(roleId),
-  );
+  const { t } = useLingui();
+  const roleTargetsByType = useSettingsRoleTargets(roleId);
   const [searchFilter, setSearchFilter] = useState('');
 
   const handleSearchChange = (text: string) => {
@@ -67,19 +63,19 @@ export const SettingsRoleAssignmentTable = <T extends RoleTargetType>({
       columns: [t`Name`, t`Email`],
       displayName: t`Members`,
       emptyStateText: t`No members assigned`,
-      roleTargets: settingsDraftRole.workspaceMembers,
+      roleTargets: roleTargetsByType.workspaceMembers,
     },
     agent: {
       columns: [t`Name`, t`Description`],
       displayName: t`Agents`,
       emptyStateText: t`No agents assigned`,
-      roleTargets: settingsDraftRole.agents,
+      roleTargets: roleTargetsByType.agents,
     },
     apiKey: {
       columns: [t`Name`, t`Expires`],
       displayName: t`API keys`,
       emptyStateText: t`No API keys assigned`,
-      roleTargets: settingsDraftRole.apiKeys,
+      roleTargets: roleTargetsByType.apiKeys,
     },
   };
 
@@ -88,10 +84,12 @@ export const SettingsRoleAssignmentTable = <T extends RoleTargetType>({
   const roleTargets = tableConfig[roleTargetType].roleTargets;
 
   const filteredRoleTargets = useMemo(() => {
-    if (!searchFilter) return roleTargets;
+    if (!searchFilter) {
+      return roleTargets;
+    }
 
     const getSearchableFields = (
-      roleTarget: PartialWorkspaceMember | Agent | ApiKeyForRole,
+      roleTarget: PartialWorkspaceMember | FlatAgent | ApiKeyForRole,
     ): string[] => {
       switch (roleTargetType) {
         case 'member': {
@@ -103,7 +101,7 @@ export const SettingsRoleAssignmentTable = <T extends RoleTargetType>({
           ];
         }
         case 'agent': {
-          const agent = roleTarget as Agent;
+          const agent = roleTarget as FlatAgent;
           return [
             normalizeSearchText(agent.name),
             normalizeSearchText(agent.label),
@@ -125,7 +123,7 @@ export const SettingsRoleAssignmentTable = <T extends RoleTargetType>({
   }, [roleTargets, searchFilter, roleTargetType]);
 
   const createRoleTarget = (
-    roleTarget: PartialWorkspaceMember | Agent | ApiKeyForRole,
+    roleTarget: PartialWorkspaceMember | FlatAgent | ApiKeyForRole,
   ): RoleTarget => {
     switch (roleTargetType) {
       case 'member':
@@ -134,7 +132,7 @@ export const SettingsRoleAssignmentTable = <T extends RoleTargetType>({
           data: roleTarget as PartialWorkspaceMember,
         };
       case 'agent':
-        return { type: roleTargetType, data: roleTarget as Agent };
+        return { type: roleTargetType, data: roleTarget as FlatAgent };
       case 'apiKey':
         return { type: roleTargetType, data: roleTarget as ApiKeyForRole };
     }
@@ -142,20 +140,22 @@ export const SettingsRoleAssignmentTable = <T extends RoleTargetType>({
 
   return (
     <>
-      <H2Title
+      <Section.Header
         title={t`Assigned ${roleTargetDisplayName}`}
         description={t`This role is assigned to these ${roleTargetDisplayName}.`}
       />
       <StyledSearchContainer>
-        <StyledSearchInput
-          instanceId={`role-assignment-${roleTargetType}-search`}
-          value={searchFilter}
-          onChange={handleSearchChange}
-          placeholder={t`Search an assigned ${roleTargetDisplayName}...`}
-          fullWidth
-          LeftIcon={IconSearch}
-          sizeVariant="lg"
-        />
+        <StyledSearchInputContainer>
+          <SettingsTextInput
+            instanceId={`role-assignment-${roleTargetType}-search`}
+            value={searchFilter}
+            onChange={handleSearchChange}
+            placeholder={t`Search an assigned ${roleTargetDisplayName}...`}
+            fullWidth
+            LeftIcon={IconSearch}
+            sizeVariant="lg"
+          />
+        </StyledSearchInputContainer>
       </StyledSearchContainer>
       <StyledTable>
         <TableRow gridAutoColumns="2fr 4fr">
@@ -172,9 +172,9 @@ export const SettingsRoleAssignmentTable = <T extends RoleTargetType>({
           ))}
 
           {filteredRoleTargets.length === 0 && (
-            <StyledEmptyState>
+            <TableCell color={themeCssVariables.font.color.tertiary}>
               {tableConfig[roleTargetType].emptyStateText}
-            </StyledEmptyState>
+            </TableCell>
           )}
         </StyledTableRows>
       </StyledTable>

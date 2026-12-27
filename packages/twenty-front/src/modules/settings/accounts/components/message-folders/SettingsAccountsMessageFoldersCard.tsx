@@ -1,85 +1,79 @@
-import { type MessageChannel } from '@/accounts/types/MessageChannel';
 import { type MessageFolder } from '@/accounts/types/MessageFolder';
-import { CoreObjectNameSingular } from '@/object-metadata/types/CoreObjectNameSingular';
-import { useGenerateDepthRecordGqlFieldsFromObject } from '@/object-record/graphql/record-gql-fields/hooks/useGenerateDepthRecordGqlFieldsFromObject';
-import { useFindOneRecord } from '@/object-record/hooks/useFindOneRecord';
-import { useUpdateOneRecord } from '@/object-record/hooks/useUpdateOneRecord';
+import { getToastOptionsFromError } from '@/error-handler/utils/getToastOptionsFromError';
 import { SettingsMessageFoldersEmptyStateCard } from '@/settings/accounts/components/message-folders/SettingsMessageFoldersEmptyStateCard';
-import { SettingsMessageFoldersTableRow } from '@/settings/accounts/components/message-folders/SettingsMessageFoldersTableRow';
+import { SettingsMessageFoldersSkeletonLoader } from '@/settings/accounts/components/message-folders/SettingsMessageFoldersSkeletonLoader';
+import { SettingsMessageFoldersTreeItem } from '@/settings/accounts/components/message-folders/SettingsMessageFoldersTreeItem';
+import { computeMessageFolderTree } from '@/settings/accounts/components/message-folders/utils/computeMessageFolderTree';
+import { computeToggleAllFoldersState } from '@/settings/accounts/components/message-folders/utils/computeToggleAllFoldersState';
+import { useMyMessageFolders } from '@/settings/accounts/hooks/useMyMessageFolders';
+import { useUpdateMessageFoldersSyncStatus } from '@/settings/accounts/hooks/useUpdateMessageFoldersSyncStatus';
 import { settingsAccountsSelectedMessageChannelState } from '@/settings/accounts/states/settingsAccountsSelectedMessageChannelState';
 import { SettingsTextInput } from '@/ui/input/components/SettingsTextInput';
 import { Table } from '@/ui/layout/table/components/Table';
 import { TableCell } from '@/ui/layout/table/components/TableCell';
-import styled from '@emotion/styled';
+import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
+import { styled } from '@linaria/react';
 import { useLingui } from '@lingui/react/macro';
 import { useMemo, useState } from 'react';
-import { useRecoilValue } from 'recoil';
-import { Label } from 'twenty-ui/display';
-import { Checkbox, CheckboxSize } from 'twenty-ui/input';
-import { Section } from 'twenty-ui/layout';
+import { useToast } from 'twenty-ui/components/feedback';
+import { Section } from 'twenty-ui/components/layout';
+import { Checkbox } from 'twenty-ui/primitives/input';
+import { Text } from 'twenty-ui/primitives/typography';
+import { themeCssVariables } from 'twenty-ui/theme';
 
-const StyledTableRows = styled.div`
-  max-height: 300px;
+const StyledTreeList = styled.ul`
+  list-style: none;
+  margin: 0;
+  padding: 0;
+`;
+
+const StyledFoldersContainer = styled.div`
+  max-height: 400px;
   overflow-y: auto;
-  padding-bottom: ${({ theme }) => theme.spacing(2)};
-  padding-top: ${({ theme }) => theme.spacing(2)};
+  padding-bottom: ${themeCssVariables.spacing[2]};
+  padding-top: ${themeCssVariables.spacing[2]};
 `;
 
-const StyledSearchInput = styled(SettingsTextInput)`
-  margin-bottom: ${({ theme }) => theme.spacing(2)};
+const StyledSearchInputContainer = styled.div`
+  margin-bottom: ${themeCssVariables.spacing[2]};
   width: 100%;
-`;
-
-const StyledCheckboxCell = styled(TableCell)`
-  align-items: center;
-  display: flex;
-  padding-right: ${({ theme }) => theme.spacing(1)};
-  justify-content: flex-end;
 `;
 
 const StyledSectionHeader = styled.div`
   align-items: center;
-  background-color: ${({ theme }) => theme.background.transparent.lighter};
-  border-bottom: 1px solid ${({ theme }) => theme.border.color.light};
+  background-color: ${themeCssVariables.background.transparent.lighter};
+  border-bottom: 1px solid ${themeCssVariables.border.color.light};
   cursor: pointer;
   display: flex;
-  height: ${({ theme }) => theme.spacing(6)};
+  height: ${themeCssVariables.spacing[6]};
   justify-content: space-between;
-  padding: 0 ${({ theme }) => theme.spacing(1)};
+  padding-left: ${themeCssVariables.spacing[1]};
   text-align: left;
 `;
 
-const StyledLabel = styled(Label)`
-  color: ${({ theme }) => theme.font.color.tertiary};
-  margin-bottom: ${({ theme }) => theme.spacing(2)};
-  margin-top: ${({ theme }) => theme.spacing(2)};
+const StyledLabelContainer = styled.span`
+  align-items: center;
+  display: flex;
+  margin-bottom: ${themeCssVariables.spacing[2]};
+  margin-top: ${themeCssVariables.spacing[2]};
 `;
 
 export const SettingsAccountsMessageFoldersCard = () => {
   const { t } = useLingui();
   const [search, setSearch] = useState('');
 
-  const settingsAccountsSelectedMessageChannel = useRecoilValue(
+  const { enqueueToast } = useToast();
+
+  const settingsAccountsSelectedMessageChannel = useAtomStateValue(
     settingsAccountsSelectedMessageChannelState,
   );
 
-  const { updateOneRecord } = useUpdateOneRecord<MessageFolder>({
-    objectNameSingular: CoreObjectNameSingular.MessageFolder,
-  });
+  const { updateMessageFoldersSyncStatus } =
+    useUpdateMessageFoldersSyncStatus();
 
-  const { recordGqlFields } = useGenerateDepthRecordGqlFieldsFromObject({
-    objectNameSingular: CoreObjectNameSingular.MessageChannel,
-    depth: 1,
-    shouldOnlyLoadRelationIdentifiers: false,
-  });
-
-  const { record: messageChannel } = useFindOneRecord<MessageChannel>({
-    objectNameSingular: CoreObjectNameSingular.MessageChannel,
-    objectRecordId: settingsAccountsSelectedMessageChannel?.id,
-    recordGqlFields,
-  });
-
-  const { messageFolders = [] } = messageChannel ?? {};
+  const { messageFolders, loading } = useMyMessageFolders(
+    settingsAccountsSelectedMessageChannel?.id,
+  );
 
   const filteredMessageFolders = useMemo(() => {
     return messageFolders.filter((folder) =>
@@ -87,71 +81,102 @@ export const SettingsAccountsMessageFoldersCard = () => {
     );
   }, [messageFolders, search]);
 
-  const allFoldersToggled = useMemo(() => {
-    return filteredMessageFolders.every((folder) => folder.isSynced);
+  const folderTreeNodes = useMemo(() => {
+    return computeMessageFolderTree(filteredMessageFolders);
   }, [filteredMessageFolders]);
 
-  const handleToggleAllFolders = async (
-    messageFoldersToToggle: MessageFolder[],
-  ) => {
-    if (messageFoldersToToggle.length === 0) return;
+  const { allSynced, messageFolderIds, targetSyncState } = useMemo(
+    () => computeToggleAllFoldersState(messageFolders),
+    [messageFolders],
+  );
 
-    const allSynced = messageFoldersToToggle.every((folder) => folder.isSynced);
-    const targetSyncState = !allSynced;
+  const handleToggleAllFolders = async () => {
+    if (messageFolderIds.length === 0) {
+      return;
+    }
 
-    for (const folder of messageFoldersToToggle) {
-      await updateOneRecord({
-        idToUpdate: folder.id,
-        updateOneRecordInput: { isSynced: targetSyncState },
+    try {
+      await updateMessageFoldersSyncStatus({
+        messageFolderIds,
+        isSynced: targetSyncState,
       });
+    } catch (error) {
+      enqueueToast(getToastOptionsFromError({ error }));
     }
   };
 
-  const handleToggleFolder = async (messageFoldersToToggle: MessageFolder) => {
-    await updateOneRecord({
-      idToUpdate: messageFoldersToToggle.id,
-      updateOneRecordInput: {
-        isSynced: !messageFoldersToToggle.isSynced,
-      },
-    });
+  const handleToggleFolder = async (folderToToggle: MessageFolder) => {
+    const isSynced = !folderToToggle.isSynced;
+
+    try {
+      await updateMessageFoldersSyncStatus({
+        messageFolderIds: [folderToToggle.id],
+        isSynced,
+      });
+    } catch (error) {
+      enqueueToast(getToastOptionsFromError({ error }));
+    }
   };
 
-  if (!messageFolders || messageFolders.length === 0) {
+  if (loading) {
+    return (
+      <Section.Root>
+        <Table>
+          <SettingsMessageFoldersSkeletonLoader />
+        </Table>
+      </Section.Root>
+    );
+  }
+
+  if (messageFolders.length === 0) {
     return <SettingsMessageFoldersEmptyStateCard />;
   }
 
   return (
-    <Section>
+    <Section.Root>
       <Table>
-        <StyledSearchInput
-          placeholder={t`Search folders...`}
-          value={search}
-          onChange={setSearch}
-          instanceId={'message-folders-search'}
-        />
-        <StyledLabel>{t`Folders`}</StyledLabel>
+        <StyledSearchInputContainer>
+          <SettingsTextInput
+            placeholder={t`Search folders...`}
+            value={search}
+            onChange={setSearch}
+            instanceId={'message-folders-search'}
+          />
+        </StyledSearchInputContainer>
+        <StyledLabelContainer>
+          <Text size="xs" weight="semibold" color="light">{t`Folders`}</Text>
+        </StyledLabelContainer>
 
         <StyledSectionHeader>
-          <Label>{t`Toggle all folders`}</Label>
-          <StyledCheckboxCell>
+          <Text
+            size="xs"
+            weight="semibold"
+            color="light"
+          >{t`Toggle all folders`}</Text>
+          <TableCell
+            align="right"
+            padding={`0 ${themeCssVariables.spacing[1]} 0 ${themeCssVariables.spacing[2]}`}
+          >
             <Checkbox
-              checked={allFoldersToggled}
-              onChange={() => handleToggleAllFolders(messageFolders)}
-              size={CheckboxSize.Small}
+              checked={allSynced}
+              onCheckedChange={() => handleToggleAllFolders()}
+              size={'sm'}
             />
-          </StyledCheckboxCell>
+          </TableCell>
         </StyledSectionHeader>
 
-        <StyledTableRows>
-          {filteredMessageFolders?.map((folder) => (
-            <SettingsMessageFoldersTableRow
-              key={folder.id}
-              folder={folder}
-              onSyncToggle={() => handleToggleFolder(folder)}
-            />
-          ))}
-        </StyledTableRows>
+        <StyledFoldersContainer>
+          <StyledTreeList>
+            {folderTreeNodes.map((rootFolder) => (
+              <SettingsMessageFoldersTreeItem
+                key={rootFolder.folder.id}
+                folderTreeNode={rootFolder}
+                onToggleFolder={handleToggleFolder}
+              />
+            ))}
+          </StyledTreeList>
+        </StyledFoldersContainer>
       </Table>
-    </Section>
+    </Section.Root>
   );
 };

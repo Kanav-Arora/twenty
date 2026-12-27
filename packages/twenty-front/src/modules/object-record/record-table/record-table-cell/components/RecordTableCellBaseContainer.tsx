@@ -2,19 +2,18 @@ import { styled } from '@linaria/react';
 import { useContext, type ReactNode } from 'react';
 
 import { FieldContext } from '@/object-record/record-field/ui/contexts/FieldContext';
-import { useFieldFocus } from '@/object-record/record-field/ui/hooks/useFieldFocus';
 import { isFieldIdentifierDisplay } from '@/object-record/record-field/ui/meta-types/display/utils/isFieldIdentifierDisplay';
 import { RECORD_CHIP_CLICK_OUTSIDE_ID } from '@/object-record/record-table/constants/RecordChipClickOutsideId';
-import { RECORD_TABLE_ROW_HEIGHT } from '@/object-record/record-table/constants/RecordTableRowHeight';
-import { useRecordTableBodyContextOrThrow } from '@/object-record/record-table/contexts/RecordTableBodyContext';
+import { RECORD_TABLE_CELL_CONTENT_CLASS_NAME } from '@/object-record/record-table/constants/RecordTableCellContentClassName';
 import { RecordTableCellContext } from '@/object-record/record-table/contexts/RecordTableCellContext';
+import { useRecordTableRowContextOrThrow } from '@/object-record/record-table/contexts/RecordTableRowContext';
+import { useRecordTableContextOrThrow } from '@/object-record/record-table/contexts/RecordTableContext';
 import { useOpenRecordTableCellFromCell } from '@/object-record/record-table/record-table-cell/hooks/useOpenRecordTableCellFromCell';
-import { ThemeContext } from 'twenty-ui/theme';
+import { getRecordTableCellId } from '@/object-record/record-table/utils/getRecordTableCellId';
+import { useTheme } from 'twenty-ui/theme';
 
 const StyledBaseContainer = styled.div<{
-  fontColorExtraLight: string;
   fontColorMedium: string;
-  backgroundColorTransparentSecondary: string;
   backgroundColorSecondary: string;
   fontColorSecondary: string;
   isReadOnly: boolean;
@@ -23,30 +22,25 @@ const StyledBaseContainer = styled.div<{
   box-sizing: border-box;
   cursor: ${({ isReadOnly }) => (isReadOnly ? 'default' : 'pointer')};
   display: flex;
-  height: ${RECORD_TABLE_ROW_HEIGHT}px;
-  user-select: none;
-
+  height: 32px;
   position: relative;
 
-  &:hover {
-    ${(props) => {
-      if (!props.isReadOnly) return '';
+  user-select: none;
 
-      return `
-        outline: 1px solid ${props.fontColorMedium};
-        border-radius: 0px;
-        background-color: ${props.backgroundColorSecondary};
-        color: ${props.fontColorSecondary};
-        
-        svg {
-          color: ${props.fontColorSecondary};
-        }
-        
-        img {
-          opacity: 0.64;
-        }
-      `;
-    }}
+  @media (hover: hover) {
+    &:hover {
+      background-color: ${({ isReadOnly, backgroundColorSecondary }) =>
+        isReadOnly ? backgroundColorSecondary : 'unset'};
+      border-radius: ${({ isReadOnly }) => (isReadOnly ? '0px' : 'unset')};
+      color: ${({ isReadOnly, fontColorSecondary }) =>
+        isReadOnly ? fontColorSecondary : 'unset'};
+      outline: ${({ isReadOnly, fontColorMedium }) =>
+        isReadOnly ? `1px solid ${fontColorMedium}` : 'unset'};
+    }
+
+    &[data-read-only]:hover img {
+      opacity: 0.64;
+    }
   }
 `;
 
@@ -60,46 +54,34 @@ export const RecordTableCellBaseContainer = ({
     fieldDefinition,
     isLabelIdentifier,
   } = useContext(FieldContext);
-  const { setIsFocused } = useFieldFocus();
   const { openTableCell } = useOpenRecordTableCellFromCell();
-  const { theme } = useContext(ThemeContext);
+  const theme = useTheme();
 
-  const { cellPosition } = useContext(RecordTableCellContext);
+  const { columnIndex } = useContext(RecordTableCellContext);
+  const { recordId } = useRecordTableRowContextOrThrow();
+  const { recordTableId } = useRecordTableContextOrThrow();
 
   const isChipDisplay = isFieldIdentifierDisplay(
     fieldDefinition,
     isLabelIdentifier,
   );
-  const { onMoveHoverToCurrentCell } = useRecordTableBodyContextOrThrow();
-
-  const handleContainerMouseMove = () => {
-    setIsFocused(true);
-    onMoveHoverToCurrentCell(cellPosition);
-  };
-
-  const handleContainerMouseLeave = () => {
-    setIsFocused(false);
-  };
 
   const handleContainerClick = () => {
-    onMoveHoverToCurrentCell(cellPosition);
     openTableCell();
   };
 
   return (
     <StyledBaseContainer
-      onMouseLeave={handleContainerMouseLeave}
-      onMouseMove={handleContainerMouseMove}
+      className={RECORD_TABLE_CELL_CONTENT_CLASS_NAME}
       onClick={handleContainerClick}
-      backgroundColorTransparentSecondary={
-        theme.background.transparent.secondary
-      }
       backgroundColorSecondary={theme.background.secondary}
-      fontColorExtraLight={theme.font.color.extraLight}
       fontColorSecondary={theme.font.color.secondary}
       fontColorMedium={theme.border.color.medium}
       isReadOnly={isReadOnly ?? false}
-      id={`record-table-cell-${cellPosition.column}-${cellPosition.row}`}
+      data-read-only={isReadOnly || undefined}
+      id={getRecordTableCellId({ recordTableId, columnIndex, recordId })}
+      data-record-table-col={columnIndex}
+      data-record-table-record-id={recordId}
       data-click-outside-id={
         isChipDisplay ? RECORD_CHIP_CLICK_OUTSIDE_ID : undefined
       }

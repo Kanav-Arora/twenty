@@ -1,19 +1,18 @@
 import { type Form } from '@/auth/sign-in-up/hooks/useSignInUpForm';
-import { SignInUpMode } from '@/auth/types/signInUpMode';
+import { SignInUpMode } from '@/auth/types/SignInUpMode';
 import { SettingsTextInput } from '@/ui/input/components/SettingsTextInput';
-import { useTheme } from '@emotion/react';
-import styled from '@emotion/styled';
+import { styled } from '@linaria/react';
 import { useLingui } from '@lingui/react/macro';
 import { motion } from 'framer-motion';
 import { Controller, useFormContext } from 'react-hook-form';
-import { StyledText } from 'twenty-ui/display';
+import { themeCssVariables } from 'twenty-ui/theme';
 
 const StyledFullWidthMotionDiv = styled(motion.div)`
   width: 100%;
 `;
 
 const StyledInputContainer = styled.div`
-  margin-bottom: ${({ theme }) => theme.spacing(3)};
+  margin-bottom: ${themeCssVariables.spacing[3]};
 `;
 
 export const SignInUpPasswordField = ({
@@ -24,7 +23,6 @@ export const SignInUpPasswordField = ({
   signInUpMode: SignInUpMode;
 }) => {
   const { t } = useLingui();
-  const theme = useTheme();
   const form = useFormContext<Form>();
 
   return (
@@ -50,18 +48,21 @@ export const SignInUpPasswordField = ({
               autoFocus
               value={value}
               type="password"
-              placeholder="Password"
+              placeholder={
+                signInUpMode === SignInUpMode.SignUp
+                  ? t`Create a password`
+                  : t`Password`
+              }
               onBlur={onBlur}
               onChange={onChange}
               error={showErrors ? error?.message : undefined}
+              hint={
+                signInUpMode === SignInUpMode.SignUp
+                  ? t`At least 8 characters long.`
+                  : undefined
+              }
               fullWidth
             />
-            {signInUpMode === SignInUpMode.SignUp && (
-              <StyledText
-                text={t`At least 8 characters long.`}
-                color={theme.font.color.secondary}
-              />
-            )}
           </StyledInputContainer>
         )}
       />

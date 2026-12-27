@@ -1,34 +1,40 @@
+import { useStore } from 'jotai';
+import { useCallback } from 'react';
+
 import { useObjectMetadataItem } from '@/object-metadata/hooks/useObjectMetadataItem';
 import { useLazyFindManyRecords } from '@/object-record/hooks/useLazyFindManyRecords';
-import { useRecordsFieldVisibleGqlFields } from '@/object-record/record-field/hooks/useRecordsFieldVisibleGqlFields';
-
+import { useRelevantRecordsGqlFields } from '@/object-record/record-field/hooks/useRelevantRecordsGqlFields';
+import { useRecordIndexContextOrThrow } from '@/object-record/record-index/contexts/RecordIndexContext';
 import { useFindManyRecordIndexTableParams } from '@/object-record/record-index/hooks/useFindManyRecordIndexTableParams';
-import { recordIndexAllRecordIdsComponentSelector } from '@/object-record/record-index/states/selectors/recordIndexAllRecordIdsComponentSelector';
+import { recordIndexRecordIdsByGroupComponentFamilyState } from '@/object-record/record-index/states/recordIndexRecordIdsByGroupComponentFamilyState';
+import { NO_RECORD_GROUP_FAMILY_KEY } from '@/object-record/record-index/states/selectors/recordIndexAllRecordIdsComponentSelector';
+import { useAllocateRowSlots } from '@/object-record/record-table/virtualization/hooks/useAllocateRowSlots';
 import { useTriggerFetchPages } from '@/object-record/record-table/virtualization/hooks/useTriggerFetchPages';
-import { dataLoadingStatusByRealIndexComponentFamilyState } from '@/object-record/record-table/virtualization/states/dataLoadingStatusByRealIndexComponentFamilyState';
-import { dataPagesLoadedComponentState } from '@/object-record/record-table/virtualization/states/dataPagesLoadedComponentState';
-import { recordIdByRealIndexComponentFamilyState } from '@/object-record/record-table/virtualization/states/recordIdByRealIndexComponentFamilyState';
-import { tableHasAnyFilterOrSortComponentSelector } from '@/object-record/record-table/virtualization/states/tableHasAnyFilterOrSortComponentSelector';
-import { totalNumberOfRecordsToVirtualizeComponentState } from '@/object-record/record-table/virtualization/states/totalNumberOfRecordsToVirtualizeComponentState';
-import { type ObjectOperation } from '@/object-record/states/objectOperationsByObjectNameSingularFamilyState';
-import { useRecoilComponentCallbackState } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentCallbackState';
-import { useRecoilComponentFamilyCallbackState } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentFamilyCallbackState';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
-import { getSnapshotValue } from '@/ui/utilities/state/utils/getSnapshotValue';
-import { useCallback } from 'react';
-import { useRecoilCallback } from 'recoil';
+import { lastScrollPositionComponentState } from '@/object-record/record-table/virtualization/states/lastScrollPositionComponentState';
+import { totalNumberOfRowsComponentState } from '@/object-record/record-table/virtualization/states/totalNumberOfRowsComponentState';
+import { keepRecordIdsInRowIndexRange } from '@/object-record/record-table/virtualization/utils/keepRecordIdsInRowIndexRange';
+import { getVirtualizationOverscanWindow } from '@/object-record/record-table/virtualization/utils/getVirtualizationOverscanWindow';
+import { useScrollWrapperHTMLElement } from '@/ui/utilities/scroll/hooks/useScrollWrapperHTMLElement';
+import { useAtomComponentFamilyStateCallbackState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentFamilyStateCallbackState';
+import { useAtomComponentStateCallbackState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateCallbackState';
+import { isDefined } from 'twenty-shared/utils';
+import { sleep } from '~/utils/sleep';
 
 export const useResetVirtualizationBecauseDataChanged = (
   objectNameSingular: string,
 ) => {
+  const store = useStore();
+  const { recordLimit } = useRecordIndexContextOrThrow();
+
   const { objectMetadataItem } = useObjectMetadataItem({
     objectNameSingular,
   });
 
+  const { getScrollWrapperElement } = useScrollWrapperHTMLElement();
+
   const params = useFindManyRecordIndexTableParams(objectNameSingular);
 
-  // TODO: we could optimize this by using an aggregate or using only id: true in recordGqlFields
-  const recordGqlFields = useRecordsFieldVisibleGqlFields({
+  const recordGqlFields = useRelevantRecordsGqlFields({
     objectMetadataItem,
   });
 
@@ -39,101 +45,68 @@ export const useResetVirtualizationBecauseDataChanged = (
     limit: 1,
   });
 
-  const totalNumberOfRecordsToVirtualizeCallbackState =
-    useRecoilComponentCallbackState(
-      totalNumberOfRecordsToVirtualizeComponentState,
-    );
-
-  const dataPagesLoadedCallbackState = useRecoilComponentCallbackState(
-    dataPagesLoadedComponentState,
+  const totalNumberOfRowsCallbackState = useAtomComponentStateCallbackState(
+    totalNumberOfRowsComponentState,
   );
 
-  const recordIdByRealIndexCallbackState =
-    useRecoilComponentFamilyCallbackState(
-      recordIdByRealIndexComponentFamilyState,
-    );
-
-  const dataLoadingStatusByRealIndexCallbackState =
-    useRecoilComponentCallbackState(
-      dataLoadingStatusByRealIndexComponentFamilyState,
-    );
-
-  const recordIndexAllRecordIdsSelector = useRecoilComponentCallbackState(
-    recordIndexAllRecordIdsComponentSelector,
+  const lastScrollPositionCallbackState = useAtomComponentStateCallbackState(
+    lastScrollPositionComponentState,
   );
+
+  const recordIdsByGroupCallbackState =
+    useAtomComponentFamilyStateCallbackState(
+      recordIndexRecordIdsByGroupComponentFamilyState,
+    );
+
+  const { allocateRowSlots } = useAllocateRowSlots();
 
   const { triggerFetchPagesWithoutDebounce } = useTriggerFetchPages();
 
-  const resetVirtualization = useRecoilCallback(
-    ({ set, snapshot }) =>
-      async () => {
-        const { totalCount } = await findManyRecordsLazy();
+  const resetVirtualizationBecauseDataChanged = useCallback(async () => {
+    const { totalCount: unboundedTotalCount } = await findManyRecordsLazy();
 
-        const currentRecordIds = getSnapshotValue(
-          snapshot,
-          recordIndexAllRecordIdsSelector,
-        );
+    const totalCount = isDefined(recordLimit)
+      ? Math.min(unboundedTotalCount, recordLimit)
+      : unboundedTotalCount;
 
-        for (const [index] of currentRecordIds.entries()) {
-          set(
-            dataLoadingStatusByRealIndexCallbackState({
-              realIndex: index,
-            }),
-            null,
-          );
+    const { firstRowIndexInOverscanWindow, lastRowIndexInOverscanWindow } =
+      getVirtualizationOverscanWindow({
+        scrollPosition: store.get(lastScrollPositionCallbackState),
+        scrollWrapperHeight:
+          getScrollWrapperElement().scrollWrapperElement?.clientHeight ?? 0,
+        totalNumberOfRows: store.get(totalNumberOfRowsCallbackState) ?? 0,
+      });
 
-          set(
-            recordIdByRealIndexCallbackState({
-              realIndex: index,
-            }),
-            null,
-          );
-        }
+    const recordIdsCallbackState = recordIdsByGroupCallbackState(
+      NO_RECORD_GROUP_FAMILY_KEY,
+    );
 
-        set(
-          recordIndexAllRecordIdsSelector,
-          currentRecordIds.slice(0, totalCount),
-        );
-        set(dataPagesLoadedCallbackState, []);
-        set(totalNumberOfRecordsToVirtualizeCallbackState, totalCount);
-      },
-    [
-      dataPagesLoadedCallbackState,
-      recordIdByRealIndexCallbackState,
-      dataLoadingStatusByRealIndexCallbackState,
-      recordIndexAllRecordIdsSelector,
-      findManyRecordsLazy,
-      totalNumberOfRecordsToVirtualizeCallbackState,
-    ],
-  );
+    store.set(
+      recordIdsCallbackState,
+      keepRecordIdsInRowIndexRange({
+        recordIdsByRowIndex: store.get(recordIdsCallbackState),
+        firstRowIndex: firstRowIndexInOverscanWindow,
+        lastRowIndex: Math.min(lastRowIndexInOverscanWindow, totalCount - 1),
+      }),
+    );
+    store.set(totalNumberOfRowsCallbackState, totalCount);
 
-  const tableHasAnyFilterOrSort = useRecoilComponentValue(
-    tableHasAnyFilterOrSortComponentSelector,
-  );
+    allocateRowSlots();
 
-  const resetVirtualizationBecauseDataChanged = useCallback(
-    async (objectOperation: ObjectOperation) => {
-      if (!objectOperation.data.type.startsWith('update')) {
-        await resetVirtualization();
+    await sleep(50);
 
-        await triggerFetchPagesWithoutDebounce();
-      } else {
-        if (tableHasAnyFilterOrSort) {
-          await resetVirtualization();
+    await triggerFetchPagesWithoutDebounce({ shouldRefetchLoadedPages: true });
+  }, [
+    allocateRowSlots,
+    findManyRecordsLazy,
+    recordLimit,
+    lastScrollPositionCallbackState,
+    recordIdsByGroupCallbackState,
+    getScrollWrapperElement,
+    store,
+    totalNumberOfRowsCallbackState,
+    triggerFetchPagesWithoutDebounce,
+  ]);
 
-          await triggerFetchPagesWithoutDebounce();
-        }
-      }
-    },
-    [
-      resetVirtualization,
-      triggerFetchPagesWithoutDebounce,
-      tableHasAnyFilterOrSort,
-    ],
-  );
-
-  return {
-    resetVirtualizationBecauseDataChanged,
-    resetVirtualization,
-  };
+  return { resetVirtualizationBecauseDataChanged };
 };

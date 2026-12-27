@@ -1,10 +1,13 @@
-import { type IconComponent } from 'twenty-ui/display';
-import { type PermissionFlagType } from '~/generated-metadata/graphql';
+import { type IconComponent } from 'twenty-ui/icon';
 
 export type SettingsRolePermissionsSettingPermission = {
-  key: PermissionFlagType;
-  name: string;
+  universalIdentifier: string;
+  applicationId: string;
+  permissionType: string;
+  label: string;
   description: string;
   Icon: IconComponent;
-  isToolPermission?: boolean;
+  isRelevantForUsers: boolean;
+  isRelevantForAgents: boolean;
+  isRelevantForApiKeys: boolean;
 };

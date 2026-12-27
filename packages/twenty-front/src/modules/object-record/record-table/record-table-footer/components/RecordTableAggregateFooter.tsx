@@ -1,54 +1,52 @@
-import styled from '@emotion/styled';
+import { styled } from '@linaria/react';
 
+import {
+  RECORD_TABLE_CHECKBOX_WIDTH_CSS_VAR,
+  RECORD_TABLE_DRAG_DROP_WIDTH_CSS_VAR,
+} from '@/object-record/record-table/components/RecordTableStyleWrapper';
 import { RECORD_TABLE_COLUMN_ADD_COLUMN_BUTTON_WIDTH } from '@/object-record/record-table/constants/RecordTableColumnAddColumnButtonWidth';
-import { RECORD_TABLE_COLUMN_CHECKBOX_WIDTH } from '@/object-record/record-table/constants/RecordTableColumnCheckboxWidth';
-import { RECORD_TABLE_COLUMN_DRAG_AND_DROP_WIDTH } from '@/object-record/record-table/constants/RecordTableColumnDragAndDropWidth';
 import { RECORD_TABLE_COLUMN_LAST_EMPTY_COLUMN_WIDTH_CLASS_NAME } from '@/object-record/record-table/constants/RecordTableColumnLastEmptyColumnWidthClassName';
 import { TABLE_Z_INDEX } from '@/object-record/record-table/constants/TableZIndex';
 import { useRecordTableContextOrThrow } from '@/object-record/record-table/contexts/RecordTableContext';
 import { RecordTableAggregateFooterCell } from '@/object-record/record-table/record-table-footer/components/RecordTableAggregateFooterCell';
 import { RecordTableColumnAggregateFooterCellContext } from '@/object-record/record-table/record-table-footer/components/RecordTableColumnAggregateFooterCellContext';
-import { isDefined } from 'twenty-shared/utils';
+import { useAggregateRecordsForRecordTableFooter } from '@/object-record/record-table/record-table-footer/hooks/useAggregateRecordsForRecordTableFooter';
+import { themeCssVariables } from 'twenty-ui/theme';
+import { useIsMobile } from 'twenty-ui/utilities';
 
-const StyledPlaceholderDragAndDropFooterCell = styled.div<{
-  isTableWithGroups: boolean;
-}>`
-  background-color: ${({ theme }) => theme.background.primary};
-  width: ${RECORD_TABLE_COLUMN_DRAG_AND_DROP_WIDTH +
-  RECORD_TABLE_COLUMN_CHECKBOX_WIDTH}px;
-  position: sticky;
-  left: 0px;
+const StyledPlaceholderDragAndDropFooterCell = styled.div`
+  background-color: ${themeCssVariables.background.primary};
   bottom: 0;
+  inset-inline-start: 0px;
+  position: sticky;
+  width: calc(
+    var(${RECORD_TABLE_DRAG_DROP_WIDTH_CSS_VAR}) +
+      var(${RECORD_TABLE_CHECKBOX_WIDTH_CSS_VAR})
+  );
 
-  z-index: ${({ isTableWithGroups }) =>
-    isTableWithGroups
-      ? TABLE_Z_INDEX.footer.tableWithGroups.stickyColumn
-      : TABLE_Z_INDEX.footer.tableWithoutGroups.stickyColumn};
+  z-index: ${TABLE_Z_INDEX.footer.stickyColumn};
 `;
 
-const StyledPlaceholderAddButtonPlaceholderFooterCell = styled.div<{
-  isTableWithGroups: boolean;
-}>`
-  background-color: ${({ theme }) => theme.background.primary};
+const StyledPlaceholderAddButtonPlaceholderFooterCell = styled.div`
+  background-color: ${themeCssVariables.background.primary};
+  bottom: 0;
+  position: sticky;
   width: ${RECORD_TABLE_COLUMN_ADD_COLUMN_BUTTON_WIDTH}px;
-  position: sticky;
-  bottom: 0;
-  z-index: ${({ isTableWithGroups }) =>
-    isTableWithGroups
-      ? TABLE_Z_INDEX.footer.tableWithGroups.default
-      : TABLE_Z_INDEX.footer.tableWithoutGroups.default};
+  z-index: ${TABLE_Z_INDEX.footer.default};
 `;
 
-const StyledPlaceholderLastColumnEmptyFooterCell = styled.div<{
-  isTableWithGroups: boolean;
-}>`
-  background-color: ${({ theme }) => theme.background.primary};
-  position: sticky;
+const StyledPlaceholderLastColumnEmptyFooterCell = styled.div`
+  background-color: ${themeCssVariables.background.primary};
   bottom: 0;
-  z-index: ${({ isTableWithGroups }) =>
-    isTableWithGroups
-      ? TABLE_Z_INDEX.footer.tableWithGroups.default
-      : TABLE_Z_INDEX.footer.tableWithoutGroups.default};
+  position: sticky;
+  z-index: ${TABLE_Z_INDEX.footer.default};
+`;
+
+const StyledAggregateFooterContainer = styled.div`
+  bottom: 0;
+  display: flex;
+  position: sticky;
+  z-index: ${TABLE_Z_INDEX.footer.default};
 `;
 
 export const RecordTableAggregateFooter = ({
@@ -56,22 +54,38 @@ export const RecordTableAggregateFooter = ({
 }: {
   currentRecordGroupId?: string;
 }) => {
-  const { visibleRecordFields } = useRecordTableContextOrThrow();
+  const isMobile = useIsMobile();
 
-  const isTableWithGroups = isDefined(currentRecordGroupId);
+  if (isMobile) {
+    return null;
+  }
 
   return (
-    <>
-      <StyledPlaceholderDragAndDropFooterCell
-        isTableWithGroups={isTableWithGroups}
-      />
+    <RecordTableAggregateFooterContent
+      currentRecordGroupId={currentRecordGroupId}
+    />
+  );
+};
+
+const RecordTableAggregateFooterContent = ({
+  currentRecordGroupId,
+}: {
+  currentRecordGroupId?: string;
+}) => {
+  const { visibleRecordFields } = useRecordTableContextOrThrow();
+  const { getColumnAggregate } = useAggregateRecordsForRecordTableFooter();
+
+  return (
+    <StyledAggregateFooterContainer>
+      <StyledPlaceholderDragAndDropFooterCell />
       {visibleRecordFields.map((recordField, index) => {
         return (
           <RecordTableColumnAggregateFooterCellContext.Provider
-            key={`${recordField.fieldMetadataItemId}${currentRecordGroupId ? '-' + currentRecordGroupId : ''}`}
+            key={`${recordField.id}${currentRecordGroupId ? '-' + currentRecordGroupId : ''}`}
             value={{
               viewFieldId: recordField.id || '',
               fieldMetadataId: recordField.fieldMetadataItemId,
+              aggregate: getColumnAggregate(recordField.id),
             }}
           >
             <RecordTableAggregateFooterCell
@@ -81,13 +95,10 @@ export const RecordTableAggregateFooter = ({
           </RecordTableColumnAggregateFooterCellContext.Provider>
         );
       })}
-      <StyledPlaceholderAddButtonPlaceholderFooterCell
-        isTableWithGroups={isTableWithGroups}
-      />
+      <StyledPlaceholderAddButtonPlaceholderFooterCell />
       <StyledPlaceholderLastColumnEmptyFooterCell
-        isTableWithGroups={isTableWithGroups}
         className={RECORD_TABLE_COLUMN_LAST_EMPTY_COLUMN_WIDTH_CLASS_NAME}
       />
-    </>
+    </StyledAggregateFooterContainer>
   );
 };

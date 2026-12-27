@@ -1,32 +1,20 @@
 import { Module } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
 
-import { AiModule } from 'src/engine/core-modules/ai/ai.module';
-import { UserWorkspaceModule } from 'src/engine/core-modules/user-workspace/user-workspace.module';
-import { AgentEntity } from 'src/engine/metadata-modules/agent/agent.entity';
-import { RoleTargetsEntity } from 'src/engine/metadata-modules/role/role-targets.entity';
-import { UserRoleModule } from 'src/engine/metadata-modules/user-role/user-role.module';
-import { ScopedWorkspaceContextFactory } from 'src/engine/twenty-orm/factories/scoped-workspace-context.factory';
-import { WorkflowExecutionContextService } from 'src/modules/workflow/workflow-executor/services/workflow-execution-context.service';
-import { AiAgentExecutorService } from 'src/modules/workflow/workflow-executor/workflow-actions/ai-agent/services/ai-agent-executor.service';
+import { AiAgentExecutionModule } from 'src/engine/metadata-modules/ai/ai-agent-execution/ai-agent-execution.module';
+import { WorkflowExecutionContextModule } from 'src/modules/workflow/workflow-executor/services/workflow-execution-context.module';
+import { WorkflowAgentConversationModule } from 'src/modules/workflow/workflow-executor/workflow-actions/ai-agent/workflow-agent-conversation.module';
 import { WorkflowRunModule } from 'src/modules/workflow/workflow-runner/workflow-run/workflow-run.module';
 
 import { AiAgentWorkflowAction } from './ai-agent.workflow-action';
 
 @Module({
   imports: [
-    AiModule,
-    TypeOrmModule.forFeature([AgentEntity, RoleTargetsEntity]),
+    WorkflowExecutionContextModule,
+    AiAgentExecutionModule,
     WorkflowRunModule,
-    UserWorkspaceModule,
-    UserRoleModule,
+    WorkflowAgentConversationModule,
   ],
-  providers: [
-    ScopedWorkspaceContextFactory,
-    WorkflowExecutionContextService,
-    AiAgentWorkflowAction,
-    AiAgentExecutorService,
-  ],
+  providers: [AiAgentWorkflowAction],
   exports: [AiAgentWorkflowAction],
 })
 export class AiAgentActionModule {}

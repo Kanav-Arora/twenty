@@ -1,15 +1,21 @@
-import { type DataSource } from 'typeorm';
+import { type QueryRunner } from 'typeorm';
 
 import { API_KEY_DATA_SEED_IDS } from 'src/engine/workspace-manager/dev-seeder/data/constants/api-key-data-seeds.constant';
 
 const tableName = 'apiKey';
 
-export const seedApiKeys = async (
-  dataSource: DataSource,
-  schemaName: string,
-  workspaceId: string,
-) => {
-  await dataSource
+type SeedApiKeysArgs = {
+  queryRunner: QueryRunner;
+  schemaName: string;
+  workspaceId: string;
+};
+
+export const seedApiKeys = async ({
+  queryRunner,
+  schemaName,
+  workspaceId,
+}: SeedApiKeysArgs) => {
+  await queryRunner.manager
     .createQueryBuilder()
     .insert()
     .into(`${schemaName}.${tableName}`, [
@@ -23,7 +29,9 @@ export const seedApiKeys = async (
       {
         id: API_KEY_DATA_SEED_IDS.ID_1,
         name: 'My api key',
-        expiresAt: '2025-12-31T23:59:59.000Z',
+        expiresAt: new Date(
+          Date.now() + 1000 * 60 * 60 * 24 * 365 * 100,
+        ).toISOString(),
         workspaceId: workspaceId,
       },
     ])

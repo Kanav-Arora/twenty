@@ -1,24 +1,7 @@
-import { jwtDecode } from 'jwt-decode';
-import { selector } from 'recoil';
-import { isDefined } from 'twenty-shared/utils';
-import { tokenPairState } from './tokenPairState';
+import { currentUserWorkspaceState } from '@/auth/states/currentUserWorkspaceState';
+import { createAtomSelector } from '@/ui/utilities/state/jotai/utils/createAtomSelector';
 
-export const isImpersonatingState = selector<boolean>({
+export const isImpersonatingState = createAtomSelector<boolean>({
   key: 'isImpersonatingState',
-  get: ({ get }) => {
-    const tokenPair = get(tokenPairState);
-
-    if (!isDefined(tokenPair?.accessOrWorkspaceAgnosticToken?.token)) {
-      return false;
-    }
-
-    try {
-      const decodedToken = jwtDecode<{ isImpersonating: boolean }>(
-        tokenPair.accessOrWorkspaceAgnosticToken.token,
-      );
-      return decodedToken?.isImpersonating ?? false;
-    } catch {
-      return false;
-    }
-  },
+  get: ({ get }) => get(currentUserWorkspaceState)?.isImpersonating === true,
 });

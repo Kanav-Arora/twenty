@@ -1,27 +1,40 @@
-import { Tag } from 'twenty-ui/components';
-import { getItemTagInfo } from '@/settings/data-model/utils/getItemTagInfo';
+import { AppChip } from '@/applications/components/AppChip';
+import { Avatar, Chip } from 'twenty-ui/primitives/data-display';
+import { isDefined } from 'twenty-shared/utils';
+import { useLingui } from '@lingui/react/macro';
 
 type SettingsItemTypeTagProps = {
   item: {
-    isCustom?: boolean;
     isRemote?: boolean;
     applicationId?: string | null;
   };
-  className?: string;
 };
 
 export const SettingsItemTypeTag = ({
-  className,
-  item: { isCustom, isRemote, applicationId },
+  item: { isRemote, applicationId },
 }: SettingsItemTypeTagProps) => {
-  const itemTagInfo = getItemTagInfo({ isCustom, isRemote, applicationId });
+  const { t } = useLingui();
+  if (isDefined(applicationId)) {
+    return <AppChip applicationId={applicationId} />;
+  }
+
+  if (!isRemote) {
+    return null;
+  }
 
   return (
-    <Tag
-      className={className}
-      color={itemTagInfo.labelColor}
-      text={itemTagInfo.labelText}
-      weight="medium"
-    />
+    <Chip
+      variant="plain"
+      color="primary"
+      startElement={
+        <Avatar
+          shape="square"
+          variant="outline"
+          size="sm"
+          name={t`Remote`}
+          colorSeed="Remote"
+        />
+      }
+    >{t`Remote`}</Chip>
   );
 };

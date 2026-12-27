@@ -1,6 +1,7 @@
 import { SEARCH_QUERY } from '@/command-menu/graphql/queries/search';
 import { useApolloCoreClient } from '@/object-metadata/hooks/useApolloCoreClient';
-import { type ObjectMetadataItem } from '@/object-metadata/types/ObjectMetadataItem';
+import { useObjectMetadataItems } from '@/object-metadata/hooks/useObjectMetadataItems';
+import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
 import { useObjectPermissions } from '@/object-record/hooks/useObjectPermissions';
 import { usePerformCombinedFindManyRecords } from '@/object-record/multiple-objects/hooks/usePerformCombinedFindManyRecords';
 import { multipleRecordPickerIsLoadingComponentState } from '@/object-record/record-picker/multiple-record-picker/states/multipleRecordPickerIsLoadingComponentState';
@@ -9,19 +10,29 @@ import { multipleRecordPickerPickableMorphItemsComponentState } from '@/object-r
 import { multipleRecordPickerSearchFilterComponentState } from '@/object-record/record-picker/multiple-record-picker/states/multipleRecordPickerSearchFilterComponentState';
 import { multipleRecordPickerSearchableObjectMetadataItemsComponentState } from '@/object-record/record-picker/multiple-record-picker/states/multipleRecordPickerSearchableObjectMetadataItemsComponentState';
 import { searchRecordStoreFamilyState } from '@/object-record/record-picker/multiple-record-picker/states/searchRecordStoreComponentFamilyState';
+import { getPickedRecordsObjectMetadataItems } from '@/object-record/record-picker/multiple-record-picker/utils/getPickedRecordsObjectMetadataItems';
 import { sortMorphItems } from '@/object-record/record-picker/multiple-record-picker/utils/sortMorphItems';
 import { type RecordPickerPickableMorphItem } from '@/object-record/record-picker/types/RecordPickerPickableMorphItem';
-import { getObjectPermissionsFromMapByObjectMetadataId } from '@/settings/roles/role-permissions/objects-permissions/utils/getObjectPermissionsFromMapByObjectMetadataId';
+import { getObjectPermissionsForObject } from '@/object-metadata/utils/getObjectPermissionsForObject';
 import { type ApolloClient } from '@apollo/client';
 import { isNonEmptyArray } from '@sniptt/guards';
-import { useRecoilCallback } from 'recoil';
-import { capitalize, isDefined } from 'twenty-shared/utils';
-import { type SearchRecord } from '~/generated-metadata/graphql';
-import { type SearchResultEdge } from '~/generated/graphql';
+import { useStore } from 'jotai';
+import { useCallback } from 'react';
+import {
+  canAccessThroughAllRecordsOrRlsPermission,
+  capitalize,
+  isDefined,
+} from 'twenty-shared/utils';
+import {
+  type ObjectRecordFilterInput,
+  type SearchRecord,
+  type SearchResultEdge,
+} from '~/generated/graphql';
 
 const MULTIPLE_RECORD_PICKER_PAGE_SIZE = 30;
 
 export const useMultipleRecordPickerPerformSearch = () => {
+  const store = useStore();
   const apolloCoreClient = useApolloCoreClient();
 
   const { performCombinedFindManyRecords } =
@@ -29,40 +40,36 @@ export const useMultipleRecordPickerPerformSearch = () => {
 
   const { objectPermissionsByObjectMetadataId } = useObjectPermissions();
 
-  const performSearch = useRecoilCallback(
-    ({ snapshot, set }) =>
-      async ({
-        multipleRecordPickerInstanceId,
-        forceSearchFilter = '',
-        forceSearchableObjectMetadataItems = [],
-        forcePickableMorphItems = [],
-        loadMore = false,
-      }: {
-        multipleRecordPickerInstanceId: string;
-        forceSearchFilter?: string;
-        forceSearchableObjectMetadataItems?: ObjectMetadataItem[];
-        forcePickableMorphItems?: RecordPickerPickableMorphItem[];
-        loadMore?: boolean;
-      }) => {
-        const { getLoadable } = snapshot;
+  const { objectMetadataItems } = useObjectMetadataItems();
 
-        const paginationState = getLoadable(
-          multipleRecordPickerPaginationState.atomFamily({
-            instanceId: multipleRecordPickerInstanceId,
-          }),
-        ).getValue();
+  const performSearch = useCallback(
+    async ({
+      multipleRecordPickerInstanceId,
+      forceSearchFilter = '',
+      forceSearchableObjectMetadataItems = [],
+      forcePickableMorphItems = [],
+      loadMore = false,
+    }: {
+      multipleRecordPickerInstanceId: string;
+      forceSearchFilter?: string;
+      forceSearchableObjectMetadataItems?: EnrichedObjectMetadataItem[];
+      forcePickableMorphItems?: RecordPickerPickableMorphItem[];
+      loadMore?: boolean;
+    }) => {
+      const atomFamilyKey = { instanceId: multipleRecordPickerInstanceId };
 
-        set(
-          multipleRecordPickerIsLoadingComponentState.atomFamily({
-            instanceId: multipleRecordPickerInstanceId,
-          }),
-          true,
-        );
+      const paginationState = store.get(
+        multipleRecordPickerPaginationState.atomFamily(atomFamilyKey),
+      );
 
-        set(
-          multipleRecordPickerPaginationState.atomFamily({
-            instanceId: multipleRecordPickerInstanceId,
-          }),
+      store.set(
+        multipleRecordPickerIsLoadingComponentState.atomFamily(atomFamilyKey),
+        true,
+      );
+
+      try {
+        store.set(
+          multipleRecordPickerPaginationState.atomFamily(atomFamilyKey),
           {
             ...paginationState,
             endCursor: loadMore ? paginationState.endCursor : null,
@@ -70,30 +77,30 @@ export const useMultipleRecordPickerPerformSearch = () => {
           },
         );
 
-        const recordPickerSearchFilter = getLoadable(
-          multipleRecordPickerSearchFilterComponentState.atomFamily({
-            instanceId: multipleRecordPickerInstanceId,
-          }),
-        ).getValue();
+        const recordPickerSearchFilter = store.get(
+          multipleRecordPickerSearchFilterComponentState.atomFamily(
+            atomFamilyKey,
+          ),
+        );
 
         const searchFilter = forceSearchFilter ?? recordPickerSearchFilter;
 
-        const recordPickerSearchableObjectMetadataItems = getLoadable(
+        const recordPickerSearchableObjectMetadataItems = store.get(
           multipleRecordPickerSearchableObjectMetadataItemsComponentState.atomFamily(
-            { instanceId: multipleRecordPickerInstanceId },
+            atomFamilyKey,
           ),
-        ).getValue();
+        );
 
         const searchableObjectMetadataItems =
           forceSearchableObjectMetadataItems.length > 0
             ? forceSearchableObjectMetadataItems
             : recordPickerSearchableObjectMetadataItems;
 
-        const recordPickerPickableMorphItems = getLoadable(
-          multipleRecordPickerPickableMorphItemsComponentState.atomFamily({
-            instanceId: multipleRecordPickerInstanceId,
-          }),
-        ).getValue();
+        const recordPickerPickableMorphItems = store.get(
+          multipleRecordPickerPickableMorphItemsComponentState.atomFamily(
+            atomFamilyKey,
+          ),
+        );
 
         const pickableMorphItems =
           forcePickableMorphItems.length > 0
@@ -103,14 +110,24 @@ export const useMultipleRecordPickerPerformSearch = () => {
           ({ isSelected }) => isSelected,
         );
 
+        const isReadable = (objectMetadataItem: EnrichedObjectMetadataItem) =>
+          canAccessThroughAllRecordsOrRlsPermission({
+            objectRecordsPermissions: getObjectPermissionsForObject(
+              objectPermissionsByObjectMetadataId,
+              objectMetadataItem.id,
+            ),
+            operationType: 'read',
+          });
+
         const filteredSearchableObjectMetadataItems =
-          searchableObjectMetadataItems.filter(
-            (objectMetadataItem) =>
-              getObjectPermissionsFromMapByObjectMetadataId({
-                objectPermissionsByObjectMetadataId,
-                objectMetadataId: objectMetadataItem.id,
-              }).canReadObjectRecords === true,
-          );
+          searchableObjectMetadataItems.filter(isReadable);
+
+        const pickedRecordsObjectMetadataItems =
+          getPickedRecordsObjectMetadataItems({
+            searchableObjectMetadataItems,
+            pickedMorphItems: selectedPickableMorphItems,
+            objectMetadataItems,
+          }).filter(isReadable);
 
         const [
           searchRecordsFilteredOnPickedRecords,
@@ -120,17 +137,18 @@ export const useMultipleRecordPickerPerformSearch = () => {
           client: apolloCoreClient,
           searchFilter,
           searchableObjectMetadataItems: filteredSearchableObjectMetadataItems,
+          pickedRecordsObjectMetadataItems,
           pickedRecordIds: selectedPickableMorphItems.map(
             ({ recordId }) => recordId,
           ),
           after: loadMore ? paginationState.endCursor : null,
         });
 
-        const existingMorphItems = getLoadable(
-          multipleRecordPickerPickableMorphItemsComponentState.atomFamily({
-            instanceId: multipleRecordPickerInstanceId,
-          }),
-        ).getValue();
+        const existingMorphItems = store.get(
+          multipleRecordPickerPickableMorphItemsComponentState.atomFamily(
+            atomFamilyKey,
+          ),
+        );
 
         const allPickedItems = [
           ...existingMorphItems.filter(({ isSelected }) => isSelected),
@@ -226,7 +244,7 @@ export const useMultipleRecordPickerPerformSearch = () => {
               isMatchingSearchFilter: true,
               isSelected: true,
               objectMetadataId:
-                searchableObjectMetadataItems.find(
+                pickedRecordsObjectMetadataItems.find(
                   (objectMetadata) =>
                     objectMetadata.nameSingular === objectNameSingular,
                 )?.id ?? '',
@@ -238,7 +256,7 @@ export const useMultipleRecordPickerPerformSearch = () => {
               isMatchingSearchFilter: true,
               isSelected: false,
               objectMetadataId:
-                searchableObjectMetadataItems.find(
+                pickedRecordsObjectMetadataItems.find(
                   (objectMetadata) =>
                     objectMetadata.nameSingular === objectNameSingular,
                 )?.id ?? '',
@@ -266,10 +284,10 @@ export const useMultipleRecordPickerPerformSearch = () => {
           ...searchRecordsExcludingPickedRecords,
         ]);
 
-        set(
-          multipleRecordPickerPickableMorphItemsComponentState.atomFamily({
-            instanceId: multipleRecordPickerInstanceId,
-          }),
+        store.set(
+          multipleRecordPickerPickableMorphItemsComponentState.atomFamily(
+            atomFamilyKey,
+          ),
           sortedMorphItems,
         );
 
@@ -279,15 +297,15 @@ export const useMultipleRecordPickerPerformSearch = () => {
         ];
 
         searchRecords.forEach((searchRecord) => {
-          set(
-            searchRecordStoreFamilyState(searchRecord.recordId),
+          store.set(
+            searchRecordStoreFamilyState.atomFamily(searchRecord.recordId),
             searchRecord,
           );
         });
 
         if (searchRecords.length > 0) {
           const filterPerMetadataItemFilteredOnRecordId = Object.fromEntries(
-            searchableObjectMetadataItems
+            pickedRecordsObjectMetadataItems
               .map(({ nameSingular }) => {
                 const recordIdsForMetadataItem = searchRecords
                   .filter(
@@ -312,7 +330,7 @@ export const useMultipleRecordPickerPerformSearch = () => {
               .filter(isDefined),
           );
 
-          const operationSignatures = searchableObjectMetadataItems
+          const operationSignatures = pickedRecordsObjectMetadataItems
             .filter(({ nameSingular }) =>
               isDefined(
                 filterPerMetadataItemFilteredOnRecordId[
@@ -330,50 +348,55 @@ export const useMultipleRecordPickerPerformSearch = () => {
               },
             }));
 
-          performCombinedFindManyRecords({ operationSignatures }).then(
-            ({ result }) => {
-              Object.values(result)
-                .flat()
-                .forEach((objectRecord) => {
-                  const searchRecord = searchRecords.find(
-                    ({ recordId }) => recordId === objectRecord.id,
-                  );
+          if (operationSignatures.length > 0) {
+            const { result } = await performCombinedFindManyRecords({
+              operationSignatures,
+            });
 
-                  if (!searchRecord) {
-                    return;
-                  }
+            Object.values(result)
+              .flat()
+              .forEach((objectRecord) => {
+                const searchRecord = searchRecords.find(
+                  ({ recordId }) => recordId === objectRecord.id,
+                );
 
-                  set(searchRecordStoreFamilyState(objectRecord.id), {
+                if (!searchRecord) {
+                  return;
+                }
+
+                store.set(
+                  searchRecordStoreFamilyState.atomFamily(objectRecord.id),
+                  {
                     ...searchRecord,
                     record: objectRecord,
-                  });
-                });
-            },
-          );
+                  },
+                );
+              });
+          }
         }
 
-        set(
-          multipleRecordPickerPaginationState.atomFamily({
-            instanceId: multipleRecordPickerInstanceId,
-          }),
+        store.set(
+          multipleRecordPickerPaginationState.atomFamily(atomFamilyKey),
           {
             ...paginationState,
             endCursor: pageInfo.endCursor,
             hasNextPage: pageInfo.hasNextPage,
+            searchFilter,
           },
         );
-
-        set(
-          multipleRecordPickerIsLoadingComponentState.atomFamily({
-            instanceId: multipleRecordPickerInstanceId,
-          }),
+      } finally {
+        store.set(
+          multipleRecordPickerIsLoadingComponentState.atomFamily(atomFamilyKey),
           false,
         );
-      },
+      }
+    },
     [
       apolloCoreClient,
       performCombinedFindManyRecords,
       objectPermissionsByObjectMetadataId,
+      objectMetadataItems,
+      store,
     ],
   );
 
@@ -384,13 +407,15 @@ const performSearchQueries = async ({
   client,
   searchFilter,
   searchableObjectMetadataItems,
+  pickedRecordsObjectMetadataItems,
   pickedRecordIds,
   limit = MULTIPLE_RECORD_PICKER_PAGE_SIZE,
   after = null,
 }: {
-  client: ApolloClient<object>;
+  client: ApolloClient;
   searchFilter: string;
-  searchableObjectMetadataItems: ObjectMetadataItem[];
+  searchableObjectMetadataItems: EnrichedObjectMetadataItem[];
+  pickedRecordsObjectMetadataItems: EnrichedObjectMetadataItem[];
   pickedRecordIds: string[];
   limit?: number;
   after?: string | null;
@@ -401,16 +426,24 @@ const performSearchQueries = async ({
     { hasNextPage: boolean; endCursor: string | null },
   ]
 > => {
-  if (searchableObjectMetadataItems.length === 0) {
-    return [[], [], { hasNextPage: false, endCursor: null }];
-  }
+  const searchRecords = async ({
+    filter,
+    includedObjectMetadataItems,
+    after = null,
+  }: {
+    filter?: ObjectRecordFilterInput;
+    includedObjectMetadataItems: EnrichedObjectMetadataItem[];
+    after?: string | null;
+  }) => {
+    if (includedObjectMetadataItems.length === 0) {
+      return { records: [], pageInfo: { hasNextPage: false, endCursor: null } };
+    }
 
-  const searchRecords = async (filter: any) => {
     const { data } = await client.query({
       query: SEARCH_QUERY,
       variables: {
         searchInput: searchFilter,
-        includedObjectNameSingulars: searchableObjectMetadataItems.map(
+        includedObjectNameSingulars: includedObjectMetadataItems.map(
           ({ nameSingular }) => nameSingular,
         ),
         filter,
@@ -418,30 +451,44 @@ const performSearchQueries = async ({
         after,
       },
     });
+    const typedData = data as {
+      search: {
+        edges: SearchResultEdge[];
+        pageInfo: { hasNextPage: boolean; endCursor: string | null };
+      };
+    };
     return {
-      records: data.search.edges.map((edge: SearchResultEdge) => edge.node),
-      pageInfo: data.search.pageInfo,
+      records: typedData.search.edges.map(
+        (edge: SearchResultEdge) => edge.node,
+      ),
+      pageInfo: typedData.search.pageInfo,
     };
   };
 
-  const searchRecordsExcludingPickedRecordsResult = await searchRecords(
-    pickedRecordIds.length > 0
-      ? {
-          not: {
-            id: {
-              in: pickedRecordIds,
+  const searchRecordsExcludingPickedRecordsResult = await searchRecords({
+    filter:
+      pickedRecordIds.length > 0
+        ? {
+            not: {
+              id: {
+                in: pickedRecordIds,
+              },
             },
-          },
-        }
-      : undefined,
-  );
+          }
+        : undefined,
+    includedObjectMetadataItems: searchableObjectMetadataItems,
+    after,
+  });
 
   const searchRecordsIncludingPickedRecordsResult =
     pickedRecordIds.length > 0
       ? await searchRecords({
-          id: {
-            in: pickedRecordIds,
+          filter: {
+            id: {
+              in: pickedRecordIds,
+            },
           },
+          includedObjectMetadataItems: pickedRecordsObjectMetadataItems,
         })
       : { records: [], pageInfo: { hasNextPage: false, endCursor: null } };
 

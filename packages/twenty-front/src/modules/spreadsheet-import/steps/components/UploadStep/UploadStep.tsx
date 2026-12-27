@@ -1,8 +1,7 @@
-import styled from '@emotion/styled';
+import { SpreadsheetImportStepBody } from '@/spreadsheet-import/components/SpreadsheetImportStepBody';
+import { t } from '@lingui/core/macro';
 import { useCallback, useState } from 'react';
 import { type WorkBook } from 'xlsx-ugnis';
-
-import { Modal } from '@/ui/layout/modal/components/Modal';
 
 import { useComputeColumnSuggestionsAndAutoMatch } from '@/spreadsheet-import/hooks/useComputeColumnSuggestionsAndAutoMatch';
 import { useSpreadsheetImportInternal } from '@/spreadsheet-import/hooks/useSpreadsheetImportInternal';
@@ -12,16 +11,12 @@ import { exceedsMaxRecords } from '@/spreadsheet-import/utils/exceedsMaxRecords'
 import { mapWorkbook } from '@/spreadsheet-import/utils/mapWorkbook';
 import { DropZone } from './components/DropZone';
 
-const StyledContent = styled(Modal.Content)`
-  padding: ${({ theme }) => theme.spacing(6)};
-`;
-
 type UploadStepProps = {
   setUploadedFile: (file: File) => void;
-  setCurrentStepState: (data: any) => void;
+  setCurrentStepState: (data: SpreadsheetImportStep) => void;
   onError: (message: string) => void;
   nextStep: () => void;
-  setPreviousStepState: (data: any) => void;
+  setPreviousStepState: (data: SpreadsheetImportStep) => void;
   currentStepState: SpreadsheetImportStep;
 };
 
@@ -49,7 +44,8 @@ export const UploadStep = ({
           maxRecords > 0 &&
           exceedsMaxRecords(workbook.Sheets[workbook.SheetNames[0]], maxRecords)
         ) {
-          onError(`Too many records. Up to ${maxRecords.toString()} allowed`);
+          const maxRecordsString = maxRecords.toString();
+          onError(t`Too many records. Up to ${maxRecordsString} allowed`);
           return;
         }
         try {
@@ -61,7 +57,6 @@ export const UploadStep = ({
               data: mappedWorkbook,
             });
           } else {
-            // Automatically select first row as header
             const trimmedData = mappedWorkbook.slice(1);
 
             const { importedRows: data, headerRow: headerValues } =
@@ -115,8 +110,8 @@ export const UploadStep = ({
   );
 
   return (
-    <StyledContent>
+    <SpreadsheetImportStepBody padding="medium">
       <DropZone onContinue={handleOnContinue} isLoading={isLoading} />
-    </StyledContent>
+    </SpreadsheetImportStepBody>
   );
 };

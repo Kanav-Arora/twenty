@@ -5,9 +5,8 @@ import {
   GraphQLInputObjectType,
   isObjectType,
 } from 'graphql';
-import { isDefined } from 'twenty-shared/utils';
-
-import { CompositeType } from 'src/engine/metadata-modules/field-metadata/interfaces/composite-type.interface';
+import { isDefined, pascalCase } from 'twenty-shared/utils';
+import { CompositeType } from 'twenty-shared/types';
 
 import { GqlInputTypeDefinitionKind } from 'src/engine/api/graphql/workspace-schema-builder/enums/gql-input-type-definition-kind.enum';
 import { TypeMapperService } from 'src/engine/api/graphql/workspace-schema-builder/services/type-mapper.service';
@@ -15,7 +14,6 @@ import { GqlTypesStorage } from 'src/engine/api/graphql/workspace-schema-builder
 import { computeCompositeFieldTypeOptions } from 'src/engine/api/graphql/workspace-schema-builder/utils/compute-composite-field-type-options.util';
 import { computeCompositeFieldInputTypeKey } from 'src/engine/api/graphql/workspace-schema-builder/utils/compute-stored-gql-type-key-utils/compute-composite-field-input-type-key.util';
 import { isMorphOrRelationFieldMetadataType } from 'src/engine/utils/is-morph-or-relation-field-metadata-type.util';
-import { pascalCase } from 'src/utils/pascal-case';
 
 @Injectable()
 export class CompositeFieldMetadataOrderByGqlInputTypeGenerator {
@@ -46,9 +44,9 @@ export class CompositeFieldMetadataOrderByGqlInputTypeGenerator {
   ): GraphQLInputFieldConfigMap {
     const fields: GraphQLInputFieldConfigMap = {};
 
-    for (const property of compositeType.properties) {
-      property.isRequired = false;
-      // Relation fields are not supported in composite types
+    for (const compositeProperty of compositeType.properties) {
+      const property = { ...compositeProperty, isRequired: false };
+
       if (isMorphOrRelationFieldMetadataType(property.type)) {
         this.logger.error(
           'Relation fields are not supported in composite types',
@@ -58,7 +56,6 @@ export class CompositeFieldMetadataOrderByGqlInputTypeGenerator {
         throw new Error('Relation fields are not supported in composite types');
       }
 
-      // Skip hidden fields
       if (property.hidden === true) {
         continue;
       }
@@ -78,13 +75,8 @@ export class CompositeFieldMetadataOrderByGqlInputTypeGenerator {
         throw new Error(message);
       }
 
-      const modifiedType = this.typeMapperService.applyTypeOptions(
-        type,
-        typeOptions,
-      );
-
       fields[property.name] = {
-        type: modifiedType,
+        type,
         description: property.description,
       };
     }

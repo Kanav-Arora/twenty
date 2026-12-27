@@ -1,10 +1,9 @@
-import { generatePath } from 'react-router-dom';
 import { AppPath } from 'twenty-shared/types';
 import { isDefined } from 'twenty-shared/utils';
 import {
   type AvailableWorkspace,
   type AvailableWorkspaces,
-} from '~/generated/graphql';
+} from '~/generated-metadata/graphql';
 
 export const countAvailableWorkspaces = ({
   availableWorkspacesForSignIn,
@@ -27,15 +26,6 @@ const getAvailableWorkspacePathname = (
 ) => {
   if (isDefined(availableWorkspace.loginToken)) {
     return AppPath.Verify;
-  }
-
-  if (
-    isDefined(availableWorkspace.personalInviteToken) &&
-    isDefined(availableWorkspace.inviteHash)
-  ) {
-    return generatePath(AppPath.Invite, {
-      workspaceInviteHash: availableWorkspace.inviteHash,
-    });
   }
 
   return AppPath.SignInUp;

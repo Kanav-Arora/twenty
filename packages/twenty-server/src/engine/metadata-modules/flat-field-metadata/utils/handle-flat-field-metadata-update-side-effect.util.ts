@@ -1,6 +1,7 @@
 import { type FromTo } from 'twenty-shared/types';
 
 import { type AllFlatEntityMaps } from 'src/engine/metadata-modules/flat-entity/types/all-flat-entity-maps.type';
+import { type FieldInputTranspilationResult } from 'src/engine/metadata-modules/flat-field-metadata/types/field-input-transpilation-result.type';
 import { type FlatFieldMetadata } from 'src/engine/metadata-modules/flat-field-metadata/types/flat-field-metadata.type';
 import { handleEnumFlatFieldMetadataUpdateSideEffects } from 'src/engine/metadata-modules/flat-field-metadata/utils/handle-enum-flat-field-metadata-update-side-effects.util';
 import {
@@ -14,18 +15,21 @@ import {
 import { isEnumFlatFieldMetadata } from 'src/engine/metadata-modules/flat-field-metadata/utils/is-enum-flat-field-metadata.util';
 import { type FlatViewFiltersToDeleteAndUpdate } from 'src/engine/metadata-modules/flat-field-metadata/utils/recompute-view-filters-on-flat-field-metadata-options-update.util';
 import { type FlatViewGroupsToDeleteUpdateAndCreate } from 'src/engine/metadata-modules/flat-field-metadata/utils/recompute-view-groups-on-flat-field-metadata-options-update.util';
+import { type FlatViewField } from 'src/engine/metadata-modules/flat-view-field/types/flat-view-field.type';
+import { resolveEffectiveFlatEntityProperty } from 'src/engine/metadata-modules/overrides/utils/resolve-effective-flat-entity-property.util';
 
 export type FlatFieldMetadataUpdateSideEffects =
   FlatViewFiltersToDeleteAndUpdate &
     FlatViewGroupsToDeleteUpdateAndCreate &
     FieldMetadataUpdateIndexSideEffect &
-    FieldMetadataDeactivationSideEffect;
+    FieldMetadataDeactivationSideEffect & {
+      flatViewFieldsToUpdate: FlatViewField[];
+    };
 
 type HandleFlatFieldMetadataUpdateSideEffectArgs = FromTo<
   FlatFieldMetadata,
   'flatFieldMetadata'
-> &
-  Pick<
+> & { workspaceCustomApplicationUniversalIdentifier: string } & Pick<
     AllFlatEntityMaps,
     | 'flatIndexMaps'
     | 'flatObjectMetadataMaps'
@@ -34,6 +38,8 @@ type HandleFlatFieldMetadataUpdateSideEffectArgs = FromTo<
     | 'flatViewGroupMaps'
     | 'flatViewMaps'
     | 'flatViewFieldMaps'
+    | 'flatViewSortMaps'
+    | 'flatFieldMetadataOptionMaps'
   >;
 
 export const FLAT_FIELD_METADATA_UPDATE_EMPTY_SIDE_EFFECTS: FlatFieldMetadataUpdateSideEffects =
@@ -48,6 +54,9 @@ export const FLAT_FIELD_METADATA_UPDATE_EMPTY_SIDE_EFFECTS: FlatFieldMetadataUpd
     flatViewGroupsToUpdate: [],
     flatViewsToDelete: [],
     flatViewFieldsToDelete: [],
+    flatViewFieldsToUpdate: [],
+    flatViewSortsToDelete: [],
+    flatViewSortsToUpdate: [],
     flatViewsToUpdate: [],
   };
 
@@ -61,34 +70,53 @@ export const handleFlatFieldMetadataUpdateSideEffect = ({
   flatViewGroupMaps,
   flatViewMaps,
   flatViewFieldMaps,
-}: HandleFlatFieldMetadataUpdateSideEffectArgs): FlatFieldMetadataUpdateSideEffects => {
+  flatViewSortMaps,
+  flatFieldMetadataOptionMaps,
+  workspaceCustomApplicationUniversalIdentifier,
+}: HandleFlatFieldMetadataUpdateSideEffectArgs): FieldInputTranspilationResult<FlatFieldMetadataUpdateSideEffects> => {
   const sideEffectResult = structuredClone(
     FLAT_FIELD_METADATA_UPDATE_EMPTY_SIDE_EFFECTS,
   );
 
   const isDeactivation =
-    fromFlatFieldMetadata.isActive === true &&
-    toFlatFieldMetadata.isActive === false;
+    resolveEffectiveFlatEntityProperty({
+      metadataName: 'fieldMetadata',
+      flatEntity: fromFlatFieldMetadata,
+      property: 'isActive',
+    }) &&
+    !resolveEffectiveFlatEntityProperty({
+      metadataName: 'fieldMetadata',
+      flatEntity: toFlatFieldMetadata,
+      property: 'isActive',
+    });
 
   if (isDeactivation) {
     const {
       flatViewsToDelete,
       flatViewFieldsToDelete,
       flatViewFiltersToDelete,
+      flatViewFiltersToUpdate,
+      flatViewSortsToDelete,
+      flatViewSortsToUpdate,
       flatViewsToUpdate,
     } = handleFieldMetadataDeactivationSideEffects({
+      flatFieldMetadataMaps,
       flatViewMaps,
       fromFlatFieldMetadata,
       toFlatFieldMetadata,
       flatViewFieldMaps,
       flatViewFilterMaps,
       flatViewGroupMaps,
+      flatViewSortMaps,
     });
 
     sideEffectResult.flatViewsToUpdate.push(...flatViewsToUpdate);
     sideEffectResult.flatViewsToDelete.push(...flatViewsToDelete);
     sideEffectResult.flatViewFieldsToDelete.push(...flatViewFieldsToDelete);
     sideEffectResult.flatViewFiltersToDelete.push(...flatViewFiltersToDelete);
+    sideEffectResult.flatViewFiltersToUpdate.push(...flatViewFiltersToUpdate);
+    sideEffectResult.flatViewSortsToDelete.push(...flatViewSortsToDelete);
+    sideEffectResult.flatViewSortsToUpdate.push(...flatViewSortsToUpdate);
   } else if (
     isEnumFlatFieldMetadata(toFlatFieldMetadata) &&
     isEnumFlatFieldMetadata(fromFlatFieldMetadata)
@@ -99,11 +127,16 @@ export const handleFlatFieldMetadataUpdateSideEffect = ({
       flatViewGroupsToCreate,
       flatViewGroupsToDelete,
       flatViewGroupsToUpdate,
+      flatViewFieldsToUpdate,
     } = handleEnumFlatFieldMetadataUpdateSideEffects({
+      workspaceCustomApplicationUniversalIdentifier,
+      flatViewMaps,
       flatViewFilterMaps,
+      flatViewFieldMaps,
       flatViewGroupMaps,
       fromFlatFieldMetadata,
       toFlatFieldMetadata,
+      flatFieldMetadataOptionMaps,
     });
 
     sideEffectResult.flatViewFiltersToUpdate.push(...flatViewFiltersToUpdate);
@@ -111,19 +144,26 @@ export const handleFlatFieldMetadataUpdateSideEffect = ({
     sideEffectResult.flatViewGroupsToDelete.push(...flatViewGroupsToDelete);
     sideEffectResult.flatViewGroupsToUpdate.push(...flatViewGroupsToUpdate);
     sideEffectResult.flatViewFiltersToDelete.push(...flatViewFiltersToDelete);
+    sideEffectResult.flatViewFieldsToUpdate.push(...flatViewFieldsToUpdate);
   }
 
-  const {
-    flatIndexMetadatasToUpdate,
-    flatIndexMetadatasToCreate,
-    flatIndexMetadatasToDelete,
-  } = handleIndexChangesDuringFieldUpdate({
+  const indexChangesSideEffectResult = handleIndexChangesDuringFieldUpdate({
     fromFlatFieldMetadata,
     toFlatFieldMetadata,
     flatIndexMaps,
     flatObjectMetadataMaps,
     flatFieldMetadataMaps,
   });
+
+  if (indexChangesSideEffectResult.status === 'fail') {
+    return indexChangesSideEffectResult;
+  }
+
+  const {
+    flatIndexMetadatasToUpdate,
+    flatIndexMetadatasToCreate,
+    flatIndexMetadatasToDelete,
+  } = indexChangesSideEffectResult.result;
 
   sideEffectResult.flatIndexMetadatasToUpdate.push(
     ...flatIndexMetadatasToUpdate,
@@ -135,5 +175,8 @@ export const handleFlatFieldMetadataUpdateSideEffect = ({
     ...flatIndexMetadatasToDelete,
   );
 
-  return sideEffectResult;
+  return {
+    status: 'success',
+    result: sideEffectResult,
+  };
 };

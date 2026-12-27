@@ -1,83 +1,58 @@
-import { type ConnectedAccount } from '@/accounts/types/ConnectedAccount';
-import { MessageChannelSyncStage } from '@/accounts/types/MessageChannel';
-import { currentWorkspaceMemberState } from '@/auth/states/currentWorkspaceMemberState';
-import { CoreObjectNameSingular } from '@/object-metadata/types/CoreObjectNameSingular';
-import { useGenerateDepthRecordGqlFieldsFromObject } from '@/object-record/graphql/record-gql-fields/hooks/useGenerateDepthRecordGqlFieldsFromObject';
-import { useFindManyRecords } from '@/object-record/hooks/useFindManyRecords';
-import { SettingsAccountLoader } from '@/settings/accounts/components/SettingsAccountLoader';
-import { SettingsAccountsBlocklistSection } from '@/settings/accounts/components/SettingsAccountsBlocklistSection';
-import { SettingsAccountsConnectedAccountsListCard } from '@/settings/accounts/components/SettingsAccountsConnectedAccountsListCard';
-import { SettingsAccountsSettingsSection } from '@/settings/accounts/components/SettingsAccountsSettingsSection';
+import { SettingsAccountsMessageChannelsSSEEffect } from '@/settings/accounts/components/SettingsAccountsMessageChannelsSSEEffect';
+import { SettingsAppPreferencesAccountsTab } from '@/settings/app-preferences/components/SettingsAppPreferencesAccountsTab';
+import { SettingsAppPreferencesAppsSection } from '@/settings/app-preferences/components/SettingsAppPreferencesAppsSection';
+import { SETTINGS_APP_PREFERENCES_PAGE } from '@/settings/app-preferences/constants/SettingsAppPreferencesPage';
+import { SETTINGS_APP_PREFERENCES_TAB_IDS } from '@/settings/app-preferences/constants/SettingsAppPreferencesTabIds';
+import { SETTINGS_APP_PREFERENCES_TAB_LIST_COMPONENT_ID } from '@/settings/app-preferences/constants/SettingsAppPreferencesTabListComponentId';
 import { SettingsPageContainer } from '@/settings/components/SettingsPageContainer';
-import { SubMenuTopBarContainer } from '@/ui/layout/page/components/SubMenuTopBarContainer';
+import { SettingsPageLayout } from '@/settings/components/layout/SettingsPageLayout';
+import { SettingsTabBar } from '@/settings/components/layout/SettingsTabBar';
+import { useSettingsActiveTabId } from '@/settings/components/layout/useSettingsActiveTabId';
 import { useLingui } from '@lingui/react/macro';
-import { useRecoilValue } from 'recoil';
 import { SettingsPath } from 'twenty-shared/types';
 import { getSettingsPath } from 'twenty-shared/utils';
-import { H2Title } from 'twenty-ui/display';
-import { Section } from 'twenty-ui/layout';
 
 export const SettingsAccounts = () => {
   const { t } = useLingui();
-  const currentWorkspaceMember = useRecoilValue(currentWorkspaceMemberState);
 
-  const { recordGqlFields } = useGenerateDepthRecordGqlFieldsFromObject({
-    objectNameSingular: CoreObjectNameSingular.ConnectedAccount,
-    depth: 1,
-    shouldOnlyLoadRelationIdentifiers: false,
-  });
+  const pageTitle = t(SETTINGS_APP_PREFERENCES_PAGE.label);
 
-  const { records: allAccounts, loading } =
-    useFindManyRecords<ConnectedAccount>({
-      objectNameSingular: CoreObjectNameSingular.ConnectedAccount,
-      filter: {
-        accountOwnerId: {
-          eq: currentWorkspaceMember?.id,
-        },
-      },
-      recordGqlFields,
-    });
+  const tabs = Object.entries(SETTINGS_APP_PREFERENCES_PAGE.tabs).map(
+    ([id, tab]) => ({ id, title: t(tab.label), Icon: tab.Icon }),
+  );
 
-  const accountsToShow = allAccounts.filter((account) => {
-    return (
-      account.messageChannels.length === 0 ||
-      account.messageChannels.some(
-        (channel) =>
-          channel.syncStage !== MessageChannelSyncStage.PENDING_CONFIGURATION,
-      )
-    );
-  });
+  const activeTabId = useSettingsActiveTabId(
+    SETTINGS_APP_PREFERENCES_TAB_LIST_COMPONENT_ID,
+    tabs.map((tab) => tab.id),
+  );
 
   return (
-    <SubMenuTopBarContainer
-      title={t`Account`}
+    <SettingsPageLayout
+      title={pageTitle}
       links={[
         {
           children: t`User`,
           href: getSettingsPath(SettingsPath.ProfilePage),
         },
-        { children: t`Account` },
+        { children: pageTitle },
       ]}
+      secondaryBar={
+        <SettingsTabBar
+          aria-label={pageTitle}
+          tabs={tabs}
+          componentInstanceId={SETTINGS_APP_PREFERENCES_TAB_LIST_COMPONENT_ID}
+        />
+      }
     >
+      <SettingsAccountsMessageChannelsSSEEffect />
       <SettingsPageContainer>
-        {loading ? (
-          <SettingsAccountLoader />
-        ) : (
-          <>
-            <Section>
-              <H2Title
-                title={t`Connected accounts`}
-                description={t`Manage your internet accounts.`}
-              />
-              <SettingsAccountsConnectedAccountsListCard
-                accounts={accountsToShow}
-              />
-            </Section>
-            <SettingsAccountsBlocklistSection />
-            <SettingsAccountsSettingsSection />
-          </>
+        {activeTabId === SETTINGS_APP_PREFERENCES_TAB_IDS.APPS && (
+          <SettingsAppPreferencesAppsSection />
+        )}
+        {activeTabId === SETTINGS_APP_PREFERENCES_TAB_IDS.ACCOUNTS && (
+          <SettingsAppPreferencesAccountsTab />
         )}
       </SettingsPageContainer>
-    </SubMenuTopBarContainer>
+    </SettingsPageLayout>
   );
 };

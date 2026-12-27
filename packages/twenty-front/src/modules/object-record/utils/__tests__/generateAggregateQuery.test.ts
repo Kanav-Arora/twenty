@@ -1,16 +1,17 @@
-import { type ObjectMetadataItem } from '@/object-metadata/types/ObjectMetadataItem';
-import { generateAggregateQuery } from '../generateAggregateQuery';
+import { ObjectOpenRecordIn, type RecordGqlFields } from 'twenty-shared/types';
+import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
+import { generateAggregateQuery } from '@/object-record/utils/generateAggregateQuery';
 
 describe('generateAggregateQuery', () => {
   it('should generate correct aggregate query', () => {
-    const mockObjectMetadataItem: ObjectMetadataItem = {
+    const mockObjectMetadataItem: EnrichedObjectMetadataItem = {
       nameSingular: 'company',
       namePlural: 'companies',
       id: 'test-id',
+      universalIdentifier: 'test-id',
       labelSingular: 'Company',
       labelPlural: 'Companies',
       labelIdentifierFieldMetadataId: '20202020-72ba-4e11-a36d-e17b544541e1',
-      isCustom: false,
       isActive: true,
       isSearchable: false,
       createdAt: new Date().toISOString(),
@@ -19,16 +20,19 @@ describe('generateAggregateQuery', () => {
       readableFields: [],
       updatableFields: [],
       indexMetadatas: [],
+      searchFieldMetadatas: [],
       isLabelSyncedWithName: true,
       isRemote: false,
       isSystem: false,
-      isUIReadOnly: false,
+      isAuditLogged: true,
+      isUIEditable: true,
+      isUICreatable: true,
+      openRecordIn: ObjectOpenRecordIn.USER_CHOICE,
     };
 
-    const mockRecordGqlFields = {
+    const mockRecordGqlFields: RecordGqlFields = {
       id: true,
       name: true,
-      address: false,
       createdAt: true,
     };
 
@@ -45,14 +49,14 @@ describe('generateAggregateQuery', () => {
   });
 
   it('should handle empty record fields', () => {
-    const mockObjectMetadataItem: ObjectMetadataItem = {
+    const mockObjectMetadataItem: EnrichedObjectMetadataItem = {
       nameSingular: 'person',
       namePlural: 'people',
       id: 'test-id',
+      universalIdentifier: 'test-id',
       labelSingular: 'Person',
       labelPlural: 'People',
       labelIdentifierFieldMetadataId: '20202020-72ba-4e11-a36d-e17b544541e1',
-      isCustom: false,
       isActive: true,
       isSearchable: false,
       createdAt: new Date().toISOString(),
@@ -61,13 +65,17 @@ describe('generateAggregateQuery', () => {
       readableFields: [],
       updatableFields: [],
       indexMetadatas: [],
+      searchFieldMetadatas: [],
       isLabelSyncedWithName: true,
       isRemote: false,
       isSystem: false,
-      isUIReadOnly: false,
+      isAuditLogged: true,
+      isUIEditable: true,
+      isUICreatable: true,
+      openRecordIn: ObjectOpenRecordIn.USER_CHOICE,
     };
 
-    const mockRecordGqlFields = {
+    const mockRecordGqlFields: RecordGqlFields = {
       id: true,
     };
 

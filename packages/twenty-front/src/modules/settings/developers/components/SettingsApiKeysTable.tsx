@@ -3,18 +3,14 @@ import { Table } from '@/ui/layout/table/components/Table';
 import { TableBody } from '@/ui/layout/table/components/TableBody';
 import { TableHeader } from '@/ui/layout/table/components/TableHeader';
 import { TableRow } from '@/ui/layout/table/components/TableRow';
-import styled from '@emotion/styled';
 import { Trans } from '@lingui/react/macro';
 import { SettingsPath } from 'twenty-shared/types';
 import { getSettingsPath } from 'twenty-shared/utils';
-import { useGetApiKeysQuery } from '~/generated-metadata/graphql';
-
-const StyledTableBody = styled(TableBody)`
-  border-bottom: 1px solid ${({ theme }) => theme.border.color.light};
-`;
+import { useQuery } from '@apollo/client/react';
+import { GetApiKeysDocument } from '~/generated-metadata/graphql';
 
 export const SettingsApiKeysTable = () => {
-  const { data: apiKeysData } = useGetApiKeysQuery();
+  const { data: apiKeysData } = useQuery(GetApiKeysDocument);
 
   const apiKeys = apiKeysData?.apiKeys;
 
@@ -35,7 +31,7 @@ export const SettingsApiKeysTable = () => {
         <TableHeader></TableHeader>
       </TableRow>
       {!!apiKeys?.length && (
-        <StyledTableBody>
+        <TableBody>
           {apiKeys.map((apiKey) => (
             <SettingsApiKeysFieldItemTableRow
               key={apiKey.id}
@@ -45,7 +41,7 @@ export const SettingsApiKeysTable = () => {
               })}
             />
           ))}
-        </StyledTableBody>
+        </TableBody>
       )}
     </Table>
   );

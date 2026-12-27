@@ -1,21 +1,25 @@
 import { AdvancedFilterDropdownFilterInput } from '@/object-record/advanced-filter/components/AdvancedFilterDropdownFilterInput';
 import { AdvancedFilterDropdownTextInput } from '@/object-record/advanced-filter/components/AdvancedFilterDropdownTextInput';
 import { AdvancedFilterValueInputDropdownButtonClickableSelect } from '@/object-record/advanced-filter/components/AdvancedFilterValueInputDropdownButtonClickableSelect';
-import { DEFAULT_ADVANCED_FILTER_DROPDOWN_OFFSET } from '@/object-record/advanced-filter/constants/DefaultAdvancedFilterDropdownOffset';
+import { DEFAULT_ADVANCED_FILTER_DROPDOWN_SIDE_OFFSET } from '@/object-record/advanced-filter/constants/DefaultAdvancedFilterDropdownSideOffset';
+import { useSetRecordFilterUsedInAdvancedFilterDropdownRow } from '@/object-record/advanced-filter/hooks/useSetRecordFilterUsedInAdvancedFilterDropdownRow';
+import { getAdvancedFilterObjectFilterDropdownComponentInstanceId } from '@/object-record/advanced-filter/utils/getAdvancedFilterObjectFilterDropdownComponentInstanceId';
 import { shouldShowFilterTextInput } from '@/object-record/advanced-filter/utils/shouldShowFilterTextInput';
-import { fieldMetadataItemIdUsedInDropdownComponentState } from '@/object-record/object-filter-dropdown/states/fieldMetadataItemIdUsedInDropdownComponentState';
-import { objectFilterDropdownCurrentRecordFilterComponentState } from '@/object-record/object-filter-dropdown/states/objectFilterDropdownCurrentRecordFilterComponentState';
 import { objectFilterDropdownSearchInputComponentState } from '@/object-record/object-filter-dropdown/states/objectFilterDropdownSearchInputComponentState';
 import { subFieldNameUsedInDropdownComponentState } from '@/object-record/object-filter-dropdown/states/subFieldNameUsedInDropdownComponentState';
 import { configurableViewFilterOperands } from '@/object-record/object-filter-dropdown/utils/configurableViewFilterOperands';
 import { currentRecordFiltersComponentState } from '@/object-record/record-filter/states/currentRecordFiltersComponentState';
-import { Dropdown } from '@/ui/layout/dropdown/components/Dropdown';
-import { type DropdownOffset } from '@/ui/layout/dropdown/types/DropdownOffset';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
-import { useSetRecoilComponentState } from '@/ui/utilities/state/component-state/hooks/useSetRecoilComponentState';
+import { getFilterValueDropdownContentWidth } from '@/object-record/object-filter-dropdown/utils/getFilterValueDropdownContentWidth';
+import { getFilterValueDropdownType } from '@/object-record/object-filter-dropdown/utils/getFilterValueDropdownType';
+import { DropdownContent } from '@/ui/layout/dropdown/components/DropdownContent';
+import { DropdownRoot } from '@/ui/layout/dropdown/components/DropdownRoot';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
+import { useSetAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentState';
 
-import styled from '@emotion/styled';
+import { useLingui } from '@lingui/react/macro';
+import { styled } from '@linaria/react';
 import { isDefined } from 'twenty-shared/utils';
+import { Dropdown } from 'twenty-ui/components/navigation';
 
 const StyledValueDropdownContainer = styled.div`
   flex: 3;
@@ -28,14 +32,19 @@ type AdvancedFilterValueInputProps = {
 export const AdvancedFilterValueInput = ({
   recordFilterId,
 }: AdvancedFilterValueInputProps) => {
+  const { t } = useLingui();
   const dropdownId = `advanced-filter-view-filter-value-input-${recordFilterId}`;
 
-  const currentRecordFilters = useRecoilComponentValue(
+  const objectFilterDropdownInstanceId =
+    getAdvancedFilterObjectFilterDropdownComponentInstanceId(recordFilterId);
+
+  const currentRecordFilters = useAtomComponentStateValue(
     currentRecordFiltersComponentState,
   );
 
-  const subFieldNameUsedInDropdown = useRecoilComponentValue(
+  const subFieldNameUsedInDropdown = useAtomComponentStateValue(
     subFieldNameUsedInDropdownComponentState,
+    objectFilterDropdownInstanceId,
   );
 
   const recordFilter = currentRecordFilters.find(
@@ -44,17 +53,13 @@ export const AdvancedFilterValueInput = ({
 
   const isDisabled = !recordFilter?.fieldMetadataId || !recordFilter.operand;
 
-  const setObjectFilterDropdownSearchInput = useSetRecoilComponentState(
+  const setObjectFilterDropdownSearchInput = useSetAtomComponentState(
     objectFilterDropdownSearchInputComponentState,
+    objectFilterDropdownInstanceId,
   );
 
-  const setFieldMetadataItemIdUsedInDropdown = useSetRecoilComponentState(
-    fieldMetadataItemIdUsedInDropdownComponentState,
-  );
-
-  const setObjectFilterDropdownCurrentRecordFilter = useSetRecoilComponentState(
-    objectFilterDropdownCurrentRecordFilterComponentState,
-  );
+  const { setRecordFilterUsedInAdvancedFilterDropdownRow } =
+    useSetRecordFilterUsedInAdvancedFilterDropdownRow();
 
   const operandHasNoInput =
     recordFilter && !configurableViewFilterOperands.has(recordFilter.operand);
@@ -63,25 +68,25 @@ export const AdvancedFilterValueInput = ({
     return null;
   }
 
-  const handleFilterValueDropdownClose = () => {
-    setObjectFilterDropdownSearchInput('');
-  };
-
-  const handleFilterValueDropdownOpen = () => {
-    setObjectFilterDropdownCurrentRecordFilter(recordFilter);
-    setFieldMetadataItemIdUsedInDropdown(recordFilter.fieldMetadataId);
+  const handleFilterValueDropdownOpenChange = (isOpen: boolean) => {
+    if (isOpen) {
+      setRecordFilterUsedInAdvancedFilterDropdownRow(recordFilter);
+    } else {
+      setObjectFilterDropdownSearchInput('');
+    }
   };
 
   const filterType = recordFilter.type;
 
-  const dropdownContentOffset =
+  const dropdownContentSideOffset =
     filterType === 'DATE' || filterType === 'DATE_TIME'
-      ? ({ y: -33, x: 0 } satisfies DropdownOffset)
-      : DEFAULT_ADVANCED_FILTER_DROPDOWN_OFFSET;
+      ? -33
+      : DEFAULT_ADVANCED_FILTER_DROPDOWN_SIDE_OFFSET;
 
   const showFilterTextInputInsteadOfDropdown = shouldShowFilterTextInput({
     recordFilter,
-    subFieldNameUsedInDropdown,
+    subFieldNameUsedInDropdown:
+      subFieldNameUsedInDropdown ?? recordFilter.subFieldName,
   });
 
   return (
@@ -95,24 +100,28 @@ export const AdvancedFilterValueInput = ({
       ) : showFilterTextInputInsteadOfDropdown ? (
         <AdvancedFilterDropdownTextInput recordFilter={recordFilter} />
       ) : (
-        <Dropdown
+        <DropdownRoot
           dropdownId={dropdownId}
-          clickableComponent={
+          type={getFilterValueDropdownType(filterType)}
+          onOpenChange={handleFilterValueDropdownOpenChange}
+        >
+          <Dropdown.Trigger render={<div />} nativeButton={false}>
             <AdvancedFilterValueInputDropdownButtonClickableSelect
               recordFilterId={recordFilterId}
             />
-          }
-          dropdownComponents={
+          </Dropdown.Trigger>
+          <DropdownContent
+            align="start"
+            sideOffset={dropdownContentSideOffset}
+            width={getFilterValueDropdownContentWidth(filterType)}
+            aria-label={t`${recordFilter.label} filter value`}
+          >
             <AdvancedFilterDropdownFilterInput
               recordFilter={recordFilter}
               filterDropdownId={dropdownId}
             />
-          }
-          dropdownOffset={dropdownContentOffset}
-          dropdownPlacement="bottom-start"
-          onClose={handleFilterValueDropdownClose}
-          onOpen={handleFilterValueDropdownOpen}
-        />
+          </DropdownContent>
+        </DropdownRoot>
       )}
     </StyledValueDropdownContainer>
   );

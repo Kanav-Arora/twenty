@@ -1,10 +1,16 @@
-import { FieldMetadataType } from 'twenty-shared/types';
+import {
+  RICH_TEXT_BLOCKNOTE_DEPRECATION_REASON,
+  TAG_COLORS,
+} from 'twenty-shared/constants';
+import {
+  FieldMetadataType,
+  NumberDataType,
+  type FieldMetadataSettings,
+} from 'twenty-shared/types';
 import { isDefined } from 'twenty-shared/utils';
 
-import {
-  type FieldMetadataSettings,
-  NumberDataType,
-} from 'src/engine/metadata-modules/field-metadata/interfaces/field-metadata-settings.interface';
+import { computeMorphOrRelationFieldJoinColumnName } from 'src/engine/metadata-modules/field-metadata/utils/compute-morph-or-relation-field-join-column-name.util';
+import { isFieldMetadataSettingsOfType } from 'src/engine/metadata-modules/field-metadata/utils/is-field-metadata-settings-of-type.util';
 import { RelationType } from 'src/engine/metadata-modules/field-metadata/interfaces/relation-type.interface';
 
 import { type FieldMetadataEntity } from 'src/engine/metadata-modules/field-metadata/field-metadata.entity';
@@ -43,13 +49,38 @@ const isFieldAvailable = (field: FieldMetadataEntity, forResponse: boolean) => {
   }
 };
 
+const getFilesSchemaObject = (isForResponse: boolean): SchemaObject => ({
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: {
+      fileId: {
+        type: 'string',
+        format: 'uuid',
+      },
+      label: {
+        type: 'string',
+      },
+      ...(isForResponse
+        ? {
+            extension: {
+              type: 'string',
+            },
+            url: {
+              type: 'string',
+            },
+          }
+        : {}),
+    },
+  },
+});
+
 const getFieldProperties = (field: FieldMetadataEntity): SchemaObject => {
   switch (field.type) {
     case FieldMetadataType.UUID: {
       return { type: 'string', format: 'uuid' };
     }
-    case FieldMetadataType.TEXT:
-    case FieldMetadataType.RICH_TEXT: {
+    case FieldMetadataType.TEXT: {
       return { type: 'string' };
     }
     case FieldMetadataType.DATE_TIME: {
@@ -102,13 +133,19 @@ export const convertObjectMetadataToSchemaProperties = ({
       return node;
     }
 
-    if (
-      isFieldMetadataEntityOfType(field, FieldMetadataType.RELATION) &&
-      field.settings?.relationType === RelationType.MANY_TO_ONE
-    ) {
+    const isRelationManyToOne =
+      (isFieldMetadataEntityOfType(field, FieldMetadataType.RELATION) ||
+        isFieldMetadataEntityOfType(field, FieldMetadataType.MORPH_RELATION)) &&
+      field.settings?.relationType === RelationType.MANY_TO_ONE;
+
+    if (isRelationManyToOne) {
+      const key = computeMorphOrRelationFieldJoinColumnName({
+        name: field.name,
+      });
+
       return {
         ...node,
-        [`${field.name}Id`]: {
+        [key]: {
           type: 'string',
           format: 'uuid',
         },
@@ -116,7 +153,8 @@ export const convertObjectMetadataToSchemaProperties = ({
     }
 
     if (
-      isFieldMetadataEntityOfType(field, FieldMetadataType.RELATION) &&
+      (isFieldMetadataEntityOfType(field, FieldMetadataType.RELATION) ||
+        isFieldMetadataEntityOfType(field, FieldMetadataType.MORPH_RELATION)) &&
       field.settings?.relationType === RelationType.ONE_TO_MANY
     ) {
       return node;
@@ -160,7 +198,19 @@ export const convertObjectMetadataToSchemaProperties = ({
           ),
         };
         break;
-      case FieldMetadataType.LINKS:
+      case FieldMetadataType.LINKS: {
+        const linksSettings = isFieldMetadataSettingsOfType(
+          field.settings,
+          FieldMetadataType.LINKS,
+        )
+          ? field.settings
+          : null;
+
+        const secondaryLinkUrlProperty: SchemaObject =
+          linksSettings?.type === 'domain'
+            ? { type: 'string' }
+            : { type: 'string', format: 'uri' };
+
         itemProperty = {
           type: 'object',
           properties: {
@@ -176,10 +226,7 @@ export const convertObjectMetadataToSchemaProperties = ({
                 type: 'object',
                 description: 'A secondary link',
                 properties: {
-                  url: {
-                    type: 'string',
-                    format: 'uri',
-                  },
+                  url: secondaryLinkUrlProperty,
                   label: {
                     type: 'string',
                   },
@@ -189,6 +236,7 @@ export const convertObjectMetadataToSchemaProperties = ({
           },
         };
         break;
+      }
       case FieldMetadataType.CURRENCY:
         itemProperty = {
           type: 'object',
@@ -212,6 +260,28 @@ export const convertObjectMetadataToSchemaProperties = ({
             lastName: {
               type: 'string',
             },
+          },
+        };
+        break;
+      case FieldMetadataType.AVATAR:
+        itemProperty = {
+          type: 'object',
+          properties: {
+            iconName: {
+              type: 'string',
+            },
+            iconColor: {
+              type: 'string',
+              enum: [...TAG_COLORS],
+            },
+            emoji: {
+              type: 'string',
+            },
+            backgroundColor: {
+              type: 'string',
+              enum: [...TAG_COLORS],
+            },
+            files: getFilesSchemaObject(forResponse),
           },
         };
         break;
@@ -301,7 +371,18 @@ export const convertObjectMetadataToSchemaProperties = ({
             additionalPhones: {
               type: 'array',
               items: {
-                type: 'string',
+                type: 'object',
+                properties: {
+                  number: {
+                    type: 'string',
+                  },
+                  countryCode: {
+                    type: 'string',
+                  },
+                  callingCode: {
+                    type: 'string',
+                  },
+                },
               },
             },
             primaryPhoneCountryCode: {
@@ -317,18 +398,26 @@ export const convertObjectMetadataToSchemaProperties = ({
           type: 'object',
         };
         break;
-      case FieldMetadataType.RICH_TEXT_V2:
+      case FieldMetadataType.RICH_TEXT:
         itemProperty = {
           type: 'object',
           properties: {
             blocknote: {
               type: 'string',
+              deprecated: true,
+              description: RICH_TEXT_BLOCKNOTE_DEPRECATION_REASON,
             },
             markdown: {
               type: 'string',
             },
+            tiptap: {
+              type: 'string',
+            },
           },
         };
+        break;
+      case FieldMetadataType.FILES:
+        itemProperty = getFilesSchemaObject(forResponse);
         break;
       default:
         itemProperty = getFieldProperties(field);

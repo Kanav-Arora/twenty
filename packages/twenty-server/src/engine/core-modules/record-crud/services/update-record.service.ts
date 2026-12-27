@@ -1,28 +1,27 @@
 import { Injectable, Logger } from '@nestjs/common';
 
-import deepEqual from 'deep-equal';
 import { isDefined, isValidUuid } from 'twenty-shared/utils';
-import { canObjectBeManagedByWorkflow } from 'twenty-shared/workflow';
+import { isObjectSyncedFromConnectedAccounts } from 'twenty-shared/workflow';
 
+import { CommonUpdateOneQueryRunnerService } from 'src/engine/api/common/common-query-runners/common-update-one-query-runner.service';
 import {
   RecordCrudException,
   RecordCrudExceptionCode,
 } from 'src/engine/core-modules/record-crud/exceptions/record-crud.exception';
+import { CommonApiContextBuilderService } from 'src/engine/core-modules/record-crud/services/common-api-context-builder.service';
 import { type UpdateRecordParams } from 'src/engine/core-modules/record-crud/types/update-record-params.type';
-import { RecordInputTransformerService } from 'src/engine/core-modules/record-transformer/services/record-input-transformer.service';
+import { canFieldsBeUpdatedByAutomation } from 'src/engine/core-modules/record-crud/utils/can-fields-be-updated-by-automation.util';
+import { getRecordDisplayName } from 'src/engine/core-modules/record-crud/utils/get-record-display-name.util';
+import { removeUndefinedFromRecord } from 'src/engine/core-modules/record-crud/utils/remove-undefined-from-record.util';
 import { type ToolOutput } from 'src/engine/core-modules/tool/types/tool-output.type';
-import { TwentyORMGlobalManager } from 'src/engine/twenty-orm/twenty-orm-global.manager';
-import { WorkflowCommonWorkspaceService } from 'src/modules/workflow/common/workspace-services/workflow-common.workspace-service';
 
 @Injectable()
-// eslint-disable-next-line @nx/workspace-inject-workspace-repository
 export class UpdateRecordService {
   private readonly logger = new Logger(UpdateRecordService.name);
 
   constructor(
-    private readonly twentyORMGlobalManager: TwentyORMGlobalManager,
-    private readonly recordInputTransformerService: RecordInputTransformerService,
-    private readonly workflowCommonWorkspaceService: WorkflowCommonWorkspaceService,
+    private readonly commonUpdateOneRunner: CommonUpdateOneQueryRunnerService,
+    private readonly commonApiContextBuilder: CommonApiContextBuilderService,
   ) {}
 
   async execute(params: UpdateRecordParams): Promise<ToolOutput> {
@@ -31,17 +30,8 @@ export class UpdateRecordService {
       objectRecordId,
       objectRecord,
       fieldsToUpdate,
-      workspaceId,
-      rolePermissionConfig,
+      authContext,
     } = params;
-
-    if (!workspaceId) {
-      return {
-        success: false,
-        message: 'Failed to update record: Workspace ID is required',
-        error: 'Workspace ID not found',
-      };
-    }
 
     if (!isDefined(objectRecordId) || !isValidUuid(objectRecordId)) {
       return {
@@ -52,61 +42,22 @@ export class UpdateRecordService {
     }
 
     try {
-      const repository =
-        await this.twentyORMGlobalManager.getRepositoryForWorkspace(
-          workspaceId,
-          objectName,
-          rolePermissionConfig,
-        );
-
-      const previousObjectRecord = await repository.findOne({
-        where: {
-          id: objectRecordId,
-        },
+      const {
+        queryRunnerContext,
+        selectedFields,
+        flatObjectMetadata,
+        flatFieldMetadataMaps,
+      } = await this.commonApiContextBuilder.build({
+        authContext,
+        objectName,
       });
 
-      if (!previousObjectRecord) {
-        throw new RecordCrudException(
-          `Failed to update: Record ${objectName} with id ${objectRecordId} not found`,
-          RecordCrudExceptionCode.RECORD_NOT_FOUND,
-        );
-      }
+      const fieldsToUpdateArray = fieldsToUpdate ?? Object.keys(objectRecord);
 
-      const fieldsToUpdateArray = fieldsToUpdate || Object.keys(objectRecord);
-
-      if (fieldsToUpdateArray.length === 0) {
-        return {
-          success: true,
-          message: 'No fields to update',
-          result: previousObjectRecord,
-        };
-      }
-
-      const { objectMetadataItemWithFieldsMaps } =
-        await this.workflowCommonWorkspaceService.getObjectMetadataItemWithFieldsMaps(
-          objectName,
-          workspaceId,
-        );
-
-      if (
-        !canObjectBeManagedByWorkflow({
-          nameSingular: objectMetadataItemWithFieldsMaps.nameSingular,
-          isSystem: objectMetadataItemWithFieldsMaps.isSystem,
-        })
-      ) {
-        throw new RecordCrudException(
-          'Failed to update: Object cannot be updated by workflow',
-          RecordCrudExceptionCode.INVALID_REQUEST,
-        );
-      }
-
-      const objectRecordWithFilteredFields = Object.keys(objectRecord).reduce(
+      const filteredObjectRecord = Object.keys(objectRecord).reduce(
         (acc, key) => {
           if (fieldsToUpdateArray.includes(key)) {
-            return {
-              ...acc,
-              [key]: objectRecord[key],
-            };
+            return { ...acc, [key]: objectRecord[key] };
           }
 
           return acc;
@@ -114,29 +65,68 @@ export class UpdateRecordService {
         {},
       );
 
-      const transformedObjectRecord =
-        await this.recordInputTransformerService.process({
-          recordInput: objectRecordWithFilteredFields,
-          objectMetadataMapItem: objectMetadataItemWithFieldsMaps,
-        });
-
-      const updatedObjectRecord = {
-        ...previousObjectRecord,
-        ...objectRecordWithFilteredFields,
-      };
-
-      if (!deepEqual(updatedObjectRecord, previousObjectRecord)) {
-        await repository.update(objectRecordId, {
-          ...transformedObjectRecord,
-        });
+      if (
+        !canFieldsBeUpdatedByAutomation({
+          flatObjectMetadata,
+          flatFieldMetadataMaps,
+          fieldNames: Object.keys(filteredObjectRecord),
+          workspaceCustomApplicationId:
+            authContext.workspace.workspaceCustomApplicationId,
+        })
+      ) {
+        throw new RecordCrudException(
+          'Failed to update: Object cannot be updated by automation',
+          RecordCrudExceptionCode.INVALID_REQUEST,
+        );
       }
 
+      if (fieldsToUpdateArray.length === 0) {
+        return {
+          success: true,
+          message: 'No fields to update',
+          result: undefined,
+        };
+      }
+
+      const cleanedRecord = removeUndefinedFromRecord(filteredObjectRecord);
+
+      const { results: updatedRecord } =
+        await this.commonUpdateOneRunner.execute(
+          {
+            id: objectRecordId,
+            data: cleanedRecord,
+            selectedFields,
+          },
+          queryRunnerContext,
+        );
+
       this.logger.log(`Record updated successfully in ${objectName}`);
+
+      if (
+        isObjectSyncedFromConnectedAccounts({
+          nameSingular: flatObjectMetadata.nameSingular,
+        })
+      ) {
+        return {
+          success: true,
+          message: `Record updated successfully in ${objectName}`,
+          result: { id: objectRecordId },
+        };
+      }
 
       return {
         success: true,
         message: `Record updated successfully in ${objectName}`,
-        result: updatedObjectRecord,
+        result: params.slimResponse
+          ? {
+              id: objectRecordId,
+              displayName: getRecordDisplayName(
+                updatedRecord,
+                flatObjectMetadata,
+                flatFieldMetadataMaps,
+              ),
+            }
+          : updatedRecord,
       };
     } catch (error) {
       if (error instanceof RecordCrudException) {

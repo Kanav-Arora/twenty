@@ -1,4 +1,5 @@
 import { isDefined } from 'twenty-shared/utils';
+import { doNotTranslate } from 'twenty-shared/i18n';
 import { sortByProperty } from '~/utils/array/sortByProperty';
 
 export type RecordWithPosition = {
@@ -10,17 +11,21 @@ export const computeNewPositionOfDraggedRecord = ({
   arrayOfRecordsWithPosition,
   idOfItemToMove,
   idOfTargetItem,
+  isDroppedAfterList,
 }: {
   arrayOfRecordsWithPosition: RecordWithPosition[];
   idOfItemToMove: string;
   idOfTargetItem: string;
+  isDroppedAfterList: boolean;
 }) => {
   const targetItem = arrayOfRecordsWithPosition.find(
     (recordToFind) => recordToFind.id === idOfTargetItem,
   );
 
   if (!isDefined(targetItem)) {
-    throw new Error(`Cannot find item to move for id : ${idOfTargetItem}`);
+    throw new Error(
+      doNotTranslate(`Cannot find item to move for id : ${idOfTargetItem}`),
+    );
   }
 
   if (idOfItemToMove === idOfTargetItem) {
@@ -28,6 +33,10 @@ export const computeNewPositionOfDraggedRecord = ({
   }
 
   const targetPosition = targetItem.position;
+
+  if (isDroppedAfterList) {
+    return targetPosition + 1;
+  }
 
   const sortedRecordsByAscendingPosition = arrayOfRecordsWithPosition.toSorted(
     sortByProperty('position'),
@@ -43,48 +52,49 @@ export const computeNewPositionOfDraggedRecord = ({
     (recordToFind) => recordToFind.id === idOfTargetItem,
   );
 
-  const lastIndex = sortedRecordsByAscendingPosition.length - 1;
-
   const shouldGoToFirstPosition = indexOfTargetItem === 0;
-
-  const shouldGoToLastPosition = indexOfTargetItem === lastIndex;
 
   if (shouldGoToFirstPosition) {
     return targetPosition - 1;
-  } else if (shouldGoToLastPosition) {
-    return targetPosition + 1;
-  } else {
-    if (itemToMoveIsNotInTable) {
-      const itemBeforeTargetItem =
-        sortedRecordsByAscendingPosition[indexOfTargetItem - 1];
-
-      const intermediaryPosition =
-        targetItem.position -
-        (targetItem.position - itemBeforeTargetItem.position) / 2;
-
-      return intermediaryPosition;
-    }
-
-    const shouldGoAfterTargetItem = indexOfItemToMove < indexOfTargetItem;
-
-    if (shouldGoAfterTargetItem) {
-      const itemAfterTargetItem =
-        sortedRecordsByAscendingPosition[indexOfTargetItem + 1];
-
-      const intermediaryPosition =
-        targetItem.position +
-        (itemAfterTargetItem.position - targetItem.position) / 2;
-
-      return intermediaryPosition;
-    } else {
-      const itemBeforeTargetItem =
-        sortedRecordsByAscendingPosition[indexOfTargetItem - 1];
-
-      const intermediaryPosition =
-        targetItem.position -
-        (targetItem.position - itemBeforeTargetItem.position) / 2;
-
-      return intermediaryPosition;
-    }
   }
+  if (itemToMoveIsNotInTable) {
+    const itemBeforeTargetItem =
+      sortedRecordsByAscendingPosition[indexOfTargetItem - 1];
+
+    const intermediaryPosition =
+      targetItem.position -
+      (targetItem.position - itemBeforeTargetItem.position) / 2;
+
+    return intermediaryPosition;
+  }
+
+  const shouldGoAfterTargetItem = indexOfItemToMove < indexOfTargetItem;
+
+  if (shouldGoAfterTargetItem) {
+    const itemAfterTargetItem =
+      sortedRecordsByAscendingPosition[indexOfTargetItem + 1];
+
+    if (!isDefined(itemAfterTargetItem)) {
+      return targetItem.position + 1;
+    }
+
+    const intermediaryPosition =
+      targetItem.position +
+      (itemAfterTargetItem.position - targetItem.position) / 2;
+
+    return intermediaryPosition;
+  }
+
+  const itemBeforeTargetItem =
+    sortedRecordsByAscendingPosition[indexOfTargetItem - 1];
+
+  if (!isDefined(itemBeforeTargetItem)) {
+    return targetItem.position - 1;
+  }
+
+  const intermediaryPosition =
+    targetItem.position -
+    (targetItem.position - itemBeforeTargetItem.position) / 2;
+
+  return intermediaryPosition;
 };

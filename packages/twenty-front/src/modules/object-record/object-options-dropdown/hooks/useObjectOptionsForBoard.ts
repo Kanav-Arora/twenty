@@ -1,23 +1,24 @@
-import { type OnDragEndResponder } from '@hello-pangea/dnd';
 import { useCallback, useMemo } from 'react';
-import { useRecoilState } from 'recoil';
 
-import { useColumnDefinitionsFromFieldMetadata } from '@/object-metadata/hooks/useColumnDefinitionsFromFieldMetadata';
+import { useColumnDefinitionsFromObjectMetadata } from '@/object-metadata/hooks/useColumnDefinitionsFromObjectMetadata';
 import { useObjectMetadataItem } from '@/object-metadata/hooks/useObjectMetadataItem';
 import { useReorderVisibleRecordFields } from '@/object-record/record-field/hooks/useReorderVisibleRecordFields';
 import { useUpdateRecordField } from '@/object-record/record-field/hooks/useUpdateRecordField';
 import { useUpsertRecordField } from '@/object-record/record-field/hooks/useUpsertRecordField';
 import { currentRecordFieldsComponentState } from '@/object-record/record-field/states/currentRecordFieldsComponentState';
+import { findCanonicalRecordField } from '@/object-record/record-field/utils/findCanonicalRecordField';
 import { type RecordField } from '@/object-record/record-field/types/RecordField';
 import { type FieldMetadata } from '@/object-record/record-field/ui/types/FieldMetadata';
 import { recordIndexFieldDefinitionsState } from '@/object-record/record-index/states/recordIndexFieldDefinitionsState';
 import { type ColumnDefinition } from '@/object-record/record-table/types/ColumnDefinition';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
+import { useAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentState';
 import { useSaveCurrentViewFields } from '@/views/hooks/useSaveCurrentViewFields';
 import { mapRecordFieldToViewField } from '@/views/utils/mapRecordFieldToViewField';
 import { produce } from 'immer';
 import { findByProperty, isDefined } from 'twenty-shared/utils';
-import { v4 } from 'uuid';
+import { doNotTranslate } from 'twenty-shared/i18n';
+import { v7 } from 'uuid';
 import { mapArrayToObject } from '~/utils/array/mapArrayToObject';
 import { sortByProperty } from '~/utils/array/sortByProperty';
 
@@ -32,7 +33,7 @@ export const useObjectOptionsForBoard = ({
   recordBoardId,
 }: useObjectOptionsForBoardParams) => {
   const [recordIndexFieldDefinitions, setRecordIndexFieldDefinitions] =
-    useRecoilState(recordIndexFieldDefinitionsState);
+    useAtomComponentState(recordIndexFieldDefinitionsState, recordBoardId);
 
   const { saveViewFields } = useSaveCurrentViewFields();
 
@@ -41,7 +42,7 @@ export const useObjectOptionsForBoard = ({
   });
 
   const { columnDefinitions } =
-    useColumnDefinitionsFromFieldMetadata(objectMetadataItem);
+    useColumnDefinitionsFromObjectMetadata(objectMetadataItem);
 
   const availableColumnDefinitions = useMemo(
     () =>
@@ -85,22 +86,24 @@ export const useObjectOptionsForBoard = ({
             recordIndexFieldDefinitionsByKey[fieldMetadataId];
 
           return {
-            ...(existingBoardField || availableColumnDefinition),
+            ...(existingBoardField ?? availableColumnDefinition),
             isVisible: false,
           };
         }),
     [availableColumnDefinitions, recordIndexFieldDefinitionsByKey],
   );
 
-  const handleReorderBoardFields: OnDragEndResponder = useCallback(
-    (result) => {
-      if (!result.destination) {
-        return;
-      }
-
+  const handleReorderBoardFields = useCallback(
+    ({
+      recordFieldToMove,
+      targetRecordField,
+    }: {
+      recordFieldToMove: Pick<RecordField, 'id'>;
+      targetRecordField: Pick<RecordField, 'id'>;
+    }) => {
       const updatedRecordField = reorderVisibleRecordFields({
-        fromIndex: result.source.index - 1,
-        toIndex: result.destination.index - 1,
+        recordFieldToMove,
+        targetRecordField,
       });
 
       saveViewFields([mapRecordFieldToViewField(updatedRecordField)]);
@@ -130,7 +133,7 @@ export const useObjectOptionsForBoard = ({
     ],
   );
 
-  const currentRecordFields = useRecoilComponentValue(
+  const currentRecordFields = useAtomComponentStateValue(
     currentRecordFieldsComponentState,
     recordBoardId,
   );
@@ -138,32 +141,37 @@ export const useObjectOptionsForBoard = ({
   const { updateRecordField } = useUpdateRecordField(recordBoardId);
   const { upsertRecordField } = useUpsertRecordField(recordBoardId);
 
-  // Todo : this seems over complex and should at least be extracted to an util with unit test.
-  // Let's refactor this as we introduce the new viewBar
+  // TODO: overly complex; extract to a unit-tested util.
   const handleBoardFieldVisibilityChange = useCallback(
     async (
       updatedFieldDefinition: Pick<
         ColumnDefinition<FieldMetadata>,
         'fieldMetadataId' | 'isVisible'
-      >,
+      > & { recordFieldId?: string },
     ) => {
       const lastPosition = currentRecordFields.toSorted(
         sortByProperty('position', 'desc'),
       )[0].position;
 
       const shouldShowFieldMetadataItem =
-        updatedFieldDefinition.isVisible === true;
-      const corresponingRecordField = currentRecordFields.find(
-        (recordFieldToFind) =>
-          recordFieldToFind.fieldMetadataItemId ===
-          updatedFieldDefinition.fieldMetadataId,
-      );
+        updatedFieldDefinition.isVisible ?? false;
+      const correspondingRecordField = isDefined(
+        updatedFieldDefinition.recordFieldId,
+      )
+        ? currentRecordFields.find(
+            (recordFieldToFind) =>
+              recordFieldToFind.id === updatedFieldDefinition.recordFieldId,
+          )
+        : findCanonicalRecordField({
+            recordFields: currentRecordFields,
+            fieldMetadataItemId: updatedFieldDefinition.fieldMetadataId,
+          });
 
-      const noExistingRecordField = !isDefined(corresponingRecordField);
+      const noExistingRecordField = !isDefined(correspondingRecordField);
 
       if (noExistingRecordField) {
         const recordFieldToUpsert: RecordField = {
-          id: v4(),
+          id: v7(),
           fieldMetadataItemId: updatedFieldDefinition.fieldMetadataId,
           size: 100,
           isVisible: shouldShowFieldMetadataItem,
@@ -187,7 +195,9 @@ export const useObjectOptionsForBoard = ({
           (draftRecordIndexFieldDefinitions) => {
             if (!isDefined(correspondingAvailableColumnDefinition)) {
               throw new Error(
-                `correspondingAvailableColumnDefinition is not defined this should not happen.`,
+                doNotTranslate(
+                  `correspondingAvailableColumnDefinition is not defined this should not happen.`,
+                ),
               );
             }
 
@@ -202,12 +212,12 @@ export const useObjectOptionsForBoard = ({
         // TODO: remove after refactor
         setRecordIndexFieldDefinitions(modifiedRecordIndexFieldDefinitions);
       } else {
-        updateRecordField(updatedFieldDefinition.fieldMetadataId, {
+        updateRecordField(correspondingRecordField.id, {
           isVisible: shouldShowFieldMetadataItem,
         });
 
         const updatedRecordField: RecordField = {
-          ...corresponingRecordField,
+          ...correspondingRecordField,
           isVisible: shouldShowFieldMetadataItem,
         };
 

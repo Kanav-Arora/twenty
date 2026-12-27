@@ -1,3 +1,4 @@
+import { LightIconButton } from 'twenty-ui/components/input';
 import { useStartNodeCreation } from '@/workflow/workflow-diagram/hooks/useStartNodeCreation';
 import { WorkflowDiagramBaseEdge } from '@/workflow/workflow-diagram/workflow-edges/components/WorkflowDiagramBaseEdge';
 import { WorkflowDiagramEdgeButtonGroup } from '@/workflow/workflow-diagram/workflow-edges/components/WorkflowDiagramEdgeButtonGroup';
@@ -15,7 +16,7 @@ import { useLingui } from '@lingui/react/macro';
 import { EdgeLabelRenderer } from '@xyflow/react';
 import { type MouseEvent } from 'react';
 import { isDefined } from 'twenty-shared/utils';
-import { IconPlus, IconTrash } from 'twenty-ui/display';
+import { IconPlus, IconTrash } from 'twenty-ui/icon';
 
 type WorkflowDiagramDefaultEdgeEditableProps =
   WorkflowDiagramEdgeComponentProps;
@@ -34,8 +35,9 @@ export const WorkflowDiagramDefaultEdgeEditable = ({
   markerStart,
   markerEnd,
   data,
+  deletable,
 }: WorkflowDiagramDefaultEdgeEditableProps) => {
-  const { i18n } = useLingui();
+  const { i18n, t } = useLingui();
 
   const { isEdgeHovered } = useEdgeState();
 
@@ -52,15 +54,20 @@ export const WorkflowDiagramDefaultEdgeEditable = ({
     markerStart,
     markerEnd,
     strategy: data?.edgePathStrategy,
+    parallelEdgeOffset: data?.parallelEdgeOffset,
   });
 
   const { deleteEdge } = useDeleteEdge();
 
   const { startNodeCreation, isNodeCreationStarted } = useStartNodeCreation();
+  const sourceConnectionOptions =
+    data?.sourceConnectionOptions ??
+    getConnectionOptionsForSourceHandle({ sourceHandleId });
 
   const nodeCreationStarted = isNodeCreationStarted({
     parentStepId: source,
     nextStepId: target,
+    connectionOptions: sourceConnectionOptions,
   });
 
   const handleNodeButtonClick = () => {
@@ -68,9 +75,7 @@ export const WorkflowDiagramDefaultEdgeEditable = ({
       parentStepId: source,
       nextStepId: target,
       position: { x: labelX, y: labelY },
-      connectionOptions: getConnectionOptionsForSourceHandle({
-        sourceHandleId,
-      }),
+      connectionOptions: sourceConnectionOptions,
     });
   };
 
@@ -80,9 +85,7 @@ export const WorkflowDiagramDefaultEdgeEditable = ({
     await deleteEdge({
       source,
       target,
-      sourceConnectionOptions: getConnectionOptionsForSourceHandle({
-        sourceHandleId,
-      }),
+      sourceConnectionOptions,
     });
   };
 
@@ -107,8 +110,13 @@ export const WorkflowDiagramDefaultEdgeEditable = ({
             sourceX={sourceX}
             sourceY={sourceY}
             position={data.labelOptions.position}
+            centerX={labelX}
+            centerY={labelY}
           >
-            <WorkflowDiagramEdgeLabel label={i18n._(data.labelOptions.label)} />
+            <WorkflowDiagramEdgeLabel
+              label={i18n._(data.labelOptions.label)}
+              elseIfIndex={data.labelOptions.elseIfIndex}
+            />
           </WorkflowDiagramEdgeLabelContainer>
         )}
 
@@ -128,19 +136,28 @@ export const WorkflowDiagramDefaultEdgeEditable = ({
               })
             }
           >
-            <WorkflowDiagramEdgeButtonGroup
-              iconButtons={[
-                {
-                  Icon: IconPlus,
-                  onClick: handleNodeButtonClick,
-                },
-                {
-                  Icon: IconTrash,
-                  onClick: handleDeleteBranch,
-                },
-              ]}
-              selected={nodeCreationStarted}
-            />
+            <WorkflowDiagramEdgeButtonGroup>
+              <LightIconButton
+                size="xs"
+                emphasis="subtle"
+                aria-label={t`Insert action`}
+                color={nodeCreationStarted ? 'accent' : 'neutral'}
+                aria-pressed={nodeCreationStarted}
+                onClick={handleNodeButtonClick}
+              >
+                <IconPlus />
+              </LightIconButton>
+              {(!isDefined(deletable) || deletable) && (
+                <LightIconButton
+                  size="xs"
+                  emphasis="subtle"
+                  aria-label={t`Delete connection`}
+                  onClick={handleDeleteBranch}
+                >
+                  <IconTrash />
+                </LightIconButton>
+              )}
+            </WorkflowDiagramEdgeButtonGroup>
           </WorkflowDiagramEdgeV2VisibilityContainer>
         </WorkflowDiagramEdgeV2Container>
       </EdgeLabelRenderer>

@@ -1,127 +1,27 @@
-import { useObjectMetadataItemById } from '@/object-metadata/hooks/useObjectMetadataItemById';
-import { getDefaultWidgetData } from '@/page-layout/utils/getDefaultWidgetData';
-import { PageLayoutWidgetNoDataDisplay } from '@/page-layout/widgets/components/PageLayoutWidgetNoDataDisplay';
-import { ChartSkeletonLoader } from '@/page-layout/widgets/graph/components/ChartSkeletonLoader';
-import { GraphWidgetBarChartRenderer } from '@/page-layout/widgets/graph/graphWidgetBarChart/components/GraphWidgetBarChartRenderer';
-import { GraphWidgetNumberChartRenderer } from '@/page-layout/widgets/graph/graphWidgetNumberChart/components/GraphWidgetNumberChartRenderer';
-import { areChartConfigurationFieldsValidForQuery } from '@/page-layout/widgets/graph/utils/areChartConfigurationFieldsValidForQuery';
-import { lazy, Suspense } from 'react';
-import { GraphType, type PageLayoutWidget } from '~/generated/graphql';
+import { GraphWidgetAggregateChartRenderer } from '@/page-layout/widgets/graph/graph-widget-aggregate-chart/components/GraphWidgetAggregateChartRenderer';
+import { GraphWidgetBarChartRenderer } from '@/page-layout/widgets/graph/graph-widget-bar-chart/components/GraphWidgetBarChartRenderer';
+import { GraphWidgetLineChartRenderer } from '@/page-layout/widgets/graph/graph-widget-line-chart/components/GraphWidgetLineChartRenderer';
+import { GraphWidgetPieChartRenderer } from '@/page-layout/widgets/graph/graph-widget-pie-chart/components/GraphWidgetPieChartRenderer';
+import { useCurrentWidget } from '@/page-layout/widgets/hooks/useCurrentWidget';
+import { WidgetConfigurationType } from '~/generated-metadata/graphql';
 
-const GraphWidgetLineChart = lazy(() =>
-  import(
-    '@/page-layout/widgets/graph/graphWidgetLineChart/components/GraphWidgetLineChart'
-  ).then((module) => ({
-    default: module.GraphWidgetLineChart,
-  })),
-);
+export const GraphWidget = () => {
+  const widget = useCurrentWidget();
 
-const GraphWidgetPieChart = lazy(() =>
-  import(
-    '@/page-layout/widgets/graph/graphWidgetPieChart/components/GraphWidgetPieChart'
-  ).then((module) => ({
-    default: module.GraphWidgetPieChart,
-  })),
-);
+  const configurationType = widget.configuration?.configurationType;
 
-const GraphWidgetGaugeChart = lazy(() =>
-  import(
-    '@/page-layout/widgets/graph/graphWidgetGaugeChart/components/GraphWidgetGaugeChart'
-  ).then((module) => ({
-    default: module.GraphWidgetGaugeChart,
-  })),
-);
+  switch (configurationType) {
+    case WidgetConfigurationType.AGGREGATE_CHART:
+      return <GraphWidgetAggregateChartRenderer />;
 
-export type GraphWidgetProps = {
-  widget: PageLayoutWidget;
-  objectMetadataId: string;
-  graphType: GraphType;
-};
+    case WidgetConfigurationType.PIE_CHART:
+      return <GraphWidgetPieChartRenderer />;
 
-export const GraphWidget = ({
-  widget,
-  objectMetadataId,
-  graphType,
-}: GraphWidgetProps) => {
-  const { objectMetadataItem } = useObjectMetadataItemById({
-    objectId: objectMetadataId,
-  });
+    case WidgetConfigurationType.BAR_CHART:
+      return <GraphWidgetBarChartRenderer />;
 
-  const hasValidConfiguration = areChartConfigurationFieldsValidForQuery(
-    widget.configuration,
-    objectMetadataItem,
-  );
-
-  if (!hasValidConfiguration) {
-    return <PageLayoutWidgetNoDataDisplay widgetId={widget.id} />;
-  }
-
-  const data: any = getDefaultWidgetData(graphType);
-
-  if (!data) {
-    return null;
-  }
-
-  switch (graphType) {
-    case GraphType.NUMBER:
-      return <GraphWidgetNumberChartRenderer widget={widget} />;
-
-    case GraphType.GAUGE:
-      return (
-        <Suspense fallback={<ChartSkeletonLoader />}>
-          <GraphWidgetGaugeChart
-            data={{
-              value: data.value,
-              min: data.min,
-              max: data.max,
-              label: data.label,
-            }}
-            displayType="percentage"
-            showValue
-            id={`gauge-chart-${widget.id}`}
-          />
-        </Suspense>
-      );
-
-    case GraphType.PIE:
-      return (
-        <Suspense fallback={<ChartSkeletonLoader />}>
-          <GraphWidgetPieChart
-            data={data.items}
-            showLegend
-            displayType="percentage"
-            id={`pie-chart-${widget.id}`}
-          />
-        </Suspense>
-      );
-
-    case GraphType.VERTICAL_BAR:
-    case GraphType.HORIZONTAL_BAR:
-      return <GraphWidgetBarChartRenderer widget={widget} />;
-
-    case GraphType.LINE:
-      return (
-        <Suspense fallback={<ChartSkeletonLoader />}>
-          <GraphWidgetLineChart
-            id={`line-chart-${widget.id}`}
-            data={data.series}
-            enableArea={data.enableArea}
-            showLegend={data.showLegend}
-            showGrid={data.showGrid}
-            enablePoints={data.enablePoints}
-            xAxisLabel={data.xAxisLabel}
-            yAxisLabel={data.yAxisLabel}
-            displayType={data.displayType}
-            prefix={data.prefix}
-            suffix={data.suffix}
-            xScale={data.xScale}
-            yScale={data.yScale}
-            curve={data.curve}
-            stackedArea={data.stackedArea}
-            enableSlices={data.enableSlices}
-          />
-        </Suspense>
-      );
+    case WidgetConfigurationType.LINE_CHART:
+      return <GraphWidgetLineChartRenderer />;
 
     default:
       return null;

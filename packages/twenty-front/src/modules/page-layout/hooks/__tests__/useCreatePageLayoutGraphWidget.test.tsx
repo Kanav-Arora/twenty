@@ -1,241 +1,205 @@
 import { useCreatePageLayoutGraphWidget } from '@/page-layout/hooks/useCreatePageLayoutGraphWidget';
 import { pageLayoutCurrentLayoutsComponentState } from '@/page-layout/states/pageLayoutCurrentLayoutsComponentState';
 import { pageLayoutDraftComponentState } from '@/page-layout/states/pageLayoutDraftComponentState';
+import { type PageLayoutWidget } from '@/page-layout/types/PageLayoutWidget';
+import {
+  makeDraft,
+  makeTab,
+} from '@/page-layout/testing/pageLayoutDraftFixtures';
+import { buildDefaultBarChartConfiguration } from '@/page-layout/utils/buildDefaultBarChartConfiguration';
+import { buildDraftPageLayoutWidget } from '@/page-layout/utils/buildDraftPageLayoutWidget';
+import { getTabListInstanceIdFromPageLayoutId } from '@/page-layout/utils/getTabListInstanceIdFromPageLayoutId';
+import { GraphType } from '@/side-panel/pages/page-layout/types/GraphType';
 import { activeTabIdComponentState } from '@/ui/layout/tab-list/states/activeTabIdComponentState';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
-import { useSetRecoilComponentState } from '@/ui/utilities/state/component-state/hooks/useSetRecoilComponentState';
 import { act, renderHook } from '@testing-library/react';
-import { useSetRecoilState } from 'recoil';
-import { isDefined } from 'twenty-shared/utils';
-import { GraphType, WidgetType } from '~/generated-metadata/graphql';
-import { PageLayoutType } from '~/generated/graphql';
+import { createStore } from 'jotai';
+import { type ReactNode } from 'react';
+import {
+  BarChartLayout,
+  PageLayoutTabLayoutMode,
+  PageLayoutType,
+  WidgetConfigurationType,
+  WidgetType,
+} from '~/generated-metadata/graphql';
 import {
   PAGE_LAYOUT_TEST_INSTANCE_ID,
   PageLayoutTestWrapper,
 } from './PageLayoutTestWrapper';
-import { type GraphWidgetFieldSelection } from '@/page-layout/types/GraphWidgetFieldSelection';
 
 jest.mock('uuid', () => ({
-  v4: jest.fn(() => 'mock-uuid'),
+  ...jest.requireActual('uuid'),
+  v7: jest.fn(() => 'mock-uuid'),
 }));
 
+const TAB_LIST_INSTANCE_ID = getTabListInstanceIdFromPageLayoutId(
+  PAGE_LAYOUT_TEST_INSTANCE_ID,
+);
+
+const makeBarChartWidget = (id: string, layout: BarChartLayout) =>
+  buildDraftPageLayoutWidget({
+    id,
+    pageLayoutTabId: 'tab-1',
+    title: id,
+    type: WidgetType.GRAPH,
+    configuration: { ...buildDefaultBarChartConfiguration({}), layout },
+    position: {
+      layoutMode: PageLayoutTabLayoutMode.GRID,
+      row: 0,
+      column: 0,
+      rowSpan: 2,
+      columnSpan: 2,
+    },
+  });
+
 describe('useCreatePageLayoutGraphWidget', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
+  const getDraftAtom = () =>
+    pageLayoutDraftComponentState.atomFamily({
+      instanceId: PAGE_LAYOUT_TEST_INSTANCE_ID,
+    });
 
-  it('should create widget in the correct tab with isolated layouts', () => {
-    const { result } = renderHook(
-      () => {
-        const setActiveTabId = useSetRecoilState(
-          activeTabIdComponentState.atomFamily({
-            instanceId: `${PAGE_LAYOUT_TEST_INSTANCE_ID}-tab-list`,
-          }),
-        );
-        const setPageLayoutDraft = useSetRecoilComponentState(
-          pageLayoutDraftComponentState,
-          PAGE_LAYOUT_TEST_INSTANCE_ID,
-        );
-        const pageLayoutDraft = useRecoilComponentValue(
-          pageLayoutDraftComponentState,
-          PAGE_LAYOUT_TEST_INSTANCE_ID,
-        );
-        const allWidgets = pageLayoutDraft.tabs.flatMap((tab) => tab.widgets);
-        const pageLayoutCurrentLayouts = useRecoilComponentValue(
-          pageLayoutCurrentLayoutsComponentState,
-          PAGE_LAYOUT_TEST_INSTANCE_ID,
-        );
-        const createWidget = useCreatePageLayoutGraphWidget(
-          PAGE_LAYOUT_TEST_INSTANCE_ID,
-        );
-        return {
-          setActiveTabId,
-          setPageLayoutDraft,
-          allWidgets,
-          pageLayoutCurrentLayouts,
-          createWidget,
-        };
-      },
+  const getCurrentLayoutsAtom = () =>
+    pageLayoutCurrentLayoutsComponentState.atomFamily({
+      instanceId: PAGE_LAYOUT_TEST_INSTANCE_ID,
+    });
+
+  const createStoreWithWidgets = (widgets: PageLayoutWidget[]) => {
+    const store = createStore();
+
+    store.set(getDraftAtom(), {
+      ...makeDraft([
+        makeTab('tab-1', widgets, 0, PageLayoutTabLayoutMode.GRID),
+      ]),
+      type: PageLayoutType.DASHBOARD,
+    });
+    store.set(
+      activeTabIdComponentState.atomFamily({
+        instanceId: TAB_LIST_INSTANCE_ID,
+      }),
+      'tab-1',
+    );
+
+    return store;
+  };
+
+  const renderCreateGraphHook = (store: ReturnType<typeof createStore>) =>
+    renderHook(
+      () =>
+        useCreatePageLayoutGraphWidget({
+          pageLayoutId: PAGE_LAYOUT_TEST_INSTANCE_ID,
+          tabListInstanceId: TAB_LIST_INSTANCE_ID,
+        }),
       {
-        wrapper: PageLayoutTestWrapper,
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <PageLayoutTestWrapper store={store}>
+            {children}
+          </PageLayoutTestWrapper>
+        ),
       },
     );
 
-    act(() => {
-      result.current.setPageLayoutDraft({
-        id: 'test-layout',
-        name: 'Test Layout',
-        type: PageLayoutType.DASHBOARD,
-        objectMetadataId: null,
-        tabs: [
-          {
-            id: 'tab-1',
-            title: 'Tab 1',
-            position: 0,
-            pageLayoutId: '',
-            widgets: [],
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            deletedAt: null,
-          },
-        ],
-      });
-      result.current.setActiveTabId('tab-1');
-    });
+  it('should create a vertical bar chart from the field selection with the bar chart size', () => {
+    const store = createStoreWithWidgets([]);
+    const { result } = renderCreateGraphHook(store);
 
     act(() => {
-      result.current.createWidget.createPageLayoutGraphWidget({
-        graphType: GraphType.VERTICAL_BAR,
+      result.current.createPageLayoutGraphWidget({
+        fieldSelection: {
+          objectMetadataId: 'object-1',
+          groupByFieldMetadataIdX: 'field-2',
+          aggregateFieldMetadataId: 'field-1',
+        },
       });
     });
 
-    expect(result.current.allWidgets).toHaveLength(1);
-    expect(result.current.allWidgets[0].pageLayoutTabId).toBe('tab-1');
+    const widgets = store.get(getDraftAtom()).tabs[0].widgets;
 
-    expect(result.current.pageLayoutCurrentLayouts['tab-1']).toBeDefined();
-    expect(
-      result.current.pageLayoutCurrentLayouts['tab-1'].desktop,
-    ).toHaveLength(1);
-    expect(result.current.pageLayoutCurrentLayouts['tab-2']).toBeUndefined();
+    expect(widgets).toHaveLength(1);
+    expect(widgets[0]).toMatchObject({
+      id: 'mock-uuid',
+      pageLayoutTabId: 'tab-1',
+      type: WidgetType.GRAPH,
+      title: 'Vertical Bar Chart 1',
+      objectMetadataId: 'object-1',
+      configuration: {
+        __typename: 'BarChartConfiguration',
+        layout: BarChartLayout.VERTICAL,
+        primaryAxisGroupByFieldMetadataId: 'field-2',
+        aggregateFieldMetadataId: 'field-1',
+      },
+    });
+    expect(store.get(getCurrentLayoutsAtom())['tab-1'].desktop).toEqual([
+      { i: 'mock-uuid', x: 0, y: 0, w: 6, h: 6, minW: 4, minH: 4 },
+    ]);
   });
 
-  it('should handle different graph types', () => {
-    const { result } = renderHook(
-      () => {
-        const setPageLayoutDraft = useSetRecoilComponentState(
-          pageLayoutDraftComponentState,
-          PAGE_LAYOUT_TEST_INSTANCE_ID,
-        );
-        const setActiveTabId = useSetRecoilState(
-          activeTabIdComponentState.atomFamily({
-            instanceId: `${PAGE_LAYOUT_TEST_INSTANCE_ID}-tab-list`,
-          }),
-        );
-        const pageLayoutDraft = useRecoilComponentValue(
-          pageLayoutDraftComponentState,
-          PAGE_LAYOUT_TEST_INSTANCE_ID,
-        );
-        const allWidgets = pageLayoutDraft.tabs.flatMap((tab) => tab.widgets);
-        const pageLayoutCurrentLayouts = useRecoilComponentValue(
-          pageLayoutCurrentLayoutsComponentState,
-          PAGE_LAYOUT_TEST_INSTANCE_ID,
-        );
-        const createWidget = useCreatePageLayoutGraphWidget(
-          PAGE_LAYOUT_TEST_INSTANCE_ID,
-        );
-        return {
-          setPageLayoutDraft,
-          setActiveTabId,
-          pageLayoutDraft,
-          allWidgets,
-          pageLayoutCurrentLayouts,
-          createWidget,
-        };
-      },
-      {
-        wrapper: PageLayoutTestWrapper,
-      },
-    );
+  it('should create a pie chart grouped by the selected field with the pie chart size', () => {
+    const store = createStoreWithWidgets([]);
+    const { result } = renderCreateGraphHook(store);
 
     act(() => {
-      result.current.setPageLayoutDraft({
-        id: 'test-layout',
-        name: 'Test Layout',
-        type: PageLayoutType.DASHBOARD,
-        objectMetadataId: null,
-        tabs: [
-          {
-            id: 'tab-1',
-            title: 'Tab 1',
-            position: 0,
-            pageLayoutId: '',
-            widgets: [],
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            deletedAt: null,
-          },
-        ],
-      });
-      result.current.setActiveTabId('tab-1');
-    });
-
-    const graphTypes = [
-      GraphType.NUMBER,
-      GraphType.GAUGE,
-      GraphType.PIE,
-      GraphType.VERTICAL_BAR,
-    ];
-
-    const mockFieldSelections: Partial<
-      Record<GraphType, GraphWidgetFieldSelection>
-    > = {
-      [GraphType.NUMBER]: {
-        objectMetadataId: 'test-object-id',
-        aggregateFieldMetadataId: 'test-aggregate-field-id',
-      },
-      [GraphType.VERTICAL_BAR]: {
-        objectMetadataId: 'test-object-id',
-        groupByFieldMetadataIdX: 'test-groupby-field-id',
-        aggregateFieldMetadataId: 'test-aggregate-field-id',
-      },
-    };
-
-    graphTypes.forEach((graphType) => {
-      act(() => {
-        const fieldSelection =
-          mockFieldSelections[graphType as keyof typeof mockFieldSelections];
-        result.current.createWidget.createPageLayoutGraphWidget({
-          graphType,
-          fieldSelection,
-        });
+      result.current.createPageLayoutGraphWidget({
+        graphType: GraphType.PIE,
+        fieldSelection: {
+          objectMetadataId: 'object-1',
+          groupByFieldMetadataIdX: 'field-2',
+          aggregateFieldMetadataId: 'field-1',
+        },
       });
     });
 
-    expect(result.current.allWidgets).toHaveLength(4);
-
-    graphTypes.forEach((graphType, index) => {
-      const widget = result.current.allWidgets[index];
-      expect(widget.type).toBe(WidgetType.GRAPH);
-      expect(widget.pageLayoutTabId).toBe('tab-1');
-
-      if (
-        isDefined(widget.configuration) &&
-        'graphType' in widget.configuration
-      ) {
-        expect(widget.configuration.graphType).toBe(graphType);
-      }
-
-      expect(widget.id).toBe('mock-uuid');
+    expect(store.get(getDraftAtom()).tabs[0].widgets[0]).toMatchObject({
+      title: 'Pie Chart 1',
+      configuration: {
+        __typename: 'PieChartConfiguration',
+        configurationType: WidgetConfigurationType.PIE_CHART,
+        groupByFieldMetadataId: 'field-2',
+        aggregateFieldMetadataId: 'field-1',
+      },
     });
-
-    expect(result.current.pageLayoutCurrentLayouts['tab-1']).toBeDefined();
-    expect(
-      result.current.pageLayoutCurrentLayouts['tab-1'].desktop,
-    ).toHaveLength(4);
-    expect(
-      result.current.pageLayoutCurrentLayouts['tab-1'].mobile,
-    ).toHaveLength(4);
-
-    expect(result.current.pageLayoutDraft.tabs[0].widgets).toHaveLength(4);
+    expect(store.get(getCurrentLayoutsAtom())['tab-1'].desktop).toEqual([
+      { i: 'mock-uuid', x: 0, y: 0, w: 4, h: 4, minW: 3, minH: 4 },
+    ]);
   });
 
-  it('should throw an error when activeTabId is null', () => {
-    const { result } = renderHook(
-      () => {
-        const createWidget = useCreatePageLayoutGraphWidget(
-          PAGE_LAYOUT_TEST_INSTANCE_ID,
-        );
-        return { createWidget };
-      },
-      {
-        wrapper: PageLayoutTestWrapper,
-      },
-    );
+  it('should number the title after the existing horizontal bar charts only', () => {
+    const store = createStoreWithWidgets([
+      makeBarChartWidget('vertical-chart', BarChartLayout.VERTICAL),
+      makeBarChartWidget('horizontal-chart', BarChartLayout.HORIZONTAL),
+    ]);
+    const { result } = renderCreateGraphHook(store);
 
-    expect(() => {
-      result.current.createWidget.createPageLayoutGraphWidget({
-        graphType: GraphType.VERTICAL_BAR,
+    act(() => {
+      result.current.createPageLayoutGraphWidget({
+        graphType: GraphType.HORIZONTAL_BAR,
       });
-    }).toThrow('A tab must be selected to create a new graph widget');
+    });
+
+    expect(store.get(getDraftAtom()).tabs[0].widgets[2]).toMatchObject({
+      title: 'Horizontal Bar Chart 2',
+      configuration: {
+        __typename: 'BarChartConfiguration',
+        layout: BarChartLayout.HORIZONTAL,
+      },
+    });
+  });
+
+  it('should number the title after the existing vertical bar charts only', () => {
+    const store = createStoreWithWidgets([
+      makeBarChartWidget('vertical-chart', BarChartLayout.VERTICAL),
+      makeBarChartWidget('horizontal-chart', BarChartLayout.HORIZONTAL),
+    ]);
+    const { result } = renderCreateGraphHook(store);
+
+    act(() => {
+      result.current.createPageLayoutGraphWidget({});
+    });
+
+    const widgets = store.get(getDraftAtom()).tabs[0].widgets;
+
+    expect(widgets).toHaveLength(3);
+    expect(widgets[2]).toMatchObject({
+      title: 'Vertical Bar Chart 2',
+      objectMetadataId: null,
+    });
   });
 });

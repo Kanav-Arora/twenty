@@ -1,15 +1,12 @@
-import { useOpenRecordInCommandMenu } from '@/command-menu/hooks/useOpenRecordInCommandMenu';
+import { useOpenRecordInSidePanel } from '@/side-panel/hooks/useOpenRecordInSidePanel';
 import { RecordBoardContext } from '@/object-record/record-board/contexts/RecordBoardContext';
 import { useActiveRecordBoardCard } from '@/object-record/record-board/hooks/useActiveRecordBoardCard';
 import { useFocusedRecordBoardCard } from '@/object-record/record-board/hooks/useFocusedRecordBoardCard';
 import { useRecordBoardSelectAllHotkeys } from '@/object-record/record-board/hooks/useRecordBoardSelectAllHotkeys';
-import { useRecordBoardSelection } from '@/object-record/record-board/hooks/useRecordBoardSelection';
+import { useToggleRecordSelection } from '@/object-record/record-selection/hooks/useToggleRecordSelection';
+import { useResetRecordSelection } from '@/object-record/record-selection/hooks/useResetRecordSelection';
 import { RecordBoardCardContext } from '@/object-record/record-board/record-board-card/contexts/RecordBoardCardContext';
-import { isRecordBoardCardSelectedComponentFamilyState } from '@/object-record/record-board/states/isRecordBoardCardSelectedComponentFamilyState';
-import { recordBoardSelectedRecordIdsComponentSelector } from '@/object-record/record-board/states/selectors/recordBoardSelectedRecordIdsComponentSelector';
 import { useHotkeysOnFocusedElement } from '@/ui/utilities/hotkey/hooks/useHotkeysOnFocusedElement';
-import { useRecoilComponentFamilyValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentFamilyValue';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
 import { useContext } from 'react';
 import { Key } from 'ts-key-enum';
 
@@ -19,30 +16,23 @@ export const useRecordBoardCardHotkeys = (focusId: string) => {
     RecordBoardCardContext,
   );
 
-  const { openRecordInCommandMenu } = useOpenRecordInCommandMenu();
+  const { openRecordInSidePanel } = useOpenRecordInSidePanel();
   const { activateBoardCard } = useActiveRecordBoardCard();
-  const { setRecordAsSelected, resetRecordSelection } =
-    useRecordBoardSelection();
+  const { toggleRecordSelection } = useToggleRecordSelection(recordBoardId);
+
+  const { resetRecordSelection } = useResetRecordSelection();
   const { unfocusBoardCard } = useFocusedRecordBoardCard(recordBoardId);
 
-  const isRecordBoardCardSelected = useRecoilComponentFamilyValue(
-    isRecordBoardCardSelectedComponentFamilyState,
-    recordId,
-  );
-
-  const selectedRecordIds = useRecoilComponentValue(
-    recordBoardSelectedRecordIdsComponentSelector,
-    recordBoardId,
-  );
-
-  const isAtLeastOneRecordSelected = selectedRecordIds.length > 0;
-
   const handleSelectCard = () => {
-    setRecordAsSelected(recordId, !isRecordBoardCardSelected);
+    toggleRecordSelection({ recordId });
   };
 
-  const handleOpenRecordInCommandMenu = () => {
-    openRecordInCommandMenu({
+  const handleSelectCardWithShift = () => {
+    toggleRecordSelection({ recordId, shouldSelectRange: true });
+  };
+
+  const handleOpenRecordInSidePanel = () => {
+    openRecordInSidePanel({
       recordId,
       objectNameSingular: objectMetadataItem.nameSingular,
       isNewRecord: false,
@@ -56,9 +46,8 @@ export const useRecordBoardCardHotkeys = (focusId: string) => {
 
   const handleEscape = () => {
     unfocusBoardCard();
-    if (isAtLeastOneRecordSelected) {
-      resetRecordSelection();
-    }
+
+    resetRecordSelection();
   };
 
   useHotkeysOnFocusedElement({
@@ -69,14 +58,21 @@ export const useRecordBoardCardHotkeys = (focusId: string) => {
   });
 
   useHotkeysOnFocusedElement({
+    keys: [`${Key.Shift}+x`],
+    callback: handleSelectCardWithShift,
+    focusId,
+    dependencies: [handleSelectCardWithShift],
+  });
+
+  useHotkeysOnFocusedElement({
     keys: [
       Key.Enter,
       `${Key.Control}+${Key.Enter}`,
       `${Key.Meta}+${Key.Enter}`,
     ],
-    callback: handleOpenRecordInCommandMenu,
+    callback: handleOpenRecordInSidePanel,
     focusId,
-    dependencies: [handleOpenRecordInCommandMenu],
+    dependencies: [handleOpenRecordInSidePanel],
   });
 
   useHotkeysOnFocusedElement({

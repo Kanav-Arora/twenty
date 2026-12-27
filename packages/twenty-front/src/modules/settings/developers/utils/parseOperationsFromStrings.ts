@@ -1,10 +1,20 @@
-import { type WebhookOperationType } from '~/pages/settings/developers/webhooks/types/WebhookOperationsType';
+import { type WebhookOperationType } from '@/settings/developers/types/WebhookOperationsType';
 
 export const parseOperationsFromStrings = (
   operations: string[],
 ): WebhookOperationType[] => {
   return operations.map((op: string) => {
-    const [object, action] = op.split('.');
+    const parts = op.split('.');
+
+    if (parts[0] === 'metadata' && parts.length === 3) {
+      return {
+        object: `${parts[0]}.${parts[1]}`,
+        action: parts[2],
+      };
+    }
+
+    const [object, action] = parts;
+
     return { object, action };
   });
 };

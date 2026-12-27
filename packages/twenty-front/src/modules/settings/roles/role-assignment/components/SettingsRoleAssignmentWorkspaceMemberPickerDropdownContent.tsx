@@ -1,10 +1,11 @@
 import { currentWorkspaceMembersState } from '@/auth/states/currentWorkspaceMembersState';
-import { t } from '@lingui/core/macro';
-import { useRecoilValue } from 'recoil';
+import { type PartialWorkspaceMember } from '@/settings/roles/types/RoleWithPartialMembers';
+import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 import { isDefined } from 'twenty-shared/utils';
-import { MenuItem, MenuItemAvatar } from 'twenty-ui/navigation';
-import { type SearchRecord } from '~/generated-metadata/graphql';
-import { type PartialWorkspaceMember } from '../../types/RoleWithPartialMembers';
+import { Dropdown } from 'twenty-ui/components/navigation';
+import { Avatar } from 'twenty-ui/primitives/data-display';
+import { type SearchRecord } from '~/generated/graphql';
+import { useLingui } from '@lingui/react/macro';
 
 type SettingsRoleAssignmentWorkspaceMemberPickerDropdownContentProps = {
   loading: boolean;
@@ -19,14 +20,17 @@ export const SettingsRoleAssignmentWorkspaceMemberPickerDropdownContent = ({
   filteredWorkspaceMembers,
   onSelect,
 }: SettingsRoleAssignmentWorkspaceMemberPickerDropdownContentProps) => {
-  const currentWorkspaceMembers = useRecoilValue(currentWorkspaceMembersState);
+  const { t } = useLingui();
+  const currentWorkspaceMembers = useAtomStateValue(
+    currentWorkspaceMembersState,
+  );
 
   if (loading) {
     return null;
   }
 
   if (!filteredWorkspaceMembers.length && searchFilter.length > 0) {
-    return <MenuItem disabled text={t`No Results`} />;
+    return <Dropdown.Empty>{t`No Results`}</Dropdown.Empty>;
   }
 
   const enrichedWorkspaceMembers = filteredWorkspaceMembers
@@ -43,19 +47,22 @@ export const SettingsRoleAssignmentWorkspaceMemberPickerDropdownContent = ({
         const workspaceMemberFullName = `${workspaceMember?.name.firstName ?? ''} ${workspaceMember?.name.lastName ?? ''}`;
 
         return (
-          <MenuItemAvatar
+          <Dropdown.ActionItem
             key={workspaceMember.id}
             onClick={() => onSelect(workspaceMember)}
-            avatar={{
-              type: 'rounded',
-              size: 'md',
-              placeholder: workspaceMemberFullName,
-              placeholderColorSeed: workspaceMember.id,
-              avatarUrl: workspaceMember.avatarUrl,
-            }}
-            text={workspaceMemberFullName}
-            contextualText={workspaceMember.userEmail}
-          />
+            startIcon={
+              <Avatar
+                shape="circle"
+                size="md"
+                name={workspaceMemberFullName}
+                colorSeed={workspaceMember.id}
+                src={workspaceMember.avatarUrl}
+              />
+            }
+            description={workspaceMember.userEmail}
+          >
+            {workspaceMemberFullName}
+          </Dropdown.ActionItem>
         );
       })}
     </>

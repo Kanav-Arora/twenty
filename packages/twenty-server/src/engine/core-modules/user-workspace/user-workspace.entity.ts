@@ -1,7 +1,7 @@
 import { Field, ObjectType, registerEnumType } from '@nestjs/graphql';
 
-import { IDField } from '@ptc-org/nestjs-query-graphql';
-import { PermissionsOnAllObjectRecords } from 'twenty-shared/constants';
+import { type InboxAttentionPreferences } from 'twenty-shared/ai';
+import { PermissionFlagType } from 'twenty-shared/constants';
 import { type APP_LOCALES, SOURCE_LOCALE } from 'twenty-shared/translations';
 import {
   Column,
@@ -13,24 +13,25 @@ import {
   ManyToOne,
   OneToMany,
   PrimaryGeneratedColumn,
-  Relation,
+  type Relation,
   UpdateDateColumn,
 } from 'typeorm';
 
+import { ADD_USER_WORKSPACE_INBOX_NOTIFICATION_SETTINGS_UPGRADE_COMMAND_NAME } from 'src/database/commands/upgrade-version-command/2-61/add-user-workspace-inbox-notification-settings-upgrade-command-name.constant';
+import { ADD_USER_WORKSPACE_DEFAULT_AVATAR_FILE_ID_UPGRADE_COMMAND_NAME } from 'src/database/commands/upgrade-version-command/2-64/add-user-workspace-default-avatar-file-id-upgrade-command-name.constant';
+import { ADD_USER_WORKSPACE_INBOX_ATTENTION_PREFERENCES_UPGRADE_COMMAND_NAME } from 'src/database/commands/upgrade-version-command/2-72/add-user-workspace-inbox-attention-preferences-upgrade-command-name.constant';
 import { UUIDScalarType } from 'src/engine/api/graphql/workspace-schema-builder/graphql-types/scalars';
-import { TwoFactorAuthenticationMethodSummaryDto } from 'src/engine/core-modules/two-factor-authentication/dto/two-factor-authentication-method.dto';
+import { FileEntity } from 'src/engine/core-modules/file/entities/file.entity';
+import { TwoFactorAuthenticationMethodSummaryDTO } from 'src/engine/core-modules/two-factor-authentication/dto/two-factor-authentication-method.dto';
 import { TwoFactorAuthenticationMethodEntity } from 'src/engine/core-modules/two-factor-authentication/entities/two-factor-authentication-method.entity';
+import { WasIntroducedInUpgrade } from 'src/engine/core-modules/upgrade/decorators/was-introduced-in-upgrade.decorator';
+import { type WasRemovedInUpgrade } from 'src/engine/core-modules/upgrade/decorators/was-removed-in-upgrade.decorator';
 import { UserEntity } from 'src/engine/core-modules/user/user.entity';
-import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
-import { ObjectPermissionDTO } from 'src/engine/metadata-modules/object-permission/dtos/object-permission.dto';
-import { PermissionFlagType } from 'src/engine/metadata-modules/permissions/constants/permission-flag-type.constants';
+import { ObjectRecordsPermissionsDTO } from 'src/engine/permissions/dtos/object-records-permissions.dto';
+import { WorkspaceRelatedEntity } from 'src/engine/workspace-manager/types/workspace-related-entity.type';
 
 registerEnumType(PermissionFlagType, {
   name: 'PermissionFlagType',
-});
-
-registerEnumType(PermissionsOnAllObjectRecords, {
-  name: 'PermissionsOnAllObjectRecords',
 });
 
 @Entity({ name: 'userWorkspace', schema: 'core' })
@@ -45,8 +46,9 @@ registerEnumType(PermissionsOnAllObjectRecords, {
 )
 @Index('IDX_USER_WORKSPACE_USER_ID', ['userId'])
 @Index('IDX_USER_WORKSPACE_WORKSPACE_ID', ['workspaceId'])
-export class UserWorkspaceEntity {
-  @IDField(() => UUIDScalarType)
+@Index('IDX_USER_WORKSPACE_DEFAULT_AVATAR_FILE_ID', ['defaultAvatarFileId'])
+export class UserWorkspaceEntity extends WorkspaceRelatedEntity {
+  @Field(() => UUIDScalarType)
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
@@ -61,23 +63,58 @@ export class UserWorkspaceEntity {
   @Column()
   userId: string;
 
-  @Field(() => WorkspaceEntity, { nullable: true })
-  @ManyToOne(() => WorkspaceEntity, (workspace) => workspace.workspaceUsers, {
-    onDelete: 'CASCADE',
+  @Column({
+    type: 'varchar',
+    nullable: true,
+    select: false,
+    insert: false,
+    update: false,
   })
-  @JoinColumn({ name: 'workspaceId' })
-  workspace: Relation<WorkspaceEntity>;
+  defaultAvatarUrl: WasRemovedInUpgrade<string>;
 
-  @Field(() => UUIDScalarType, { nullable: false })
-  @Column()
-  workspaceId: string;
+  @WasIntroducedInUpgrade({
+    upgradeCommandName:
+      ADD_USER_WORKSPACE_DEFAULT_AVATAR_FILE_ID_UPGRADE_COMMAND_NAME,
+  })
+  @Column({ nullable: true, type: 'uuid' })
+  defaultAvatarFileId: string | null;
 
-  @Column({ nullable: true })
-  defaultAvatarUrl: string;
+  @ManyToOne(() => FileEntity, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'defaultAvatarFileId' })
+  defaultAvatarFile: Relation<FileEntity> | null;
 
   @Field(() => String, { nullable: false })
   @Column({ nullable: false, default: SOURCE_LOCALE, type: 'varchar' })
   locale: keyof typeof APP_LOCALES;
+
+  @Field(() => String, {
+    nullable: true,
+    deprecationReason: 'Use inboxAttentionPreferences instead.',
+  })
+  @Column({
+    nullable: false,
+    default: 'ALL_FOLLOWED',
+    type: 'varchar',
+    select: false,
+    insert: false,
+    update: false,
+  })
+  inboxNotificationLevel: WasRemovedInUpgrade<string>;
+
+  @Field(() => Boolean, { nullable: true })
+  @WasIntroducedInUpgrade({
+    upgradeCommandName:
+      ADD_USER_WORKSPACE_INBOX_NOTIFICATION_SETTINGS_UPGRADE_COMMAND_NAME,
+  })
+  @Column({ nullable: false, default: true, type: 'boolean' })
+  isInboxNotificationPreviewEnabled: boolean;
+
+  @WasIntroducedInUpgrade({
+    upgradeCommandName:
+      ADD_USER_WORKSPACE_INBOX_ATTENTION_PREFERENCES_UPGRADE_COMMAND_NAME,
+  })
+  @Column({ nullable: false, default: {}, type: 'jsonb' })
+  inboxAttentionPreferences: InboxAttentionPreferences;
 
   @Field()
   @CreateDateColumn({ type: 'timestamptz' })
@@ -104,12 +141,12 @@ export class UserWorkspaceEntity {
   @Field(() => [PermissionFlagType], { nullable: true })
   permissionFlags?: PermissionFlagType[];
 
-  @Field(() => [ObjectPermissionDTO], { nullable: true })
-  objectPermissions?: ObjectPermissionDTO[];
+  @Field(() => [ObjectRecordsPermissionsDTO], { nullable: true })
+  objectRecordsPermissions?: ObjectRecordsPermissionsDTO[];
 
-  @Field(() => [ObjectPermissionDTO], { nullable: true })
-  objectsPermissions?: ObjectPermissionDTO[];
+  @Field(() => [TwoFactorAuthenticationMethodSummaryDTO], { nullable: true })
+  twoFactorAuthenticationMethodSummary?: TwoFactorAuthenticationMethodSummaryDTO[];
 
-  @Field(() => [TwoFactorAuthenticationMethodSummaryDto], { nullable: true })
-  twoFactorAuthenticationMethodSummary?: TwoFactorAuthenticationMethodSummaryDto[];
+  @Field(() => Boolean, { nullable: true })
+  isImpersonating?: boolean;
 }

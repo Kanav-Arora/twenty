@@ -1,18 +1,34 @@
 import { TABLE_Z_INDEX } from '@/object-record/record-table/constants/TableZIndex';
-import { StyledCell } from '@/object-record/record-table/record-table-cell/components/RecordTableCellStyleWrapper';
-import { isRecordTableScrolledVerticallyComponentState } from '@/object-record/record-table/states/isRecordTableScrolledVerticallyComponentState';
-import { recordTableFocusPositionComponentState } from '@/object-record/record-table/states/recordTableFocusPositionComponentState';
-import { recordTableHoverPositionComponentState } from '@/object-record/record-table/states/recordTableHoverPositionComponentState';
 import { getRecordTableColumnFieldWidthClassName } from '@/object-record/record-table/utils/getRecordTableColumnFieldWidthClassName';
-import { useRecoilComponentState } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentState';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
-import styled from '@emotion/styled';
-import { type DraggableProvidedDragHandleProps } from '@hello-pangea/dnd';
 import { cx } from '@linaria/core';
-import { useContext, type ReactNode } from 'react';
-import { ThemeContext } from 'twenty-ui/theme';
+import { styled } from '@linaria/react';
+import { type ReactNode } from 'react';
+import { useTheme } from 'twenty-ui/theme';
 
-const StyledRecordTableTd = styled(StyledCell)<{ zIndex: number }>`
+const StyledRecordTableTd = styled.div<{
+  backgroundColor: string;
+  borderColor: string;
+  isDragging?: boolean;
+  fontColor: string;
+  hasRightBorder?: boolean;
+  hasBottomBorder?: boolean;
+  zIndex: number;
+}>`
+  background: ${({ backgroundColor, isDragging }) =>
+    isDragging ? 'transparent' : backgroundColor};
+
+  border-bottom: 1px solid
+    ${({ borderColor, hasBottomBorder, isDragging }) =>
+      hasBottomBorder && !isDragging ? borderColor : 'transparent'};
+  border-right: ${({ borderColor, hasRightBorder }) =>
+    hasRightBorder ? `1px solid ${borderColor}` : 'none'};
+
+  color: ${({ fontColor }) => fontColor};
+
+  padding: 0;
+
+  text-align: left;
+
   z-index: ${({ zIndex }) => zIndex};
 `;
 
@@ -22,40 +38,16 @@ export const RecordTableCellFirstRowFirstColumn = ({
   isDragging,
   hasRightBorder = true,
   hasBottomBorder = true,
-  ...dragHandleProps
 }: {
-  className?: string;
   children?: ReactNode;
   isSelected?: boolean;
   isDragging?: boolean;
   hasRightBorder?: boolean;
   hasBottomBorder?: boolean;
-} & (Partial<DraggableProvidedDragHandleProps> | null)) => {
-  const { theme } = useContext(ThemeContext);
+}) => {
+  const theme = useTheme();
 
-  const hoverPosition = useRecoilComponentValue(
-    recordTableHoverPositionComponentState,
-  );
-
-  const focusPosition = useRecoilComponentValue(
-    recordTableFocusPositionComponentState,
-  );
-
-  const isFocusPortalOnThisCell =
-    focusPosition?.column === 0 && focusPosition.row === 0;
-
-  const isHoveredPortalOnThisCell =
-    hoverPosition?.column === 0 && hoverPosition.row === 0;
-
-  const [isRecordTableScrolledVertically] = useRecoilComponentState(
-    isRecordTableScrolledVerticallyComponentState,
-  );
-
-  const zIndex =
-    !isRecordTableScrolledVertically &&
-    (isHoveredPortalOnThisCell || isFocusPortalOnThisCell)
-      ? TABLE_Z_INDEX.withoutGroupsCell0_0.cell0_0HoveredWithoutScroll
-      : TABLE_Z_INDEX.withoutGroupsCell0_0.cell0_0Normal;
+  const zIndex = TABLE_Z_INDEX.cell.sticky;
 
   const tdBackgroundColor = isSelected
     ? theme.accent.quaternary
@@ -74,8 +66,6 @@ export const RecordTableCellFirstRowFirstColumn = ({
       hasRightBorder={hasRightBorder}
       hasBottomBorder={hasBottomBorder}
       zIndex={zIndex}
-      // eslint-disable-next-line react/jsx-props-no-spreading
-      {...dragHandleProps}
       className={cx(
         'table-cell-0-0',
         getRecordTableColumnFieldWidthClassName(0),

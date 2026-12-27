@@ -1,28 +1,33 @@
+import { SettingsEmptyPlaceholder } from '@/settings/components/SettingsEmptyPlaceholder';
 import { SettingsAdminDeleteJobsConfirmationModal } from '@/settings/admin-panel/health-status/components/SettingsAdminDeleteJobsConfirmationModal';
 import { SettingsAdminJobDetailsExpandable } from '@/settings/admin-panel/health-status/components/SettingsAdminJobDetailsExpandable';
 import { SettingsAdminJobStateBadge } from '@/settings/admin-panel/health-status/components/SettingsAdminJobStateBadge';
 import { SettingsAdminQueueJobRowDropdownMenu } from '@/settings/admin-panel/health-status/components/SettingsAdminQueueJobRowDropdownMenu';
 import { SettingsAdminRetryJobsConfirmationModal } from '@/settings/admin-panel/health-status/components/SettingsAdminRetryJobsConfirmationModal';
+import { useApolloAdminClient } from '@/settings/admin-panel/apollo/hooks/useApolloAdminClient';
 import { useDeleteJobs } from '@/settings/admin-panel/health-status/hooks/useDeleteJobs';
 import { useRetryJobs } from '@/settings/admin-panel/health-status/hooks/useRetryJobs';
 import { Select } from '@/ui/input/components/Select';
-import { useModal } from '@/ui/layout/modal/hooks/useModal';
+import { useDialog } from '@/ui/layout/dialog/hooks/useDialog';
 import { Table } from '@/ui/layout/table/components/Table';
 import { TableBody } from '@/ui/layout/table/components/TableBody';
 import { TableCell } from '@/ui/layout/table/components/TableCell';
 import { TableHeader } from '@/ui/layout/table/components/TableHeader';
 import { TableRow } from '@/ui/layout/table/components/TableRow';
-import styled from '@emotion/styled';
-import { plural, t } from '@lingui/core/macro';
+import { styled } from '@linaria/react';
+import { plural } from '@lingui/core/macro';
 import { useState } from 'react';
-import { IconRefresh, IconTrash } from 'twenty-ui/display';
-import { Button, Checkbox } from 'twenty-ui/input';
+import { IconRefresh, IconTrash } from 'twenty-ui/icon';
+import { Button, Checkbox } from 'twenty-ui/primitives/input';
+import { themeCssVariables } from 'twenty-ui/theme';
+import { useQuery } from '@apollo/client/react';
 import {
   JobState,
   type QueueJob,
-  useGetQueueJobsQuery,
-} from '~/generated-metadata/graphql';
+  GetQueueJobsDocument,
+} from '~/generated-admin/graphql';
 import { beautifyPastDateRelativeToNow } from '~/utils/date-utils';
+import { useLingui } from '@lingui/react/macro';
 
 type SettingsAdminQueueJobsTableProps = {
   queueName: string;
@@ -37,81 +42,49 @@ type SettingsAdminQueueJobsTableProps = {
 const StyledContainer = styled.div`
   display: flex;
   flex-direction: column;
-  gap: ${({ theme }) => theme.spacing(4)};
+  gap: ${themeCssVariables.spacing[4]};
 `;
 
 const StyledControlsContainer = styled.div`
   align-items: center;
   display: flex;
-  gap: ${({ theme }) => theme.spacing(2)};
+  gap: ${themeCssVariables.spacing[2]};
   justify-content: space-between;
-`;
-
-const StyledEmptyState = styled.div`
-  color: ${({ theme }) => theme.font.color.tertiary};
-  padding: ${({ theme }) => theme.spacing(8)};
-  text-align: center;
 `;
 
 const StyledPaginationContainer = styled.div`
   align-items: center;
   display: flex;
   justify-content: space-between;
-  padding: ${({ theme }) => theme.spacing(2)};
-`;
-
-const StyledTableCell = styled(TableCell)`
-  max-width: 200px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-`;
-
-const StyledExpandableTableRow = styled(TableRow)<{ isExpanded: boolean }>`
-  cursor: pointer;
-  background-color: ${({ theme, isExpanded }) =>
-    isExpanded ? theme.background.transparent.light : 'transparent'};
-
-  &:hover {
-    background-color: ${({ theme }) => theme.background.transparent.light};
-  }
+  padding: ${themeCssVariables.spacing[2]};
 `;
 
 const StyledJobRowWrapper = styled.div`
   display: contents;
 `;
 
-const StyledCheckboxCell = styled(TableCell)`
-  justify-content: center;
-  padding: 0;
-  padding-left: ${({ theme }) => theme.spacing(1)};
-`;
-
-const StyledHeaderCheckboxCell = styled(TableHeader)`
-  align-items: center;
-  display: flex;
-  justify-content: center;
-  padding-right: ${({ theme }) => theme.spacing(1)};
-`;
-
 const StyledButtonGroup = styled.div`
   display: flex;
-  gap: ${({ theme }) => theme.spacing(2)};
+  gap: ${themeCssVariables.spacing[2]};
 `;
 
 const RETRY_MODAL_ID = 'retry-jobs-modal';
 const DELETE_MODAL_ID = 'delete-jobs-modal';
 const LIMIT = 50;
+const JOB_TABLE_GRID_COLUMNS =
+  '32px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 32px';
 
 export const SettingsAdminQueueJobsTable = ({
   queueName,
   onRetentionConfigLoaded,
 }: SettingsAdminQueueJobsTableProps) => {
+  const { t } = useLingui();
+  const apolloAdminClient = useApolloAdminClient();
   const [page, setPage] = useState(0);
   const [stateFilter, setStateFilter] = useState<JobState>(JobState.COMPLETED);
   const [expandedJobId, setExpandedJobId] = useState<string | null>(null);
   const [selectedJobIds, setSelectedJobIds] = useState<Set<string>>(new Set());
-  const { openModal } = useModal();
+  const { openDialog } = useDialog();
 
   const jobStateOptions: { value: JobState; label: string }[] = [
     { value: JobState.COMPLETED, label: t`Completed` },
@@ -123,9 +96,15 @@ export const SettingsAdminQueueJobsTable = ({
     { value: JobState.WAITING_CHILDREN, label: t`Waiting Children` },
   ];
 
+  const changePage = (newPage: number) => {
+    setPage(newPage);
+    setSelectedJobIds(new Set());
+  };
+
   const offset = page * LIMIT;
 
-  const { data, loading, refetch } = useGetQueueJobsQuery({
+  const { data, loading, refetch } = useQuery(GetQueueJobsDocument, {
+    client: apolloAdminClient,
     variables: {
       queueName,
       state: stateFilter,
@@ -135,14 +114,20 @@ export const SettingsAdminQueueJobsTable = ({
     fetchPolicy: 'network-only',
   });
 
-  const { retryJobs, isRetrying } = useRetryJobs(queueName, () => {
-    refetch();
-    setSelectedJobIds(new Set());
+  const { retryJobs, isRetrying } = useRetryJobs({
+    queueName,
+    onSuccess: () => {
+      refetch();
+      setSelectedJobIds(new Set());
+    },
   });
 
-  const { deleteJobs, isDeleting } = useDeleteJobs(queueName, () => {
-    refetch();
-    setSelectedJobIds(new Set());
+  const { deleteJobs, isDeleting } = useDeleteJobs({
+    queueName,
+    onSuccess: () => {
+      refetch();
+      setSelectedJobIds(new Set());
+    },
   });
 
   const jobs = data?.getQueueJobs?.jobs || [];
@@ -150,7 +135,6 @@ export const SettingsAdminQueueJobsTable = ({
   const totalCount = data?.getQueueJobs?.totalCount || 0;
   const failedJobs = jobs.filter((job) => job.state === JobState.FAILED);
 
-  // Pass retention config to parent when data loads
   const shouldPassConfig =
     data?.getQueueJobs?.retentionConfig !== undefined &&
     onRetentionConfigLoaded !== undefined;
@@ -165,7 +149,6 @@ export const SettingsAdminQueueJobsTable = ({
   const someJobsSelected =
     jobs.some((job) => selectedJobIds.has(job.id)) && !allJobsSelected;
 
-  // Check if all selected jobs are failed (for showing retry button)
   const selectedJobs = jobs.filter((job) => selectedJobIds.has(job.id));
   const allSelectedAreFailed =
     selectedJobs.length > 0 &&
@@ -194,7 +177,7 @@ export const SettingsAdminQueueJobsTable = ({
   };
 
   const handleRetrySelected = () => {
-    openModal(RETRY_MODAL_ID);
+    openDialog(RETRY_MODAL_ID);
   };
 
   const confirmRetrySelected = async () => {
@@ -204,7 +187,7 @@ export const SettingsAdminQueueJobsTable = ({
   };
 
   const handleDeleteSelected = () => {
-    openModal(DELETE_MODAL_ID);
+    openDialog(DELETE_MODAL_ID);
   };
 
   const confirmDeleteSelected = async () => {
@@ -224,13 +207,17 @@ export const SettingsAdminQueueJobsTable = ({
   };
 
   const formatTimestampRelative = (timestamp?: number | null) => {
-    if (!timestamp) return '-';
+    if (!timestamp) {
+      return '-';
+    }
 
     return beautifyPastDateRelativeToNow(timestamp);
   };
 
   const formatTimestampFull = (timestamp?: number | null) => {
-    if (!timestamp) return '';
+    if (!timestamp) {
+      return '';
+    }
 
     return new Date(timestamp).toLocaleString();
   };
@@ -244,69 +231,72 @@ export const SettingsAdminQueueJobsTable = ({
           options={jobStateOptions}
           onChange={(value) => {
             setStateFilter(value as JobState);
-            setPage(0);
-            setSelectedJobIds(new Set());
+            changePage(0);
           }}
           selectSizeVariant="small"
         />
         <StyledButtonGroup>
           {selectedCount > 0 && (
             <Button
-              Icon={IconTrash}
-              title={plural(selectedCount, {
+              startIcon={<IconTrash />}
+              onClick={handleDeleteSelected}
+              disabled={isDeleting || loading}
+              size="sm"
+              variant="outline"
+              color="danger"
+            >
+              {plural(selectedCount, {
                 one: `Delete ${selectedCount} Job`,
                 other: `Delete ${selectedCount} Jobs`,
               })}
-              onClick={handleDeleteSelected}
-              disabled={isDeleting || loading}
-              size="small"
-              variant="secondary"
-              accent="danger"
-            />
+            </Button>
           )}
           {allSelectedAreFailed && (
             <Button
-              Icon={IconRefresh}
-              title={plural(selectedCount, {
+              startIcon={<IconRefresh />}
+              onClick={handleRetrySelected}
+              disabled={isRetrying || loading}
+              size="sm"
+              variant="outline"
+            >
+              {plural(selectedCount, {
                 one: `Retry ${selectedCount} Job`,
                 other: `Retry ${selectedCount} Jobs`,
               })}
-              onClick={handleRetrySelected}
-              disabled={isRetrying || loading}
-              size="small"
-              variant="secondary"
-            />
+            </Button>
           )}
           {failedJobs.length > 0 && selectedCount === 0 && (
             <Button
-              Icon={IconRefresh}
-              title={t`Retry All Failed`}
+              startIcon={<IconRefresh />}
               onClick={handleRetrySelected}
               disabled={isRetrying || loading}
-              size="small"
-              variant="secondary"
-            />
+              size="sm"
+              variant="outline"
+            >{t`Retry All Failed`}</Button>
           )}
         </StyledButtonGroup>
       </StyledControlsContainer>
 
       {loading && jobs.length === 0 ? (
-        <StyledEmptyState>{t`Loading jobs...`}</StyledEmptyState>
+        <SettingsEmptyPlaceholder>{t`Loading jobs...`}</SettingsEmptyPlaceholder>
       ) : jobs.length === 0 ? (
-        <StyledEmptyState>{t`No jobs found`}</StyledEmptyState>
+        <SettingsEmptyPlaceholder>{t`No jobs found`}</SettingsEmptyPlaceholder>
       ) : (
         <>
           <Table>
-            <TableRow gridAutoColumns="32px 2fr 1fr 2fr 32px">
-              <StyledHeaderCheckboxCell>
+            <TableRow gridTemplateColumns={JOB_TABLE_GRID_COLUMNS}>
+              <TableHeader
+                align="center"
+                padding={`0 ${themeCssVariables.spacing[1]} 0 ${themeCssVariables.spacing[2]}`}
+              >
                 {jobs.length > 0 && (
                   <Checkbox
                     checked={allJobsSelected}
                     indeterminate={someJobsSelected}
-                    onChange={handleToggleAll}
+                    onCheckedChange={() => handleToggleAll()}
                   />
                 )}
-              </StyledHeaderCheckboxCell>
+              </TableHeader>
               <TableHeader>{t`Job Name`}</TableHeader>
               <TableHeader>{t`State`}</TableHeader>
               <TableHeader align="right">{t`Timestamp`}</TableHeader>
@@ -319,22 +309,35 @@ export const SettingsAdminQueueJobsTable = ({
 
                 return (
                   <StyledJobRowWrapper key={job.id}>
-                    <StyledExpandableTableRow
-                      gridAutoColumns="32px 2fr 1fr 2fr 32px"
+                    <TableRow
+                      gridTemplateColumns={JOB_TABLE_GRID_COLUMNS}
                       onClick={() => handleRowClick(job.id)}
                       isExpanded={isExpanded}
+                      cursor="pointer"
+                      hoverBackgroundColor={
+                        themeCssVariables.background.transparent.light
+                      }
                     >
-                      <StyledCheckboxCell
+                      <TableCell
+                        align="center"
+                        padding={`0 0 0 ${themeCssVariables.spacing[1]}`}
                         onClick={(e) => {
                           e.stopPropagation();
                           handleToggleJob(e, job.id);
                         }}
                       >
                         <Checkbox checked={isSelected} />
-                      </StyledCheckboxCell>
-                      <StyledTableCell title={job.name}>
+                      </TableCell>
+                      <TableCell
+                        color={themeCssVariables.font.color.primary}
+                        title={job.name}
+                        maxWidth="200px"
+                        overflow="hidden"
+                        textOverflow="ellipsis"
+                        whiteSpace="nowrap"
+                      >
                         {job.name}
-                      </StyledTableCell>
+                      </TableCell>
                       <TableCell>
                         <SettingsAdminJobStateBadge
                           state={job.state}
@@ -363,7 +366,7 @@ export const SettingsAdminQueueJobsTable = ({
                           onDelete={() => handleDeleteOne(job.id)}
                         />
                       </TableCell>
-                    </StyledExpandableTableRow>
+                    </TableRow>
                     <SettingsAdminJobDetailsExpandable
                       job={job}
                       isExpanded={isExpanded}
@@ -376,34 +379,32 @@ export const SettingsAdminQueueJobsTable = ({
 
           <StyledPaginationContainer>
             <Button
-              title={t`Previous`}
-              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              onClick={() => changePage(Math.max(0, page - 1))}
               disabled={page === 0 || loading}
-              size="small"
-              variant="secondary"
-            />
+              size="sm"
+              variant="outline"
+            >{t`Previous`}</Button>
             <div>
               {t`Page`} {page + 1} {totalCount > 0 ? t`of` : ''}{' '}
               {totalCount > 0 ? Math.max(1, Math.ceil(totalCount / LIMIT)) : ''}
             </div>
             <Button
-              title={t`Next`}
-              onClick={() => setPage((p) => p + 1)}
+              onClick={() => changePage(page + 1)}
               disabled={!hasMore || loading}
-              size="small"
-              variant="secondary"
-            />
+              size="sm"
+              variant="outline"
+            >{t`Next`}</Button>
           </StyledPaginationContainer>
         </>
       )}
 
       <SettingsAdminRetryJobsConfirmationModal
-        modalId={RETRY_MODAL_ID}
+        modalInstanceId={RETRY_MODAL_ID}
         jobCount={selectedCount > 0 ? selectedCount : failedJobs.length}
         onConfirm={confirmRetrySelected}
       />
       <SettingsAdminDeleteJobsConfirmationModal
-        modalId={DELETE_MODAL_ID}
+        modalInstanceId={DELETE_MODAL_ID}
         jobCount={selectedCount}
         onConfirm={confirmDeleteSelected}
       />

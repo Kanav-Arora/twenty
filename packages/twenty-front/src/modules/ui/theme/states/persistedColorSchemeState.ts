@@ -1,10 +1,9 @@
-import { atom } from 'recoil';
+import { createAtomState } from '@/ui/utilities/state/jotai/utils/createAtomState';
+import { type ColorScheme } from '@/ui/theme/types/ColorScheme';
+import { doNotTranslate } from 'twenty-shared/i18n';
 
-import { type ColorScheme } from '@/workspace-member/types/WorkspaceMember';
-import { localStorageEffect } from '~/utils/recoil-effects';
-
-export const persistedColorSchemeState = atom<ColorScheme>({
+export const persistedColorSchemeState = createAtomState<ColorScheme>({
   key: 'persistedColorSchemeState',
-  default: 'System',
-  effects: [localStorageEffect()],
+  defaultValue: doNotTranslate('System'),
+  useLocalStorage: true,
 });

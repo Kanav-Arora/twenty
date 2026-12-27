@@ -4,11 +4,15 @@ import { Relation } from 'typeorm';
 
 import { UUIDScalarType } from 'src/engine/api/graphql/workspace-schema-builder/graphql-types/scalars';
 import { WorkspaceMemberDTO } from 'src/engine/core-modules/user/dtos/workspace-member.dto';
-import { AgentDTO } from 'src/engine/metadata-modules/agent/dtos/agent.dto';
+import { AgentDTO } from 'src/engine/metadata-modules/ai/ai-agent/dtos/agent.dto';
 import { FieldPermissionDTO } from 'src/engine/metadata-modules/object-permission/dtos/field-permission.dto';
 import { ObjectPermissionDTO } from 'src/engine/metadata-modules/object-permission/dtos/object-permission.dto';
-import { PermissionFlagDTO } from 'src/engine/metadata-modules/permission-flag/dtos/permission-flag.dto';
-import { type RoleTargetsEntity } from 'src/engine/metadata-modules/role/role-targets.entity';
+import { RolePermissionFlagDTO } from 'src/engine/metadata-modules/role-permission-flag/dtos/role-permission-flag.dto';
+import { type RoleTargetEntity } from 'src/engine/metadata-modules/role-target/role-target.entity';
+import { CAN_ACCESS_ALL_APPLICATIONS_DESCRIPTION } from 'src/engine/metadata-modules/role/constants/can-access-all-applications-description.constant';
+import { RowLevelPermissionPredicateGroupDTO } from 'src/engine/metadata-modules/row-level-permission-predicate/dtos/row-level-permission-predicate-group.dto';
+import { RowLevelPermissionRuleDTO } from 'src/engine/metadata-modules/row-level-permission-predicate/dtos/row-level-permission-rule.dto';
+import { RowLevelPermissionPredicateDTO } from 'src/engine/metadata-modules/row-level-permission-predicate/dtos/row-level-permission-predicate.dto';
 
 @ObjectType('ApiKeyForRole')
 export class ApiKeyForRoleDTO {
@@ -31,16 +35,19 @@ export class RoleDTO {
   id: string;
 
   @Field(() => UUIDScalarType, { nullable: true })
-  standardId?: string;
+  universalIdentifier?: string;
+
+  @Field(() => UUIDScalarType)
+  applicationId: string;
 
   @Field({ nullable: false })
   label: string;
 
   @Field({ nullable: true })
-  description: string;
+  description?: string;
 
   @Field({ nullable: true })
-  icon: string;
+  icon?: string;
 
   @Field({ nullable: false })
   isEditable: boolean;
@@ -55,15 +62,15 @@ export class RoleDTO {
   canBeAssignedToApiKeys: boolean;
 
   @HideField()
-  roleTargets: Relation<RoleTargetsEntity[]>;
+  roleTargets?: Relation<RoleTargetEntity[]>;
 
-  @Field(() => [WorkspaceMemberDTO], { nullable: true })
+  @Field(() => [WorkspaceMemberDTO])
   workspaceMembers?: WorkspaceMemberDTO[];
 
-  @Field(() => [AgentDTO], { nullable: true })
+  @Field(() => [AgentDTO])
   agents?: AgentDTO[];
 
-  @Field(() => [ApiKeyForRoleDTO], { nullable: true })
+  @Field(() => [ApiKeyForRoleDTO])
   apiKeys?: ApiKeyForRoleDTO[];
 
   @Field({ nullable: false })
@@ -71,6 +78,15 @@ export class RoleDTO {
 
   @Field({ nullable: false })
   canAccessAllTools: boolean;
+
+  @Field({
+    nullable: false,
+    description: CAN_ACCESS_ALL_APPLICATIONS_DESCRIPTION,
+  })
+  canAccessAllApplications: boolean;
+
+  @Field({ nullable: false })
+  canAccessAllInboxChannels: boolean;
 
   @Field({ nullable: false })
   canReadAllObjectRecords: boolean;
@@ -84,12 +100,24 @@ export class RoleDTO {
   @Field({ nullable: false })
   canDestroyAllObjectRecords: boolean;
 
-  @Field(() => [PermissionFlagDTO], { nullable: true })
-  permissionFlags?: PermissionFlagDTO[];
+  @Field(() => [RolePermissionFlagDTO], { nullable: true })
+  permissionFlags?: RolePermissionFlagDTO[];
 
   @Field(() => [ObjectPermissionDTO], { nullable: true })
   objectPermissions?: ObjectPermissionDTO[];
 
   @Field(() => [FieldPermissionDTO], { nullable: true })
   fieldPermissions?: FieldPermissionDTO[];
+
+  @Field(() => [FieldPermissionDTO], { nullable: true })
+  rowLevelPermissionFieldPermissions?: FieldPermissionDTO[];
+
+  @Field(() => [RowLevelPermissionPredicateDTO], { nullable: true })
+  rowLevelPermissionPredicates?: RowLevelPermissionPredicateDTO[];
+
+  @Field(() => [RowLevelPermissionPredicateGroupDTO], { nullable: true })
+  rowLevelPermissionPredicateGroups?: RowLevelPermissionPredicateGroupDTO[];
+
+  @Field(() => [RowLevelPermissionRuleDTO], { nullable: true })
+  rowLevelPermissionRules?: RowLevelPermissionRuleDTO[];
 }

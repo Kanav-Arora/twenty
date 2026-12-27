@@ -1,13 +1,13 @@
-import { type ObjectMetadataItem } from '@/object-metadata/types/ObjectMetadataItem';
+import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
 import { type RecordField } from '@/object-record/record-field/types/RecordField';
-import { type ObjectPermission } from '~/generated/graphql';
 import { createRequiredContext } from '~/utils/createRequiredContext';
+import { type ObjectRecordsPermissions } from 'twenty-shared/types';
 
 type RecordCalendarContextValue = {
   viewBarInstanceId: string;
   objectNameSingular: string;
-  objectMetadataItem: ObjectMetadataItem;
-  objectPermissions: ObjectPermission;
+  objectMetadataItem: EnrichedObjectMetadataItem;
+  objectPermissions: ObjectRecordsPermissions;
   visibleRecordFields: RecordField[];
 };
 

@@ -1,22 +1,22 @@
-import { settingsDraftRoleFamilyState } from '@/settings/roles/states/settingsDraftRoleFamilyState';
-import { useRecoilState } from 'recoil';
-import {
-  useAssignRoleToAgentMutation,
-  type Agent,
-} from '~/generated-metadata/graphql';
+import { settingsNewRoleTargetsFamilyState } from '@/settings/roles/states/settingsNewRoleTargetsFamilyState';
+import { useSetAtomFamilyState } from '@/ui/utilities/state/jotai/hooks/useSetAtomFamilyState';
+import { useMutation } from '@apollo/client/react';
+import { AssignRoleToAgentDocument } from '~/generated-metadata/graphql';
+import { type FlatAgent } from '@/metadata-store/types/FlatAgent';
 
 export const useUpdateAgentRole = (roleId: string) => {
-  const [settingsDraftRole, setSettingsDraftRole] = useRecoilState(
-    settingsDraftRoleFamilyState(roleId),
+  const setSettingsNewRoleTargets = useSetAtomFamilyState(
+    settingsNewRoleTargetsFamilyState,
+    roleId,
   );
 
-  const [assignRoleToAgentMutation] = useAssignRoleToAgentMutation();
+  const [assignRoleToAgentMutation] = useMutation(AssignRoleToAgentDocument);
 
-  const updateAgentRoleDraftState = ({ agent }: { agent: Agent }) => {
-    setSettingsDraftRole({
-      ...settingsDraftRole,
-      agents: [...settingsDraftRole.agents, agent],
-    });
+  const updateAgentRoleDraftState = ({ agent }: { agent: FlatAgent }) => {
+    setSettingsNewRoleTargets((newRoleTargets) => ({
+      ...newRoleTargets,
+      agents: [...newRoleTargets.agents, agent],
+    }));
   };
 
   const addAgentToRoleAndUpdateState = async ({

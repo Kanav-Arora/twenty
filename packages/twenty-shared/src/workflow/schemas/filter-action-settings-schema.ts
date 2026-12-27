@@ -1,34 +1,16 @@
-import { ViewFilterOperandDeprecated } from '@/types';
 import { z } from 'zod';
-import { StepLogicalOperator } from '../../types/StepFilters';
-import { ViewFilterOperand } from '../../types/ViewFilterOperand';
 import { baseWorkflowActionSettingsSchema } from './base-workflow-action-settings-schema';
+import { stepFilterGroupSchema } from './step-filter-group-schema';
+import { stepFilterSchema } from './step-filter-schema';
 
 export const workflowFilterActionSettingsSchema =
   baseWorkflowActionSettingsSchema.extend({
-    input: z.object({
-      stepFilterGroups: z.array(
-        z.object({
-          id: z.string(),
-          logicalOperator: z.enum(StepLogicalOperator),
-          parentStepFilterGroupId: z.string().optional(),
-          positionInStepFilterGroup: z.number().optional(),
-        }),
+    input: z
+      .strictObject({
+        stepFilterGroups: z.array(stepFilterGroupSchema),
+        stepFilters: z.array(stepFilterSchema),
+      })
+      .describe(
+        'Conditions the run must meet to go past this step. When they do not match, the steps after it do not run, and no error is raised.',
       ),
-      stepFilters: z.array(
-        z.object({
-          id: z.string(),
-          type: z.string(),
-          stepOutputKey: z.string(),
-          operand: z
-            .enum(ViewFilterOperand)
-            .or(z.enum(ViewFilterOperandDeprecated)),
-          value: z.string(),
-          stepFilterGroupId: z.string(),
-          positionInStepFilterGroup: z.number().optional(),
-          fieldMetadataId: z.string().optional(),
-          compositeFieldSubFieldName: z.string().optional(),
-        }),
-      ),
-    }),
   });

@@ -2,17 +2,20 @@ import { useCallback } from 'react';
 
 import { currentUserState } from '@/auth/states/currentUserState';
 import { workspacePublicDataState } from '@/auth/states/workspacePublicDataState';
-import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
-import { ApolloError } from '@apollo/client';
+import { useGetCaptchaToken } from '@/captcha/hooks/useGetCaptchaToken';
+import { getToastOptionsFromError } from '@/error-handler/utils/getToastOptionsFromError';
+import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
+import { useMutation } from '@apollo/client/react';
 import { useLingui } from '@lingui/react/macro';
-import { useRecoilValue } from 'recoil';
-import { useEmailPasswordResetLinkMutation } from '~/generated-metadata/graphql';
+import { useToast } from 'twenty-ui/components/feedback';
+import { EmailPasswordResetLinkDocument } from '~/generated-metadata/graphql';
 
 export const useHandleResetPassword = () => {
-  const { enqueueErrorSnackBar, enqueueSuccessSnackBar } = useSnackBar();
-  const [emailPasswordResetLink] = useEmailPasswordResetLinkMutation();
-  const workspacePublicData = useRecoilValue(workspacePublicDataState);
-  const currentUser = useRecoilValue(currentUserState);
+  const { enqueueToast } = useToast();
+  const [emailPasswordResetLink] = useMutation(EmailPasswordResetLinkDocument);
+  const workspacePublicData = useAtomStateValue(workspacePublicDataState);
+  const currentUser = useAtomStateValue(currentUserState);
+  const { getCaptchaToken } = useGetCaptchaToken();
 
   const { t } = useLingui();
 
@@ -20,45 +23,39 @@ export const useHandleResetPassword = () => {
     (email = currentUser?.email) => {
       return async () => {
         if (!email) {
-          enqueueErrorSnackBar({
-            message: t`Invalid email`,
-          });
-          return;
-        }
-
-        if (!workspacePublicData?.id) {
-          enqueueErrorSnackBar({
-            message: t`Invalid workspace`,
-          });
+          enqueueToast({ status: 'error', children: t`Invalid email` });
           return;
         }
 
         try {
+          const captchaToken = await getCaptchaToken();
+
           const { data } = await emailPasswordResetLink({
-            variables: { email, workspaceId: workspacePublicData.id },
+            variables: workspacePublicData?.id
+              ? { email, workspaceId: workspacePublicData.id, captchaToken }
+              : { email, captchaToken },
           });
 
           if (data?.emailPasswordResetLink?.success === true) {
-            enqueueSuccessSnackBar({
-              message: t`Password reset link has been sent to the email`,
+            enqueueToast({
+              status: 'success',
+              children: t`If this email is registered, a password reset link has been sent`,
             });
           } else {
-            enqueueErrorSnackBar({});
+            enqueueToast({ status: 'error', children: t`An error occurred.` });
           }
         } catch (error) {
-          enqueueErrorSnackBar({
-            ...(error instanceof ApolloError ? { apolloError: error } : {}),
-          });
+          enqueueToast(getToastOptionsFromError({ error }));
         }
       };
     },
     [
       currentUser?.email,
       workspacePublicData?.id,
-      enqueueErrorSnackBar,
-      enqueueSuccessSnackBar,
+      enqueueToast,
       t,
       emailPasswordResetLink,
+      getCaptchaToken,
     ],
   );
 

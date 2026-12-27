@@ -1,28 +1,30 @@
 import { isNonEmptyString } from '@sniptt/guards';
 import { useContext } from 'react';
 
-import { PreComputedChipGeneratorsContext } from '@/object-metadata/contexts/PreComputedChipGeneratorsContext';
-import { useRecordFieldValue } from '@/object-record/record-store/contexts/RecordFieldValueSelectorContext';
+import { recordChipGeneratorsSelector } from '@/object-metadata/states/recordChipGeneratorsSelector';
+
 import { type ObjectRecord } from '@/object-record/types/ObjectRecord';
 import { FIELD_EDIT_BUTTON_WIDTH } from '@/ui/field/display/constants/FieldEditButtonWidth';
 import { FieldMetadataType } from '~/generated-metadata/graphql';
 
 import { generateDefaultRecordChipData } from '@/object-metadata/utils/generateDefaultRecordChipData';
 import { FieldContext } from '@/object-record/record-field/ui/contexts/FieldContext';
+import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 import { assertFieldMetadata } from '@/object-record/record-field/ui/types/guards/assertFieldMetadata';
 import { isFieldRelation } from '@/object-record/record-field/ui/types/guards/isFieldRelation';
-import { isDefined } from 'twenty-shared/utils';
+import { useRecordFieldValue } from '@/object-record/record-store/hooks/useRecordFieldValue';
+import {
+  computeRelationGqlFieldJoinColumnName,
+  isDefined,
+} from 'twenty-shared/utils';
+import { doNotTranslate } from 'twenty-shared/i18n';
 
 export const useRelationToOneFieldDisplay = () => {
   const { recordId, fieldDefinition, maxWidth } = useContext(FieldContext);
 
-  const { chipGeneratorPerObjectPerField } = useContext(
-    PreComputedChipGeneratorsContext,
+  const { chipGeneratorPerObjectPerField } = useAtomStateValue(
+    recordChipGeneratorsSelector,
   );
-
-  if (!isDefined(chipGeneratorPerObjectPerField)) {
-    throw new Error('Chip generator per object per field is not defined');
-  }
 
   assertFieldMetadata(
     FieldMetadataType.RELATION,
@@ -37,6 +39,17 @@ export const useRelationToOneFieldDisplay = () => {
   const fieldValue = useRecordFieldValue<ObjectRecord | undefined>(
     recordId,
     fieldName,
+    fieldDefinition,
+  );
+
+  const joinColumnName = computeRelationGqlFieldJoinColumnName({
+    name: fieldName,
+  });
+
+  const foreignKeyFieldValue = useRecordFieldValue<string | null | undefined>(
+    recordId,
+    joinColumnName,
+    { type: FieldMetadataType.UUID, metadata: { fieldName: joinColumnName } },
   );
 
   const maxWidthForField =
@@ -48,7 +61,7 @@ export const useRelationToOneFieldDisplay = () => {
     !isDefined(fieldDefinition.metadata.objectMetadataNameSingular) ||
     !isNonEmptyString(fieldDefinition.metadata.objectMetadataNameSingular)
   ) {
-    throw new Error('Object metadata name singular is empty');
+    throw new Error(doNotTranslate('Object metadata name singular is empty'));
   }
 
   const fieldChipGenerator =
@@ -67,6 +80,7 @@ export const useRelationToOneFieldDisplay = () => {
   return {
     fieldDefinition,
     fieldValue,
+    foreignKeyFieldValue,
     maxWidth: maxWidthForField,
     recordId,
     generateRecordChipData,

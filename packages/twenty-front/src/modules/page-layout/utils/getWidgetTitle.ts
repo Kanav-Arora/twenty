@@ -1,14 +1,43 @@
-import { GraphType } from '~/generated/graphql';
+import { t } from '@lingui/core/macro';
+import { assertUnreachable } from 'twenty-shared/utils';
+import {
+  BarChartLayout,
+  WidgetConfigurationType,
+} from '~/generated-metadata/graphql';
 
-export const getWidgetTitle = (graphType: GraphType, index: number): string => {
-  const baseNames: Record<GraphType, string> = {
-    [GraphType.NUMBER]: 'Number',
-    [GraphType.GAUGE]: 'Gauge',
-    [GraphType.PIE]: 'Pie Chart',
-    [GraphType.VERTICAL_BAR]: 'Vertical Bar Chart',
-    [GraphType.HORIZONTAL_BAR]: 'Horizontal Bar Chart',
-    [GraphType.LINE]: 'Line Chart',
-  };
+type TitledWidgetConfigurationType =
+  | WidgetConfigurationType.AGGREGATE_CHART
+  | WidgetConfigurationType.PIE_CHART
+  | WidgetConfigurationType.BAR_CHART
+  | WidgetConfigurationType.LINE_CHART
+  | WidgetConfigurationType.IFRAME
+  | WidgetConfigurationType.STANDALONE_RICH_TEXT;
 
-  return `${baseNames[graphType] || 'Widget'} ${index + 1}`;
+export const getWidgetTitle = (
+  configuration: {
+    configurationType: TitledWidgetConfigurationType;
+    layout?: BarChartLayout;
+  },
+  index: number,
+): string => {
+  switch (configuration.configurationType) {
+    case WidgetConfigurationType.AGGREGATE_CHART:
+      return `${t`Aggregate Chart`} ${index + 1}`;
+    case WidgetConfigurationType.PIE_CHART:
+      return `${t`Pie Chart`} ${index + 1}`;
+    case WidgetConfigurationType.BAR_CHART:
+      if (configuration.layout === BarChartLayout.VERTICAL) {
+        return `${t`Vertical Bar Chart`} ${index + 1}`;
+      }
+      return `${t`Horizontal Bar Chart`} ${index + 1}`;
+
+    case WidgetConfigurationType.LINE_CHART:
+      return `${t`Line Chart`} ${index + 1}`;
+    case WidgetConfigurationType.IFRAME:
+      return `${t`Iframe`} ${index + 1}`;
+    case WidgetConfigurationType.STANDALONE_RICH_TEXT:
+      return `${t`Rich Text`} ${index + 1}`;
+    default:
+      assertUnreachable(configuration.configurationType);
+  }
 };

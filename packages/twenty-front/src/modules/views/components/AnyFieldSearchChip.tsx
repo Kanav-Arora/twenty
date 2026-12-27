@@ -1,17 +1,23 @@
+import { RecordFilterChip } from '@/object-record/record-filter/components/RecordFilterChip';
 import { anyFieldFilterValueComponentState } from '@/object-record/record-filter/states/anyFieldFilterValueComponentState';
 import { useCloseDropdown } from '@/ui/layout/dropdown/hooks/useCloseDropdown';
-import { useRecoilComponentState } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentState';
-import { SortOrFilterChip } from '@/views/components/SortOrFilterChip';
-import { ADVANCED_FILTER_DROPDOWN_ID } from '@/views/constants/AdvancedFilterDropdownId';
+import { useAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentState';
 import { useLingui } from '@lingui/react/macro';
-import { IconFilter } from 'twenty-ui/display';
+import { RecordFilterOperand } from 'twenty-shared/types';
+import { IconFilter } from 'twenty-ui/icon';
 
-export const AnyFieldSearchChip = () => {
+type AnyFieldSearchChipProps = {
+  isEditorOpen: boolean;
+};
+
+export const AnyFieldSearchChip = ({
+  isEditorOpen,
+}: AnyFieldSearchChipProps) => {
   const { t } = useLingui();
 
   const { closeDropdown } = useCloseDropdown();
 
-  const [anyFieldFilterValue, setAnyFieldFilterValue] = useRecoilComponentState(
+  const [anyFieldFilterValue, setAnyFieldFilterValue] = useAtomComponentState(
     anyFieldFilterValueComponentState,
   );
 
@@ -21,13 +27,13 @@ export const AnyFieldSearchChip = () => {
   };
 
   return (
-    <SortOrFilterChip
-      testId={ADVANCED_FILTER_DROPDOWN_ID}
-      labelKey={t`Any field`}
-      labelValue={`: ${anyFieldFilterValue}`}
+    <RecordFilterChip
+      fieldLabel={t`Any field`}
+      operand={RecordFilterOperand.CONTAINS}
+      valueLabel={anyFieldFilterValue}
       Icon={IconFilter}
+      isEditorOpen={isEditorOpen}
       onRemove={handleRemoveClick}
-      type="filter"
     />
   );
 };

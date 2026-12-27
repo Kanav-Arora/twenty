@@ -1,81 +1,197 @@
 import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
 
-import { Repository } from 'typeorm';
+import { isNonEmptyArray } from 'twenty-shared/utils';
 
-import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
-import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
-import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
-import { FieldMetadataEntity } from 'src/engine/metadata-modules/field-metadata/field-metadata.entity';
-import { EMPTY_FLAT_ENTITY_MAPS } from 'src/engine/metadata-modules/flat-entity/constant/empty-flat-entity-maps.constant';
-import { FlatEntityMaps } from 'src/engine/metadata-modules/flat-entity/types/flat-entity-maps.type';
-import { addFlatEntityToFlatEntityMapsOrThrow } from 'src/engine/metadata-modules/flat-entity/utils/add-flat-entity-to-flat-entity-maps-or-throw.util';
-import { FlatFieldMetadata } from 'src/engine/metadata-modules/flat-field-metadata/types/flat-field-metadata.type';
+import { MetadataFlatEntityMapsCacheProvider } from 'src/engine/workspace-cache/interfaces/metadata-flat-entity-maps-cache-provider.service';
+
+import { createEmptyFlatEntityMaps } from 'src/engine/metadata-modules/flat-entity/constant/create-empty-flat-entity-maps.constant';
+import { type FlatFieldMetadataMaps } from 'src/engine/metadata-modules/flat-field-metadata/types/flat-field-metadata-maps.type';
+import { type CompactFlatFieldMetadataMaps } from 'src/engine/metadata-modules/flat-field-metadata/types/compact-flat-field-metadata-maps.type';
+import { compactFlatFieldMetadataMaps } from 'src/engine/metadata-modules/flat-field-metadata/utils/compact-flat-field-metadata-maps.util';
+import { expandFlatFieldMetadataMapsOrThrow } from 'src/engine/metadata-modules/flat-field-metadata/utils/expand-flat-field-metadata-maps-or-throw.util';
 import { fromFieldMetadataEntityToFlatFieldMetadata } from 'src/engine/metadata-modules/flat-field-metadata/utils/from-field-metadata-entity-to-flat-field-metadata.util';
-import { WorkspaceFlatMapCache } from 'src/engine/workspace-flat-map-cache/decorators/workspace-flat-map-cache.decorator';
-import { WorkspaceFlatMapCacheService } from 'src/engine/workspace-flat-map-cache/services/workspace-flat-map-cache.service';
+import { computeUniqueFieldMetadataIdsFromIndexes } from 'src/engine/metadata-modules/index-metadata/utils/compute-unique-field-metadata-ids-from-indexes.util';
+import { WorkspaceCache } from 'src/engine/workspace-cache/decorators/workspace-cache.decorator';
+import { type WorkspaceCacheProviderContext } from 'src/engine/workspace-cache/types/workspace-cache-provider-context.type';
+import { createIdToUniversalIdentifierMap } from 'src/engine/workspace-cache/utils/create-id-to-universal-identifier-map.util';
+import { addFlatEntityToFlatEntityMapsThroughMutationOrThrow } from 'src/engine/workspace-manager/workspace-migration/utils/add-flat-entity-to-flat-entity-maps-through-mutation-or-throw.util';
+
+const FLAT_FIELD_METADATA_ROWS_REQUIREMENT = {
+  fieldMetadata: true,
+  index: {
+    columns: ['id', 'isUnique', 'isSystemSideEffect'],
+    where: { isUnique: true },
+  },
+  indexFieldMetadata: {
+    columns: ['id', 'fieldMetadataId', 'subFieldName'],
+    groupBy: ['indexMetadataId'],
+  },
+  objectMetadata: ['id', 'universalIdentifier'],
+  application: ['id', 'universalIdentifier'],
+  viewField: {
+    columns: ['id', 'universalIdentifier'],
+    groupBy: ['fieldMetadataId'],
+  },
+  viewFilter: {
+    columns: ['id', 'universalIdentifier'],
+    groupBy: ['fieldMetadataId'],
+  },
+  viewSort: {
+    columns: ['id', 'universalIdentifier'],
+    groupBy: ['fieldMetadataId'],
+  },
+  view: {
+    columns: ['id', 'universalIdentifier'],
+    groupBy: [
+      'kanbanAggregateOperationFieldMetadataId',
+      'calendarFieldMetadataId',
+      'calendarEndFieldMetadataId',
+      'mainGroupByFieldMetadataId',
+    ],
+  },
+  searchFieldMetadata: {
+    columns: ['id', 'universalIdentifier'],
+    groupBy: ['fieldMetadataId'],
+  },
+  fieldPermission: {
+    columns: ['id', 'universalIdentifier'],
+    groupBy: ['fieldMetadataId'],
+  },
+  fieldMetadataOption: {
+    columns: ['id', 'universalIdentifier'],
+    groupBy: ['fieldMetadataId'],
+  },
+  rowLevelPermissionPredicate: {
+    columns: ['id', 'universalIdentifier'],
+    groupBy: [
+      'fieldMetadataId',
+      'relationFieldMetadataId',
+      'workspaceMemberFieldMetadataId',
+    ],
+  },
+} as const;
 
 @Injectable()
-@WorkspaceFlatMapCache('flatFieldMetadataMaps')
-export class WorkspaceFlatFieldMetadataMapCacheService extends WorkspaceFlatMapCacheService<
-  FlatEntityMaps<FlatFieldMetadata>
+@WorkspaceCache('flatFieldMetadataMaps', { packingPonderation: 64 })
+export class WorkspaceFlatFieldMetadataMapCacheService extends MetadataFlatEntityMapsCacheProvider<
+  'fieldMetadata',
+  CompactFlatFieldMetadataMaps
 > {
-  constructor(
-    @InjectCacheStorage(CacheStorageNamespace.EngineWorkspace)
-    cacheStorageService: CacheStorageService,
-    @InjectRepository(FieldMetadataEntity)
-    private readonly fieldMetadataRepository: Repository<FieldMetadataEntity>,
-  ) {
-    super(cacheStorageService);
+  override readonly rowsRequirement = FLAT_FIELD_METADATA_ROWS_REQUIREMENT;
+
+  override compactForStorage(
+    data: FlatFieldMetadataMaps,
+  ): CompactFlatFieldMetadataMaps {
+    return compactFlatFieldMetadataMaps(data);
   }
 
-  protected async computeFlatMap({
-    workspaceId,
-  }: {
-    workspaceId: string;
-  }): Promise<FlatEntityMaps<FlatFieldMetadata>> {
-    const fieldMetadatas = await this.fieldMetadataRepository.find({
-      where: {
-        workspaceId,
-      },
-      select: {
-        viewFields: {
-          id: true,
-        },
-        viewFilters: {
-          id: true,
-        },
-        viewGroups: {
-          id: true,
-        },
-        kanbanAggregateOperationViews: {
-          id: true,
-        },
-        calendarViews: {
-          id: true,
-        },
-      },
-      withDeleted: true,
-      relations: [
-        'viewFields',
-        'viewFilters',
-        'viewGroups',
-        'kanbanAggregateOperationViews',
-        'calendarViews',
-      ],
-    });
+  override expandFromStorage(
+    compactData: CompactFlatFieldMetadataMaps,
+  ): FlatFieldMetadataMaps {
+    return expandFlatFieldMetadataMapsOrThrow(compactData);
+  }
 
-    return fieldMetadatas.reduce(
-      (flatFieldMetadataMaps, fieldMetadataEntity) => {
-        const flatFieldMetadata =
-          fromFieldMetadataEntityToFlatFieldMetadata(fieldMetadataEntity);
+  computeForCache({
+    rows,
+  }: WorkspaceCacheProviderContext<
+    typeof FLAT_FIELD_METADATA_ROWS_REQUIREMENT
+  >): FlatFieldMetadataMaps {
+    const {
+      fieldMetadata: fieldMetadatas,
+      index: indexMetadatas,
+      indexFieldMetadata: indexFieldMetadatas,
+      objectMetadata: objectMetadatas,
+      application: applications,
+      viewField: viewFields,
+      viewFilter: viewFilters,
+      viewSort: viewSorts,
+      view: views,
+      searchFieldMetadata: searchFieldMetadatas,
+      fieldPermission: fieldPermissions,
+      fieldMetadataOption: fieldMetadataOptions,
+      rowLevelPermissionPredicate: rowLevelPermissionPredicates,
+    } = rows;
 
-        return addFlatEntityToFlatEntityMapsOrThrow({
-          flatEntity: flatFieldMetadata,
-          flatEntityMaps: flatFieldMetadataMaps,
-        });
-      },
-      EMPTY_FLAT_ENTITY_MAPS,
+    const fieldMetadataIdToUniversalIdentifierMap =
+      createIdToUniversalIdentifierMap(fieldMetadatas);
+    const objectMetadataIdToUniversalIdentifierMap =
+      createIdToUniversalIdentifierMap(objectMetadatas);
+    const applicationIdToUniversalIdentifierMap =
+      createIdToUniversalIdentifierMap(applications);
+
+    const uniqueFieldMetadataIds = computeUniqueFieldMetadataIdsFromIndexes(
+      indexMetadatas.map((indexMetadata) => ({
+        ...indexMetadata,
+        indexFieldMetadatas:
+          indexFieldMetadatas.byIndexMetadataId.get(indexMetadata.id) ?? [],
+      })),
     );
+
+    const flatFieldMetadataMaps = createEmptyFlatEntityMaps();
+
+    for (const fieldMetadataEntity of fieldMetadatas) {
+      const flatFieldMetadata = fromFieldMetadataEntityToFlatFieldMetadata({
+        entity: {
+          ...fieldMetadataEntity,
+          viewFields:
+            viewFields.byFieldMetadataId.get(fieldMetadataEntity.id) || [],
+          viewFilters:
+            viewFilters.byFieldMetadataId.get(fieldMetadataEntity.id) || [],
+          kanbanAggregateOperationViews:
+            views.byKanbanAggregateOperationFieldMetadataId.get(
+              fieldMetadataEntity.id,
+            ) || [],
+          calendarViews:
+            views.byCalendarFieldMetadataId.get(fieldMetadataEntity.id) || [],
+          calendarEndViews:
+            views.byCalendarEndFieldMetadataId.get(fieldMetadataEntity.id) ||
+            [],
+          mainGroupByFieldMetadataViews:
+            views.byMainGroupByFieldMetadataId.get(fieldMetadataEntity.id) ||
+            [],
+          viewSorts:
+            viewSorts.byFieldMetadataId.get(fieldMetadataEntity.id) || [],
+          searchFieldMetadatas:
+            searchFieldMetadatas.byFieldMetadataId.get(
+              fieldMetadataEntity.id,
+            ) || [],
+          fieldPermissions:
+            fieldPermissions.byFieldMetadataId.get(fieldMetadataEntity.id) ||
+            [],
+          fieldMetadataOptions:
+            fieldMetadataOptions.byFieldMetadataId.get(
+              fieldMetadataEntity.id,
+            ) || [],
+          rowLevelPermissionPredicates:
+            rowLevelPermissionPredicates.byFieldMetadataId.get(
+              fieldMetadataEntity.id,
+            ) || [],
+          relationRowLevelPermissionPredicates:
+            rowLevelPermissionPredicates.byRelationFieldMetadataId.get(
+              fieldMetadataEntity.id,
+            ) || [],
+          workspaceMemberRowLevelPermissionPredicates:
+            rowLevelPermissionPredicates.byWorkspaceMemberFieldMetadataId.get(
+              fieldMetadataEntity.id,
+            ) || [],
+        },
+        fieldMetadataIdToUniversalIdentifierMap,
+        objectMetadataIdToUniversalIdentifierMap,
+        applicationIdToUniversalIdentifierMap,
+      });
+
+      addFlatEntityToFlatEntityMapsThroughMutationOrThrow({
+        flatEntity: {
+          ...flatFieldMetadata,
+          isUnique: uniqueFieldMetadataIds.has(fieldMetadataEntity.id),
+          isSearchable: isNonEmptyArray(
+            searchFieldMetadatas.byFieldMetadataId.get(fieldMetadataEntity.id),
+          ),
+        },
+        flatEntityMapsToMutate: flatFieldMetadataMaps,
+      });
+    }
+
+    return flatFieldMetadataMaps;
   }
 }

@@ -1,6 +1,7 @@
-import { css } from '@emotion/react';
-import styled from '@emotion/styled';
+import { styled } from '@linaria/react';
 
+import { FieldContext } from '@/object-record/record-field/ui/contexts/FieldContext';
+import { useGetSecondaryFieldButton } from '@/object-record/record-field/ui/hooks/useGetSecondaryFieldButton';
 import { useIsFieldEmpty } from '@/object-record/record-field/ui/hooks/useIsFieldEmpty';
 import { useIsFieldInputOnly } from '@/object-record/record-field/ui/hooks/useIsFieldInputOnly';
 import {
@@ -9,6 +10,8 @@ import {
 } from '@/object-record/record-inline-cell/components/RecordInlineCellContext';
 import { RecordInlineCellButton } from '@/object-record/record-inline-cell/components/RecordInlineCellEditButton';
 import { useLingui } from '@lingui/react/macro';
+import { useContext } from 'react';
+import { themeCssVariables } from 'twenty-ui/theme';
 
 const StyledRecordInlineCellNormalModeOuterContainer = styled.div<
   Pick<
@@ -16,48 +19,45 @@ const StyledRecordInlineCellNormalModeOuterContainer = styled.div<
     'isDisplayModeFixHeight' | 'disableHoverEffect' | 'readonly'
   > & { isHovered?: boolean }
 >`
-  outline: 1px solid
-    ${({ theme, isHovered, readonly }) =>
-      isHovered && readonly ? theme.border.color.medium : 'transparent'};
   align-items: center;
-  border-radius: ${({ theme }) => theme.border.radius.sm};
+  background-color: ${({ isHovered, readonly, disableHoverEffect }) =>
+    isHovered && !readonly && !disableHoverEffect
+      ? themeCssVariables.background.transparent.light
+      : 'transparent'};
+  border-radius: ${themeCssVariables.border.radius.md};
+  cursor: ${({ isHovered, readonly }) =>
+    isHovered && !readonly ? 'pointer' : 'default'};
   display: flex;
   height: ${({ isDisplayModeFixHeight }) =>
     isDisplayModeFixHeight ? '16px' : 'auto'};
   min-height: 16px;
+  outline: 1px solid
+    ${({ isHovered, readonly }) =>
+      isHovered && readonly
+        ? themeCssVariables.border.color.medium
+        : 'transparent'};
   overflow: hidden;
-  padding-right: ${({ theme }) => theme.spacing(1)};
-  padding-left: ${({ theme }) => theme.spacing(1)};
-  ${(props) => {
-    if (props.isHovered === true && !props.readonly) {
-      return css`
-        background-color: ${!props.disableHoverEffect
-          ? props.theme.background.transparent.light
-          : 'transparent'};
-
-        cursor: pointer;
-      `;
-    }
-  }}
+  padding-left: ${themeCssVariables.spacing[1]};
+  padding-right: ${themeCssVariables.spacing[1]};
 `;
 
 const StyledRecordInlineCellNormalModeInnerContainer = styled.div`
   align-content: center;
   align-items: center;
-  color: ${({ theme }) => theme.font.color.primary};
+  color: ${themeCssVariables.font.color.primary};
   height: fit-content;
 
   overflow: hidden;
+  padding-bottom: 2px;
+  padding-top: 2px;
+
   text-overflow: ellipsis;
   white-space: nowrap;
-
-  padding-top: 2px;
-  padding-bottom: 2px;
 `;
 
 const StyledEmptyField = styled.div`
   align-items: center;
-  color: ${({ theme }) => theme.font.color.light};
+  color: ${themeCssVariables.font.color.light};
   display: flex;
   height: 20px;
 `;
@@ -72,22 +72,31 @@ export const RecordInlineCellDisplayMode = ({
 }>) => {
   const { t } = useLingui();
 
-  const { editModeContentOnly, showLabel, label, buttonIcon, readonly } =
+  const { editModeContentOnly, label, buttonIcon, readonly } =
     useRecordInlineCellContext();
 
-  const isDisplayModeContentEmpty = useIsFieldEmpty();
+  const { isForbidden } = useContext(FieldContext);
+
+  const isFieldEmpty = useIsFieldEmpty();
   const showEditButton =
     buttonIcon &&
     isHovered &&
     !readonly &&
-    !isDisplayModeContentEmpty &&
+    !isFieldEmpty &&
     !editModeContentOnly;
+
+  const secondaryButtons = useGetSecondaryFieldButton();
+
+  const showSecondaryButtons =
+    isHovered && !isFieldEmpty && !editModeContentOnly && !isForbidden;
 
   const isFieldInputOnly = useIsFieldInputOnly();
 
-  const shouldDisplayEditModeOnFocus = isHovered && isFieldInputOnly;
+  const emptyPlaceHolder = label ?? t`Empty`;
 
-  const emptyPlaceHolder = showLabel ? t`Empty` : label;
+  const shouldShowValue = !isFieldEmpty || isFieldInputOnly || isForbidden;
+
+  const shouldShowEmptyPlaceholder = isFieldEmpty && !isForbidden;
 
   return (
     <>
@@ -97,14 +106,22 @@ export const RecordInlineCellDisplayMode = ({
         onClick={onClick}
       >
         <StyledRecordInlineCellNormalModeInnerContainer>
-          {(isDisplayModeContentEmpty && !shouldDisplayEditModeOnFocus) ||
-          !children ? (
-            <StyledEmptyField>{emptyPlaceHolder}</StyledEmptyField>
-          ) : (
+          {shouldShowValue ? (
             children
-          )}
+          ) : shouldShowEmptyPlaceholder ? (
+            <StyledEmptyField>{emptyPlaceHolder}</StyledEmptyField>
+          ) : null}
         </StyledRecordInlineCellNormalModeInnerContainer>
       </StyledRecordInlineCellNormalModeOuterContainer>
+      {showSecondaryButtons &&
+        secondaryButtons.map((button) => (
+          <RecordInlineCellButton
+            key={button.ariaLabel}
+            Icon={button.Icon}
+            onClick={button.onClick}
+            ariaLabel={button.ariaLabel}
+          />
+        ))}
       {showEditButton && (
         <RecordInlineCellButton Icon={buttonIcon} onClick={onClick} />
       )}

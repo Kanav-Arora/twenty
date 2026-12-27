@@ -1,12 +1,14 @@
-import styled from '@emotion/styled';
-import { type Meta, type StoryObj } from '@storybook/react';
+import { styled } from '@linaria/react';
+import { type Meta, type StoryObj } from '@storybook/react-vite';
+import { expect, fn, userEvent, within } from 'storybook/test';
 
-import { IconSearch } from 'twenty-ui/display';
+import { NavigationDrawerItem } from '@/ui/navigation/navigation-drawer/components/NavigationDrawerItem';
+import { isNavigationDrawerExpandedState } from '@/ui/navigation/states/isNavigationDrawerExpanded';
+import { jotaiStore } from '@/ui/utilities/state/jotai/jotaiStore';
+import { IconChevronRight, IconSearch } from 'twenty-ui/icon';
 import { CatalogDecorator, type CatalogStory } from 'twenty-ui/testing';
-import { getOsControlSymbol } from 'twenty-ui/utilities';
 import { ComponentWithRouterDecorator } from '~/testing/decorators/ComponentWithRouterDecorator';
 import { MemoryRouterDecorator } from '~/testing/decorators/MemoryRouterDecorator';
-import { NavigationDrawerItem } from '../NavigationDrawerItem';
 
 const StyledContainer = styled.div`
   display: flex;
@@ -22,6 +24,9 @@ const meta: Meta<typeof NavigationDrawerItem> = {
     Icon: IconSearch,
   },
   argTypes: { Icon: { control: false } },
+  beforeEach: () => {
+    jotaiStore.set(isNavigationDrawerExpandedState.atom, true);
+  },
 };
 
 export default meta;
@@ -36,6 +41,23 @@ export const Default: Story = {
     ),
     ComponentWithRouterDecorator,
   ],
+};
+
+export const PassiveRightOptions: Story = {
+  decorators: Default.decorators,
+  args: {
+    label: 'Folder',
+    triggerEvent: 'CLICK',
+    rightOptions: <IconChevronRight role="img" aria-label="Expand folder" />,
+    alwaysShowRightOptions: true,
+    onClick: fn(),
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole('img', { name: 'Expand folder' }));
+    await expect(args.onClick).toHaveBeenCalledTimes(1);
+  },
 };
 
 export const Breadcrumb: Story = {
@@ -96,32 +118,23 @@ export const Breadcrumb: Story = {
   ],
 };
 
-export const NewPill: Story = {
+export const NewBadge: Story = {
   decorators: [
     (Story) => (
       <StyledContainer>
-        <h1>New Pill Examples</h1>
+        <h1>New Badge Examples</h1>
         <Story
           args={{
             label: 'New Feature',
             Icon: IconSearch,
-            isNew: true,
+            modifier: 'new',
           }}
         />
         <Story
           args={{
-            label: 'New Feature with Count',
+            label: 'Feature with Keyboard Shortcut',
             Icon: IconSearch,
-            isNew: true,
-            count: 5,
-          }}
-        />
-        <Story
-          args={{
-            label: 'New Feature with Keyboard Shortcut',
-            Icon: IconSearch,
-            isNew: true,
-            keyboard: [getOsControlSymbol(), 'N'],
+            modifier: { keyboard: ['Mod', 'N'] },
           }}
         />
       </StyledContainer>
@@ -196,12 +209,6 @@ export const Catalog: CatalogStory<Story, typeof NavigationDrawerItem> = {
     catalog: {
       dimensions: [
         {
-          name: 'danger',
-          values: [true, false],
-          props: (danger: boolean) => ({ danger }),
-          labels: (danger: boolean) => (danger ? 'Danger' : 'No Danger'),
-        },
-        {
           name: 'active',
           values: [true, false],
           props: (active: boolean) => ({ active }),
@@ -216,23 +223,19 @@ export const Catalog: CatalogStory<Story, typeof NavigationDrawerItem> = {
         },
         {
           name: 'adornments',
-          values: [
-            'Without Adornments',
-            'Soon Pill',
-            'New Pill',
-            'Count',
-            'Keyboard Keys',
-          ],
+          values: ['Without Modifier', 'Soon', 'New', 'Keyboard Keys'],
           props: (adornmentName: string) =>
-            adornmentName === 'Soon Pill'
-              ? { soon: true }
-              : adornmentName === 'New Pill'
-                ? { isNew: true }
-                : adornmentName === 'Count'
-                  ? { count: 3 }
-                  : adornmentName === 'Keyboard Keys'
-                    ? { keyboard: [getOsControlSymbol(), 'K'] }
-                    : {},
+            adornmentName === 'Soon'
+              ? { modifier: 'soon' }
+              : adornmentName === 'New'
+                ? { modifier: 'new' }
+                : adornmentName === 'Keyboard Keys'
+                  ? {
+                      modifier: {
+                        keyboard: ['Mod', 'K'],
+                      },
+                    }
+                  : {},
         },
       ],
     },

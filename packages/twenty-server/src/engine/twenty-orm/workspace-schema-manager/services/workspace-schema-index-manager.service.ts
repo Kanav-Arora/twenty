@@ -1,7 +1,21 @@
 import { type QueryRunner } from 'typeorm';
 
+import {
+  WorkspaceSchemaManagerException,
+  WorkspaceSchemaManagerExceptionCode,
+} from 'src/engine/twenty-orm/workspace-schema-manager/exceptions/workspace-schema-manager.exception';
 import { type WorkspaceSchemaIndexDefinition } from 'src/engine/twenty-orm/workspace-schema-manager/types/workspace-schema-index-definition.type';
-import { removeSqlDDLInjection } from 'src/engine/workspace-manager/workspace-migration-runner/utils/remove-sql-injection.util';
+import { escapeIdentifier } from 'src/engine/workspace-manager/workspace-migration/utils/remove-sql-injection.util';
+import { validateAndReturnIndexWhereClause } from 'src/engine/workspace-manager/workspace-migration/utils/validate-index-where-clause.util';
+
+const ALLOWED_INDEX_TYPES = new Set([
+  'BTREE',
+  'HASH',
+  'GIST',
+  'SPGIST',
+  'GIN',
+  'BRIN',
+]);
 
 export class WorkspaceSchemaIndexManagerService {
   async createIndex({
@@ -9,31 +23,49 @@ export class WorkspaceSchemaIndexManagerService {
     schemaName,
     tableName,
     index,
+    concurrently = false,
   }: {
     queryRunner: QueryRunner;
     schemaName: string;
     tableName: string;
     index: WorkspaceSchemaIndexDefinition;
+    concurrently?: boolean;
   }): Promise<void> {
-    const safeSchemaName = removeSqlDDLInjection(schemaName);
-    const safeTableName = removeSqlDDLInjection(tableName);
-    const safeIndexName = removeSqlDDLInjection(index.name);
+    if (concurrently && queryRunner.isTransactionActive) {
+      throw new WorkspaceSchemaManagerException(
+        'CREATE INDEX CONCURRENTLY cannot run inside a transaction block. Pass a QueryRunner with no active transaction.',
+        WorkspaceSchemaManagerExceptionCode.CONCURRENT_INDEX_CREATION_IN_TRANSACTION,
+      );
+    }
 
-    const quotedColumns = index.columns.map(
-      (column) => `"${removeSqlDDLInjection(column)}"`,
+    const quotedColumns = index.columns.map((column) =>
+      escapeIdentifier(column),
     );
     const isUnique = index.isUnique ? 'UNIQUE' : '';
-    const indexType =
-      index.type && index.type !== 'BTREE' ? `USING ${index.type}` : '';
-    const whereClause = index.where ? `WHERE ${index.where}` : ''; // TODO: to sanitize -> might search for a lib to sanitize sql queries
+
+    let indexType = '';
+
+    if (index.type && index.type !== 'BTREE') {
+      if (!ALLOWED_INDEX_TYPES.has(index.type)) {
+        throw new Error(`Unsupported index type: ${index.type}`);
+      }
+      indexType = `USING ${index.type}`;
+    }
+
+    const validatedWhereClause = validateAndReturnIndexWhereClause(index.where);
+    const whereClause = validatedWhereClause
+      ? `WHERE ${validatedWhereClause}`
+      : '';
 
     const sql = [
       'CREATE',
       isUnique && 'UNIQUE',
-      'INDEX IF NOT EXISTS',
-      `"${safeIndexName}"`,
+      'INDEX',
+      concurrently && 'CONCURRENTLY',
+      'IF NOT EXISTS',
+      escapeIdentifier(index.name),
       'ON',
-      `"${safeSchemaName}"."${safeTableName}"`,
+      `${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}`,
       indexType,
       `(${quotedColumns.join(', ')})`,
       whereClause,
@@ -49,14 +81,30 @@ export class WorkspaceSchemaIndexManagerService {
     queryRunner,
     schemaName,
     indexName,
+    concurrently = false,
   }: {
     queryRunner: QueryRunner;
     schemaName: string;
     indexName: string;
+    concurrently?: boolean;
   }): Promise<void> {
-    const safeSchemaName = removeSqlDDLInjection(schemaName);
-    const safeIndexName = removeSqlDDLInjection(indexName);
-    const sql = `DROP INDEX IF EXISTS "${safeSchemaName}"."${safeIndexName}"`;
+    const sql = `DROP INDEX ${concurrently ? 'CONCURRENTLY ' : ''}IF EXISTS ${escapeIdentifier(schemaName)}.${escapeIdentifier(indexName)}`;
+
+    await queryRunner.query(sql);
+  }
+
+  async renameIndexWithoutRebuild({
+    queryRunner,
+    schemaName,
+    fromIndexName,
+    toIndexName,
+  }: {
+    queryRunner: QueryRunner;
+    schemaName: string;
+    fromIndexName: string;
+    toIndexName: string;
+  }): Promise<void> {
+    const sql = `ALTER INDEX ${escapeIdentifier(schemaName)}.${escapeIdentifier(fromIndexName)} RENAME TO ${escapeIdentifier(toIndexName)}`;
 
     await queryRunner.query(sql);
   }

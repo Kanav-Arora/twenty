@@ -1,17 +1,11 @@
-import { type ModifiedProperties, type Nullable } from 'twenty-shared/types';
-import {
-  type PageLayoutTab as PageLayoutTabGenerated,
-  type PageLayoutWidget,
-} from '~/generated/graphql';
+import { type PageLayoutWidget } from '@/page-layout/types/PageLayoutWidget';
+import { type ConditionalEvaluationNode } from 'twenty-shared/conditional-evaluation';
+import { type PageLayoutTab as PageLayoutTabGenerated } from '~/generated-metadata/graphql';
 
-export type PageLayoutTab = Omit<PageLayoutTabGenerated, 'widgets'> & {
-  widgets: ModifiedProperties<
-    PageLayoutWidget,
-    { objectMetadataId?: Nullable<string> }
-  >[];
-  /**
-   * Only available behind IS_RECORD_PAGE_LAYOUT_ENABLED for now.
-   */
-  layoutMode?: 'grid' | 'vertical-list';
-  selfDisplayMode?: 'pinned-left';
+export type PageLayoutTab = Omit<
+  PageLayoutTabGenerated,
+  'widgets' | 'conditionalAvailability'
+> & {
+  widgets: PageLayoutWidget[];
+  conditionalAvailability?: ConditionalEvaluationNode | null;
 };

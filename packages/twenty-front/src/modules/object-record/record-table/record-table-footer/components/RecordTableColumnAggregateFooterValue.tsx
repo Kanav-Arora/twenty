@@ -1,79 +1,74 @@
 import { RECORD_TABLE_ROW_HEIGHT } from '@/object-record/record-table/constants/RecordTableRowHeight';
-import { useAggregateRecordsForRecordTableColumnFooter } from '@/object-record/record-table/record-table-footer/hooks/useAggregateRecordsForRecordTableColumnFooter';
-import styled from '@emotion/styled';
+import { RecordTableColumnAggregateFooterCellContext } from '@/object-record/record-table/record-table-footer/components/RecordTableColumnAggregateFooterCellContext';
+import { styled } from '@linaria/react';
 import { Trans } from '@lingui/react/macro';
+import { useContext } from 'react';
 import { isDefined } from 'twenty-shared/utils';
-import { OverflowingTextWithTooltip } from 'twenty-ui/display';
+import { OverflowingTextWithTooltip } from 'twenty-ui/primitives/typography';
+import { themeCssVariables } from 'twenty-ui/theme';
 
 const StyledText = styled.span`
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  display: flex;
-  height: 20px;
   align-items: center;
-  gap: 4px;
+  display: flex;
   flex-grow: 1;
+  gap: 4px;
+  height: 20px;
+  overflow: hidden;
+  padding-left: ${themeCssVariables.spacing[2]};
+  text-overflow: ellipsis;
 
-  padding-left: ${({ theme }) => theme.spacing(2)};
+  white-space: nowrap;
   z-index: 1;
 `;
 
-const StyledScrollableContainer = styled.div`
-  overflow-x: auto;
-  white-space: nowrap;
-  scrollbar-width: none;
+const StyledValueContainer = styled.div`
   -ms-overflow-style: none;
+  align-items: center;
+  display: flex;
+  gap: 4px;
 
   &::-webkit-scrollbar {
     display: none;
   }
-`;
 
-const StyledValueContainer = styled(StyledScrollableContainer)`
-  align-items: center;
-  display: flex;
-  gap: 4px;
   height: ${RECORD_TABLE_ROW_HEIGHT}px;
   justify-content: flex-end;
+  overflow-x: auto;
   padding: 0 8px;
+  scrollbar-width: none;
+  white-space: nowrap;
 `;
 
 const StyledValue = styled.div`
-  color: ${({ theme }) => theme.font.color.primary};
+  color: ${themeCssVariables.font.color.primary};
   max-width: 100%;
 `;
 
 export const RecordTableColumnAggregateFooterValue = ({
   dropdownId,
-  fieldMetadataId,
 }: {
   dropdownId: string;
-  fieldMetadataId: string;
 }) => {
-  const sanitizedId = `tooltip-${dropdownId.replace(/[^a-zA-Z0-9-_]/g, '-')}`;
+  const { aggregate } = useContext(RecordTableColumnAggregateFooterCellContext);
 
-  const { aggregateValue, aggregateLabel, isLoading } =
-    useAggregateRecordsForRecordTableColumnFooter(fieldMetadataId);
+  if (!isDefined(aggregate)) {
+    const sanitizedId = `tooltip-${dropdownId.replace(/[^a-zA-Z0-9-_]/g, '-')}`;
+
+    return (
+      <StyledText id={sanitizedId}>
+        <Trans>Calculate</Trans>
+      </StyledText>
+    );
+  }
 
   return (
-    <>
-      {isDefined(aggregateValue) || isLoading ? (
-        <StyledValueContainer>
-          {isLoading ? (
-            <></>
-          ) : (
-            <>
-              <OverflowingTextWithTooltip text={aggregateLabel} />
-              <StyledValue>{aggregateValue}</StyledValue>
-            </>
-          )}
-        </StyledValueContainer>
-      ) : (
-        <StyledText id={sanitizedId}>
-          <Trans>Calculate</Trans>
-        </StyledText>
+    <StyledValueContainer>
+      {!aggregate.isLoading && (
+        <>
+          <OverflowingTextWithTooltip text={aggregate.aggregateLabel} />
+          <StyledValue>{aggregate.aggregateValue}</StyledValue>
+        </>
       )}
-    </>
+    </StyledValueContainer>
   );
 };

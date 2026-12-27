@@ -1,42 +1,70 @@
-import { SettingsRolePermissionsObjectLevelSection } from '@/settings/roles/role-permissions/object-level-permissions/components/SettingsRolePermissionsObjectLevelSection';
-import { SettingsRolePermissionsObjectsSection } from '@/settings/roles/role-permissions/objects-permissions/components/SettingsRolePermissionsObjectsSection';
-import { SettingsRolePermissionsSettingsSection } from '@/settings/roles/role-permissions/permission-flags/components/SettingsRolePermissionsSettingsSection';
-import { SettingsRolePermissionsToolSection } from '@/settings/roles/role-permissions/permission-flags/components/SettingsRolePermissionsToolSection';
-import styled from '@emotion/styled';
+import { SettingsRolePermissionsApplicationsSection } from '@/settings/roles/role-permissions/applications/components/SettingsRolePermissionsApplicationsSection';
+import { SettingsRolePermissionsObjectsSection } from '@/settings/roles/role-permissions/object-overrides/components/SettingsRolePermissionsObjectsSection';
+import { SettingsRolePermissionsTwentySection } from '@/settings/roles/role-permissions/permission-flags/components/SettingsRolePermissionsTwentySection';
+import { SettingsRoleDraftSyncEffect } from '@/settings/roles/role/components/SettingsRoleDraftSyncEffect';
+import { SettingsRolePermissionsVisibilitySection } from '@/settings/roles/role-permissions/visibility/components/SettingsRolePermissionsVisibilitySection';
+import { SettingsRolePermissionsInboxChannelsSection } from '@/settings/roles/role-permissions/inbox-channels/components/SettingsRolePermissionsInboxChannelsSection';
+import { settingsDraftRoleFamilyState } from '@/settings/roles/states/settingsDraftRoleFamilyState';
+import { useAtomFamilyStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomFamilyStateValue';
+import { useIsFeatureEnabled } from '@/workspace/hooks/useIsFeatureEnabled';
+import { styled } from '@linaria/react';
+import { isDefined } from 'twenty-shared/utils';
+import { themeCssVariables } from 'twenty-ui/theme';
+
+import { FeatureFlagKey } from '~/generated-metadata/graphql';
 
 const StyledRolePermissionsContainer = styled.div`
   display: flex;
   flex-direction: column;
-  gap: ${({ theme }) => theme.spacing(8)};
+  gap: ${themeCssVariables.spacing[8]};
 `;
 
 type SettingsRolePermissionsProps = {
   roleId: string;
-  isEditable: boolean;
+  // TODO(@charlesBochet): temporary Admin record permissions exception, remove once the workspace owns Admin's record permissions
+  areRecordPermissionsEditable: boolean;
+  arePermissionFlagsEditable: boolean;
+  fromAgentId?: string;
 };
 
 export const SettingsRolePermissions = ({
   roleId,
-  isEditable,
+  areRecordPermissionsEditable,
+  arePermissionFlagsEditable,
+  fromAgentId,
 }: SettingsRolePermissionsProps) => {
+  const isAiChatInboxEnabled = useIsFeatureEnabled(
+    FeatureFlagKey.IS_AI_CHAT_INBOX_ENABLED,
+  );
+  const settingsDraftRole = useAtomFamilyStateValue(
+    settingsDraftRoleFamilyState,
+    roleId,
+  );
+
+  const shouldShowInboxChannelsSection =
+    isAiChatInboxEnabled &&
+    settingsDraftRole.canBeAssignedToUsers &&
+    !isDefined(fromAgentId);
+
   return (
     <StyledRolePermissionsContainer>
+      <SettingsRoleDraftSyncEffect roleId={roleId} />
       <SettingsRolePermissionsObjectsSection
         roleId={roleId}
-        isEditable={isEditable}
+        isEditable={areRecordPermissionsEditable}
       />
-      <SettingsRolePermissionsObjectLevelSection
+      <SettingsRolePermissionsTwentySection roleId={roleId} />
+      <SettingsRolePermissionsApplicationsSection
         roleId={roleId}
-        isEditable={isEditable}
+        isEditable={arePermissionFlagsEditable}
       />
-      <SettingsRolePermissionsSettingsSection
-        roleId={roleId}
-        isEditable={isEditable}
-      />
-      <SettingsRolePermissionsToolSection
-        roleId={roleId}
-        isEditable={isEditable}
-      />
+      <SettingsRolePermissionsVisibilitySection roleId={roleId} />
+      {shouldShowInboxChannelsSection && (
+        <SettingsRolePermissionsInboxChannelsSection
+          roleId={roleId}
+          isEditable={arePermissionFlagsEditable}
+        />
+      )}
     </StyledRolePermissionsContainer>
   );
 };

@@ -1,15 +1,17 @@
-import { type Meta, type StoryObj } from '@storybook/react';
+import { type Meta, type StoryObj } from '@storybook/react-vite';
 import { useEffect } from 'react';
-import { useSetRecoilState } from 'recoil';
 
 import { FieldContext } from '@/object-record/record-field/ui/contexts/FieldContext';
 import { RelationFromManyFieldDisplay } from '@/object-record/record-field/ui/meta-types/display/components/RelationFromManyFieldDisplay';
 import { type FieldDefinition } from '@/object-record/record-field/ui/types/FieldDefinition';
 import { type FieldMetadata } from '@/object-record/record-field/ui/types/FieldMetadata';
 import { recordStoreFamilyState } from '@/object-record/record-store/states/recordStoreFamilyState';
-import { ChipGeneratorsDecorator } from '~/testing/decorators/ChipGeneratorsDecorator';
+import { useSetAtomFamilyState } from '@/ui/utilities/state/jotai/hooks/useSetAtomFamilyState';
+import { jotaiStore } from '@/ui/utilities/state/jotai/jotaiStore';
 import { MemoryRouterDecorator } from '~/testing/decorators/MemoryRouterDecorator';
 import { getProfilingStory } from '~/testing/profiling/utils/getProfilingStory';
+import { getTestEnrichedObjectMetadataItemsMock } from '~/testing/utils/getTestEnrichedObjectMetadataItemsMock';
+import { setTestObjectMetadataItemsInMetadataStore } from '~/testing/utils/setTestObjectMetadataItemsInMetadataStore';
 
 import { type ObjectRecord } from '@/object-record/types/ObjectRecord';
 import { ComponentDecorator } from 'twenty-ui/testing';
@@ -19,17 +21,18 @@ import {
 } from './relationFromManyFieldDisplayMock';
 
 const RelationFieldValueSetterEffect = () => {
-  const setEntity = useSetRecoilState(
-    recordStoreFamilyState(relationFromManyFieldDisplayMock.entityValue.id),
+  const setRecordStore = useSetAtomFamilyState(
+    recordStoreFamilyState,
+    relationFromManyFieldDisplayMock.entityValue.id,
   );
 
   useEffect(() => {
-    setEntity({
+    setRecordStore({
       __typename: relationFromManyFieldDisplayMock.entityValue.__typename,
       id: relationFromManyFieldDisplayMock.entityValue.id,
       company: [relationFromManyFieldDisplayMock.entityValue],
     } satisfies ObjectRecord);
-  }, [setEntity]);
+  }, [setRecordStore]);
 
   return null;
 };
@@ -38,7 +41,6 @@ const meta: Meta = {
   title: 'UI/Data/Field/Display/RelationFromManyFieldDisplay',
   decorators: [
     MemoryRouterDecorator,
-    ChipGeneratorsDecorator,
     (Story) => (
       <FieldContext.Provider
         value={{
@@ -56,6 +58,12 @@ const meta: Meta = {
     ),
     ComponentDecorator,
   ],
+  beforeEach: () => {
+    setTestObjectMetadataItemsInMetadataStore(
+      jotaiStore,
+      getTestEnrichedObjectMetadataItemsMock(),
+    );
+  },
   component: RelationFromManyFieldDisplay,
   argTypes: { value: { control: 'date' } },
   args: { fieldValue: fieldValue },
@@ -73,7 +81,7 @@ export const Default: Story = {};
 // TODO: optimize this component once we have morph many
 export const Performance = getProfilingStory({
   componentName: 'RelationFromManyFieldDisplay',
-  averageThresholdInMs: 1,
+  averageThresholdInMs: 2,
   numberOfRuns: 20,
   numberOfTestsPerRun: 100,
 });

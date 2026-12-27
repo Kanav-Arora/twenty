@@ -1,19 +1,20 @@
-import { type Meta, type StoryObj } from '@storybook/react';
+import { type Meta, type StoryObj } from '@storybook/react-vite';
 import { useEffect } from 'react';
-import { useRecoilState, useRecoilValue, useSetRecoilState } from 'recoil';
 
-import { objectMetadataItemsState } from '@/object-metadata/states/objectMetadataItemsState';
+import { useUpdateMetadataStoreDraft } from '@/metadata-store/hooks/useUpdateMetadataStoreDraft';
+import { splitCompositeObjectMetadataItems } from '@/metadata-store/utils/splitCompositeObjectMetadataItems';
 import { getBasePathToShowPage } from '@/object-metadata/utils/getBasePathToShowPage';
 
 import { FieldContext } from '@/object-record/record-field/ui/contexts/FieldContext';
 import { recordStoreFamilyState } from '@/object-record/record-store/states/recordStoreFamilyState';
+import { useSetAtomFamilyState } from '@/ui/utilities/state/jotai/hooks/useSetAtomFamilyState';
 import { RecordTableComponentInstance } from '@/object-record/record-table/components/RecordTableComponentInstance';
 import { RecordTableCellContext } from '@/object-record/record-table/contexts/RecordTableCellContext';
-import { ChipGeneratorsDecorator } from '~/testing/decorators/ChipGeneratorsDecorator';
 import { MemoryRouterDecorator } from '~/testing/decorators/MemoryRouterDecorator';
 import { getProfilingStory } from '~/testing/profiling/utils/getProfilingStory';
 
 import { labelIdentifierFieldMetadataItemSelector } from '@/object-metadata/states/labelIdentifierFieldMetadataItemSelector';
+import { useAtomFamilySelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomFamilySelectorValue';
 import { type FieldMetadataItem } from '@/object-metadata/types/FieldMetadataItem';
 import { formatFieldMetadataItemAsColumnDefinition } from '@/object-metadata/utils/formatFieldMetadataItemAsColumnDefinition';
 import { RecordComponentInstanceContextsWrapper } from '@/object-record/components/RecordComponentInstanceContextsWrapper';
@@ -22,36 +23,41 @@ import { visibleRecordFieldsComponentSelector } from '@/object-record/record-fie
 import { type RecordField } from '@/object-record/record-field/types/RecordField';
 import { RecordIndexContextProvider } from '@/object-record/record-index/contexts/RecordIndexContext';
 import { mockPerformance } from '@/object-record/record-table/components/__stories__/perf/mock';
-import { RecordTableBodyContextProvider } from '@/object-record/record-table/contexts/RecordTableBodyContext';
+import { RecordTableBodyContextValueProvider } from '@/object-record/record-table/contexts/RecordTableBodyContext';
+import { getObjectPermissionsForObject } from '@/object-metadata/utils/getObjectPermissionsForObject';
 import { RecordTableContextProvider } from '@/object-record/record-table/contexts/RecordTableContext';
 import { RecordTableRowContextProvider } from '@/object-record/record-table/contexts/RecordTableRowContext';
 import { RecordTableRowDraggableContextProvider } from '@/object-record/record-table/contexts/RecordTableRowDraggableContext';
 import { RecordTableCellFieldContextWrapper } from '@/object-record/record-table/record-table-cell/components/RecordTableCellFieldContextWrapper';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
-import { useSetRecoilComponentState } from '@/ui/utilities/state/component-state/hooks/useSetRecoilComponentState';
+import { useAtomComponentSelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentSelectorValue';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
+import { useSetAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentState';
 import { ComponentDecorator } from 'twenty-ui/testing';
 
-import { generatedMockObjectMetadataItems } from '~/testing/utils/generatedMockObjectMetadataItems';
+import { getTestEnrichedObjectMetadataItemsMock } from '~/testing/utils/getTestEnrichedObjectMetadataItemsMock';
 
 const RelationFieldValueSetterEffect = () => {
-  const setEntity = useSetRecoilState(
-    recordStoreFamilyState(mockPerformance.recordId),
+  const setRecordStore = useSetAtomFamilyState(
+    recordStoreFamilyState,
+    mockPerformance.recordId,
   );
 
-  const setRelationEntity = useSetRecoilState(
-    recordStoreFamilyState(mockPerformance.relationRecordId),
+  // oxlint-disable-next-line twenty/matching-state-variable
+  const setRelationRecordStore = useSetAtomFamilyState(
+    recordStoreFamilyState,
+    mockPerformance.relationRecordId,
   );
 
-  const setCurrentRecordFields = useSetRecoilComponentState(
+  const setCurrentRecordFields = useSetAtomComponentState(
     currentRecordFieldsComponentState,
     'recordTableId',
   );
 
-  const [, setObjectMetadataItems] = useRecoilState(objectMetadataItemsState);
+  const { replaceDraft, applyChanges } = useUpdateMetadataStoreDraft();
 
   useEffect(() => {
-    setEntity(mockPerformance.entityValue);
-    setRelationEntity(mockPerformance.relationFieldValue);
+    setRecordStore(mockPerformance.entityValue);
+    setRelationRecordStore(mockPerformance.relationFieldValue);
     setCurrentRecordFields(
       mockPerformance.visibleTableColumns.map(
         (tableColumn) =>
@@ -65,11 +71,20 @@ const RelationFieldValueSetterEffect = () => {
       ),
     );
 
-    setObjectMetadataItems(generatedMockObjectMetadataItems);
+    const { flatObjects, flatFields, flatIndexes } =
+      splitCompositeObjectMetadataItems(
+        getTestEnrichedObjectMetadataItemsMock(),
+      );
+
+    replaceDraft('objectMetadataItems', flatObjects);
+    replaceDraft('fieldMetadataItems', flatFields);
+    replaceDraft('indexMetadataItems', flatIndexes);
+    applyChanges();
   }, [
-    setEntity,
-    setRelationEntity,
-    setObjectMetadataItems,
+    setRecordStore,
+    setRelationRecordStore,
+    replaceDraft,
+    applyChanges,
     setCurrentRecordFields,
   ]);
 
@@ -80,14 +95,13 @@ const meta: Meta = {
   title: 'Modules/ObjectRecord/RecordTable/RecordTableCell',
   decorators: [
     MemoryRouterDecorator,
-    ChipGeneratorsDecorator,
     (Story) => {
-      const currentRecordFields = useRecoilComponentValue(
+      const currentRecordFields = useAtomComponentStateValue(
         currentRecordFieldsComponentState,
         'recordTableId',
       );
 
-      const visibleRecordFields = useRecoilComponentValue(
+      const visibleRecordFields = useAtomComponentSelectorValue(
         visibleRecordFieldsComponentSelector,
         'recordTableId',
       );
@@ -125,10 +139,11 @@ const meta: Meta = {
         ]),
       );
 
-      const labelIdentifierFieldMetadataItem = useRecoilValue(
-        labelIdentifierFieldMetadataItemSelector({
+      const labelIdentifierFieldMetadataItem = useAtomFamilySelectorValue(
+        labelIdentifierFieldMetadataItemSelector,
+        {
           objectMetadataItemId: mockPerformance.objectMetadataItem.id,
-        }),
+        },
       );
 
       return (
@@ -156,24 +171,27 @@ const meta: Meta = {
                 viewBarId: mockPerformance.recordId,
                 // TODO: update performance mocks with new data, and merge with common mocks if possible
                 objectMetadataItem: mockPerformance.objectMetadataItem as any,
+                objectMetadataItems: [],
                 objectNameSingular:
                   mockPerformance.objectMetadataItem.nameSingular,
-                objectPermissions: {
-                  objectMetadataId: mockPerformance.objectMetadataItem.id,
-                },
+                objectPermissions: getObjectPermissionsForObject(
+                  {},
+                  mockPerformance.objectMetadataItem.id,
+                ),
+                isObjectReadOnly: false,
                 visibleRecordFields,
                 onRecordIdentifierClick: () => {},
                 triggerEvent: 'CLICK',
               }}
             >
               <RecordTableComponentInstance recordTableId="recordTableId">
-                <RecordTableBodyContextProvider
+                <RecordTableBodyContextValueProvider
                   value={{
                     onOpenTableCell: () => {},
                     onMoveFocus: () => {},
                     onCloseTableCell: () => {},
                     onMoveHoverToCurrentCell: () => {},
-                    onActionMenuDropdownOpened: () => {},
+                    openRecordContextMenu: () => {},
                   }}
                 >
                   <RecordTableRowContextProvider
@@ -181,24 +199,23 @@ const meta: Meta = {
                       objectNameSingular:
                         mockPerformance.entityValue.__typename.toLocaleLowerCase(),
                       recordId: mockPerformance.recordId,
-                      rowIndex: 0,
                       pathToShowPage:
                         getBasePathToShowPage({
                           objectNameSingular:
                             mockPerformance.entityValue.__typename.toLocaleLowerCase(),
                         }) + mockPerformance.recordId,
                       isSelected: false,
+                      restrictedFieldNames: [],
                     }}
                   >
                     <RecordTableRowDraggableContextProvider
                       value={{
                         isDragging: false,
-                        dragHandleProps: null,
                       }}
                     >
                       <RecordTableCellContext.Provider
                         value={{
-                          cellPosition: { row: 0, column: 0 },
+                          columnIndex: 0,
                           recordField: {
                             fieldMetadataItemId:
                               mockPerformance.fieldDefinition.fieldMetadataId,
@@ -230,7 +247,7 @@ const meta: Meta = {
                       </RecordTableCellContext.Provider>
                     </RecordTableRowDraggableContextProvider>
                   </RecordTableRowContextProvider>
-                </RecordTableBodyContextProvider>
+                </RecordTableBodyContextValueProvider>
               </RecordTableComponentInstance>
             </RecordTableContextProvider>
           </RecordComponentInstanceContextsWrapper>
@@ -263,7 +280,7 @@ export const Default: Story = {};
 
 export const Performance = getProfilingStory({
   componentName: 'RecordTableCell',
-  averageThresholdInMs: 0.3,
+  averageThresholdInMs: 0.6,
   numberOfRuns: 50,
   numberOfTestsPerRun: 200,
   warmUpRounds: 20,

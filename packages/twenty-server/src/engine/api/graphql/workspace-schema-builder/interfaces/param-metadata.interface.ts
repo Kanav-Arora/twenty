@@ -1,13 +1,21 @@
-import { type GraphQLScalarType } from 'graphql';
-import { type FieldMetadataType } from 'twenty-shared/types';
-
-import { type FieldMetadataDefaultValue } from 'src/engine/metadata-modules/field-metadata/interfaces/field-metadata-default-value.interface';
+import {
+  type GraphQLInputObjectType,
+  type GraphQLNonNull,
+  type GraphQLScalarType,
+} from 'graphql';
+import {
+  type FieldMetadataType,
+  type FieldMetadataDefaultValue,
+} from 'twenty-shared/types';
 
 import { type GqlInputTypeDefinitionKind } from 'src/engine/api/graphql/workspace-schema-builder/enums/gql-input-type-definition-kind.enum';
 
 export interface ArgMetadata {
   kind?: GqlInputTypeDefinitionKind;
-  type?: GraphQLScalarType;
+  type?:
+    | GraphQLScalarType
+    | GraphQLInputObjectType
+    | GraphQLNonNull<GraphQLInputObjectType>;
   isNullable?: boolean;
   isArray?: boolean;
   defaultValue?: FieldMetadataDefaultValue<FieldMetadataType>;

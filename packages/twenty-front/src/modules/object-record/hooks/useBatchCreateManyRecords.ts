@@ -1,3 +1,4 @@
+import { dispatchObjectRecordOperationBrowserEvent } from '@/browser-event/utils/dispatchObjectRecordOperationBrowserEvent';
 import { useNumberFormat } from '@/localization/hooks/useNumberFormat';
 import { useObjectMetadataItem } from '@/object-metadata/hooks/useObjectMetadataItem';
 import { DEFAULT_MUTATION_BATCH_SIZE } from '@/object-record/constants/DefaultMutationBatchSize';
@@ -6,11 +7,10 @@ import {
   type useCreateManyRecordsProps,
 } from '@/object-record/hooks/useCreateManyRecords';
 import { useRefetchAggregateQueries } from '@/object-record/hooks/useRefetchAggregateQueries';
-import { useRegisterObjectOperation } from '@/object-record/hooks/useRegisterObjectOperation';
 import { type ObjectRecord } from '@/object-record/types/ObjectRecord';
-import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
-import { ApolloError } from '@apollo/client';
-import { t } from '@lingui/core/macro';
+import { CombinedGraphQLErrors } from '@apollo/client/errors';
+import { useToast } from 'twenty-ui/components/feedback';
+import { useLingui } from '@lingui/react/macro';
 
 export const useBatchCreateManyRecords = <
   CreatedObjectRecord extends ObjectRecord = ObjectRecord,
@@ -27,8 +27,7 @@ export const useBatchCreateManyRecords = <
   setBatchedRecordsCount?: (count: number) => void;
   abortController?: AbortController;
 }) => {
-  const { registerObjectOperation } = useRegisterObjectOperation();
-
+  const { t } = useLingui();
   const { createManyRecords } = useCreateManyRecords({
     objectNameSingular,
     recordGqlFields,
@@ -41,11 +40,9 @@ export const useBatchCreateManyRecords = <
     objectNameSingular,
   });
 
-  const { refetchAggregateQueries } = useRefetchAggregateQueries({
-    objectMetadataNamePlural: objectMetadataItem.namePlural,
-  });
+  const { refetchAggregateQueries } = useRefetchAggregateQueries();
 
-  const { enqueueWarningSnackBar } = useSnackBar();
+  const { enqueueToast } = useToast();
   const { formatNumber } = useNumberFormat();
 
   const batchCreateManyRecords = async ({
@@ -85,22 +82,29 @@ export const useBatchCreateManyRecords = <
         allCreatedRecords.push(...createdRecords);
       }
     } catch (error) {
-      if (error instanceof ApolloError && error.message.includes('aborted')) {
+      if (
+        CombinedGraphQLErrors.is(error) &&
+        error.message.includes('aborted')
+      ) {
         const formattedCreatedRecordsCount = formatNumber(createdRecordsCount);
-        enqueueWarningSnackBar({
-          message: t`Record creation stopped. ${formattedCreatedRecordsCount} records created.`,
-          options: {
-            duration: 5000,
-          },
+        enqueueToast({
+          status: 'warning',
+          children: t`Record creation stopped. ${formattedCreatedRecordsCount} records created.`,
+          duration: 5000,
         });
       } else {
         throw error;
       }
     }
 
-    await refetchAggregateQueries();
+    await refetchAggregateQueries({
+      objectMetadataNamePlural: objectMetadataItem.namePlural,
+    });
 
-    registerObjectOperation(objectNameSingular, { type: 'create-many' });
+    dispatchObjectRecordOperationBrowserEvent({
+      objectMetadataItem,
+      operation: { type: 'create-many' },
+    });
 
     return allCreatedRecords;
   };

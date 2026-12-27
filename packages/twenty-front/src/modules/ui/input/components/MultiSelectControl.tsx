@@ -1,19 +1,29 @@
 import {
   type SelectControlProps,
   StyledControlContainer,
-  StyledSelectControlIconChevronDown,
 } from '@/ui/input/components/SelectControl';
-import { useTheme } from '@emotion/react';
+import { styled } from '@linaria/react';
 import React from 'react';
 import { isDefined } from 'twenty-shared/utils';
-import {
-  type IconComponent,
-  OverflowingTextWithTooltip,
-} from 'twenty-ui/display';
+import { ColoredIcon } from '@/ui/icon/components/ColoredIcon';
+import { OverflowingTextWithTooltip } from 'twenty-ui/primitives/typography';
+import { IconChevronDown, type IconComponent } from 'twenty-ui/icon';
+import { type ThemeColor, useTheme, themeCssVariables } from 'twenty-ui/theme';
+
+const StyledIconChevronDownWrapper = styled.div<{
+  disabled?: boolean;
+}>`
+  color: ${({ disabled }) =>
+    disabled
+      ? themeCssVariables.font.color.extraLight
+      : themeCssVariables.font.color.tertiary};
+  display: flex;
+`;
 
 type MultiSelectOptionType = {
   label: string;
   Icon: IconComponent;
+  iconThemeColor?: ThemeColor | null;
 };
 
 type MultiSelectControlProps = Omit<SelectControlProps, 'selectedOption'> & {
@@ -30,21 +40,18 @@ export const MultiSelectControl = ({
   selectSizeVariant,
   textAccent = 'default',
   hasRightElement,
+  variant = 'default',
 }: MultiSelectControlProps) => {
   const theme = useTheme();
-
-  if (selectedOptions.length === 0) {
-    return null;
-  }
-
-  const firstSelectedOption = selectedOptions[0];
+  const firstSelectedOption = selectedOptions?.[0];
   return (
     <StyledControlContainer
       disabled={isDisabled}
-      hasIcon={isDefined(fixedIcon) || isDefined(firstSelectedOption.Icon)}
+      hasIcon={isDefined(fixedIcon) || isDefined(firstSelectedOption?.Icon)}
       selectSizeVariant={selectSizeVariant}
       textAccent={textAccent}
       hasRightElement={hasRightElement}
+      $variant={variant}
     >
       {isDefined(fixedIcon) ? (
         React.createElement(fixedIcon, {
@@ -52,23 +59,32 @@ export const MultiSelectControl = ({
           size: theme.icon.size.md,
           stroke: theme.icon.stroke.sm,
         })
-      ) : isDefined(firstSelectedOption.Icon) ? (
-        <firstSelectedOption.Icon
-          color={isDisabled ? theme.font.color.light : theme.font.color.primary}
-          size={theme.icon.size.md}
-          stroke={theme.icon.stroke.sm}
-        />
+      ) : isDefined(firstSelectedOption?.Icon) ? (
+        isDefined(firstSelectedOption.iconThemeColor) ? (
+          <ColoredIcon
+            Icon={firstSelectedOption.Icon}
+            color={firstSelectedOption.iconThemeColor}
+            stroke={theme.icon.stroke.sm}
+          />
+        ) : (
+          <firstSelectedOption.Icon
+            color={
+              isDisabled ? theme.font.color.light : theme.font.color.primary
+            }
+            size={theme.icon.size.md}
+            stroke={theme.icon.stroke.sm}
+          />
+        )
       ) : null}
       {isDefined(fixedText) ? (
         <OverflowingTextWithTooltip text={fixedText} />
       ) : (
-        <OverflowingTextWithTooltip text={firstSelectedOption.label} />
+        <OverflowingTextWithTooltip text={firstSelectedOption?.label ?? ''} />
       )}
 
-      <StyledSelectControlIconChevronDown
-        disabled={isDisabled}
-        size={theme.icon.size.md}
-      />
+      <StyledIconChevronDownWrapper disabled={isDisabled}>
+        <IconChevronDown size={theme.icon.size.md} />
+      </StyledIconChevronDownWrapper>
     </StyledControlContainer>
   );
 };

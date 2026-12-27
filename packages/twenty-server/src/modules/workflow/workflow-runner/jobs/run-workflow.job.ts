@@ -1,16 +1,19 @@
-import { Scope } from '@nestjs/common';
+import { Logger, Scope } from '@nestjs/common';
 
 import { isDefined } from 'twenty-shared/utils';
+import { StepStatus } from 'twenty-shared/workflow';
 
 import { Process } from 'src/engine/core-modules/message-queue/decorators/process.decorator';
 import { Processor } from 'src/engine/core-modules/message-queue/decorators/processor.decorator';
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
 import { MetricsService } from 'src/engine/core-modules/metrics/metrics.service';
 import { MetricsKeys } from 'src/engine/core-modules/metrics/types/metrics-keys.type';
-import { ThrottlerService } from 'src/engine/core-modules/throttler/throttler.service';
-import { TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
+import { WorkspaceOrmManager } from 'src/engine/twenty-orm/workspace-orm.manager';
+import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
 import { WorkflowRunStatus } from 'src/modules/workflow/common/standard-objects/workflow-run.workspace-entity';
-import { WorkflowCommonWorkspaceService } from 'src/modules/workflow/common/workspace-services/workflow-common.workspace-service';
+import { CoreWorkflowTriggerService } from 'src/engine/core-modules/workflow/services/core-workflow-trigger.service';
+import { stepIsAwaitingRetry } from 'src/modules/workflow/workflow-executor/utils/step-is-awaiting-retry.util';
+import { workflowShouldKeepRunning } from 'src/modules/workflow/workflow-executor/utils/workflow-should-keep-running.util';
 import { WorkflowExecutorWorkspaceService } from 'src/modules/workflow/workflow-executor/workspace-services/workflow-executor.workspace-service';
 import { RUN_WORKFLOW_JOB_NAME } from 'src/modules/workflow/workflow-runner/constants/run-workflow-job-name';
 import {
@@ -18,53 +21,77 @@ import {
   WorkflowRunExceptionCode,
 } from 'src/modules/workflow/workflow-runner/exceptions/workflow-run.exception';
 import { type RunWorkflowJobData } from 'src/modules/workflow/workflow-runner/types/run-workflow-job-data.type';
-import { WorkflowRunQueueWorkspaceService } from 'src/modules/workflow/workflow-runner/workflow-run-queue/workspace-services/workflow-run-queue.workspace-service';
+import { isWorkflowRunNotFoundError } from 'src/modules/workflow/workflow-runner/utils/is-workflow-run-not-found-error.util';
 import { WorkflowRunWorkspaceService } from 'src/modules/workflow/workflow-runner/workflow-run/workflow-run.workspace-service';
 import { WorkflowTriggerType } from 'src/modules/workflow/workflow-trigger/types/workflow-trigger.type';
 
 @Processor({ queueName: MessageQueue.workflowQueue, scope: Scope.REQUEST })
 export class RunWorkflowJob {
+  private readonly logger = new Logger(RunWorkflowJob.name);
+
   constructor(
-    private readonly workflowCommonWorkspaceService: WorkflowCommonWorkspaceService,
+    private readonly coreWorkflowTriggerService: CoreWorkflowTriggerService,
     private readonly workflowExecutorWorkspaceService: WorkflowExecutorWorkspaceService,
     private readonly workflowRunWorkspaceService: WorkflowRunWorkspaceService,
-    private readonly throttlerService: ThrottlerService,
-    private readonly twentyConfigService: TwentyConfigService,
     private readonly metricsService: MetricsService,
-    private readonly workflowRunQueueWorkspaceService: WorkflowRunQueueWorkspaceService,
+    private readonly workspaceOrmManager: WorkspaceOrmManager,
   ) {}
 
   @Process(RUN_WORKFLOW_JOB_NAME)
   async handle({
     workflowRunId,
     lastExecutedStepId,
+    stepIdsToRetry,
+    awaitedStepOutput,
     workspaceId,
   }: RunWorkflowJobData): Promise<void> {
-    try {
-      if (lastExecutedStepId) {
-        await this.resumeWorkflowExecution({
+    this.logger.log(
+      `Running workflow run ${workflowRunId} in workspace ${workspaceId}`,
+    );
+    const authContext = buildSystemAuthContext(workspaceId);
+
+    await this.workspaceOrmManager.executeInWorkspaceContext(async () => {
+      try {
+        if (isDefined(awaitedStepOutput)) {
+          await this.completeAwaitedStep({
+            workspaceId,
+            workflowRunId,
+            awaitedStepOutput,
+          });
+        } else if (isDefined(stepIdsToRetry)) {
+          await this.retryWorkflowExecution({
+            workspaceId,
+            workflowRunId,
+            stepIdsToRetry,
+          });
+        } else if (lastExecutedStepId) {
+          await this.resumeWorkflowExecution({
+            workspaceId,
+            workflowRunId,
+            lastExecutedStepId,
+          });
+        } else {
+          await this.startWorkflowExecution({
+            workflowRunId,
+            workspaceId,
+          });
+        }
+      } catch (error) {
+        if (isWorkflowRunNotFoundError(error)) {
+          return;
+        }
+
+        await this.workflowRunWorkspaceService.endWorkflowRun({
           workspaceId,
           workflowRunId,
-          lastExecutedStepId,
+          status: WorkflowRunStatus.FAILED,
+          error: error.message,
+          isSystemError: true,
         });
-      } else {
-        await this.startWorkflowExecution({
-          workflowRunId,
-          workspaceId,
-        });
+
+        throw error;
       }
-    } catch (error) {
-      await this.workflowRunWorkspaceService.endWorkflowRun({
-        workspaceId,
-        workflowRunId,
-        status: WorkflowRunStatus.FAILED,
-        error: error.message,
-      });
-    } finally {
-      await this.workflowRunQueueWorkspaceService.decreaseWorkflowRunQueuedCount(
-        workspaceId,
-      );
-    }
+    }, authContext);
   }
 
   private async startWorkflowExecution({
@@ -80,37 +107,143 @@ export class RunWorkflowJob {
         workspaceId,
       });
 
-    const workflowVersion =
-      await this.workflowCommonWorkspaceService.getWorkflowVersionOrFail({
-        workspaceId,
-        workflowVersionId: workflowRun.workflowVersionId,
-      });
+    if (workflowRun.status !== WorkflowRunStatus.ENQUEUED) {
+      return;
+    }
 
-    if (!workflowVersion.trigger || !workflowVersion.steps) {
+    if (!isDefined(workflowRun.coreWorkflowVersionId)) {
+      throw new WorkflowRunException(
+        'Workflow run has no core workflow version',
+        WorkflowRunExceptionCode.WORKFLOW_RUN_INVALID,
+      );
+    }
+
+    const workflowVersion =
+      await this.coreWorkflowTriggerService.findCoreVersionById(
+        workspaceId,
+        workflowRun.coreWorkflowVersionId,
+      );
+
+    if (
+      !isDefined(workflowVersion) ||
+      workflowVersion.coreWorkflowId !== workflowRun.coreWorkflowId
+    ) {
+      throw new WorkflowRunException(
+        'Core workflow version not found',
+        WorkflowRunExceptionCode.WORKFLOW_RUN_INVALID,
+      );
+    }
+
+    const trigger = workflowRun.state?.flow?.trigger;
+    const steps = workflowRun.state?.flow?.steps;
+
+    if (!trigger || !steps) {
       throw new WorkflowRunException(
         'Workflow version has no trigger or steps',
         WorkflowRunExceptionCode.WORKFLOW_RUN_INVALID,
       );
     }
 
-    await this.throttleExecution(workflowVersion.workflowId);
-
-    await this.incrementTriggerMetrics({
-      workflowRunId,
-      triggerType: workflowVersion.trigger.type,
-    });
-
     await this.workflowRunWorkspaceService.startWorkflowRun({
       workflowRunId,
       workspaceId,
     });
 
-    const stepIds = workflowVersion.trigger.nextStepIds ?? [];
+    await this.incrementTriggerMetrics({
+      workflowRunId,
+      triggerType: trigger.type,
+    });
+
+    const stepIds = trigger.nextStepIds ?? [];
 
     await this.workflowExecutorWorkspaceService.executeFromSteps({
       stepIds,
       workflowRunId,
       workspaceId,
+    });
+  }
+
+  private async retryWorkflowExecution({
+    workflowRunId,
+    stepIdsToRetry,
+    workspaceId,
+  }: {
+    workflowRunId: string;
+    stepIdsToRetry: string[];
+    workspaceId: string;
+  }): Promise<void> {
+    const workflowRun =
+      await this.workflowRunWorkspaceService.getWorkflowRunOrFail({
+        workflowRunId,
+        workspaceId,
+      });
+
+    if (workflowRun.status !== WorkflowRunStatus.RUNNING) {
+      return;
+    }
+
+    const steps = workflowRun.state?.flow?.steps ?? [];
+    const stepInfos = workflowRun.state?.stepInfos ?? {};
+
+    const stepInfosToReset = Object.fromEntries(
+      stepIdsToRetry
+        .map((stepId) => ({
+          stepId,
+          step: steps.find((candidateStep) => candidateStep.id === stepId),
+        }))
+        .filter(
+          ({ step, stepId }) =>
+            isDefined(step) &&
+            stepIsAwaitingRetry({ step, stepInfo: stepInfos[stepId] }),
+        )
+        .map(({ stepId }) => [
+          stepId,
+          { ...stepInfos[stepId], status: StepStatus.NOT_STARTED },
+        ]),
+    );
+
+    if (Object.keys(stepInfosToReset).length > 0) {
+      await this.workflowRunWorkspaceService.updateWorkflowRunStepInfos({
+        stepInfos: stepInfosToReset,
+        workflowRunId,
+        workspaceId,
+      });
+    }
+
+    await this.workflowExecutorWorkspaceService.executeFromSteps({
+      stepIds: stepIdsToRetry,
+      workflowRunId,
+      workspaceId,
+    });
+  }
+
+  // The step stays PENDING until claimed here, so its run can't complete while queued and a second delivery no-ops
+  private async completeAwaitedStep({
+    workflowRunId,
+    awaitedStepOutput: { stepId, actionOutput },
+    workspaceId,
+  }: {
+    workflowRunId: string;
+    awaitedStepOutput: NonNullable<RunWorkflowJobData['awaitedStepOutput']>;
+    workspaceId: string;
+  }): Promise<void> {
+    const isClaimed =
+      await this.workflowRunWorkspaceService.updateStepInfoIfPending({
+        stepId,
+        stepInfo: { status: StepStatus.RUNNING },
+        workflowRunId,
+        workspaceId,
+      });
+
+    if (!isClaimed) {
+      return;
+    }
+
+    await this.workflowExecutorWorkspaceService.executeFromSteps({
+      stepIds: [stepId],
+      workflowRunId,
+      workspaceId,
+      awaitedActionOutput: actionOutput,
     });
   }
 
@@ -144,16 +277,37 @@ export class RunWorkflowJob {
       );
     }
 
-    const lastExecutedStepResult =
-      workflowRun.state?.stepInfos[lastExecutedStepId]?.result;
+    const lastExecutedStepOutput =
+      workflowRun.state?.stepInfos[lastExecutedStepId];
 
-    const nextStepIdsToExecute =
+    const { nextStepIdsToExecute, nextStepIdsToSkip, nextStepIdsToFailSafely } =
       await this.workflowExecutorWorkspaceService.getNextStepIdsToExecute({
         executedStep: lastExecutedStep,
-        executedStepResult: lastExecutedStepResult,
+        executedStepOutput: lastExecutedStepOutput,
       });
 
-    if (!isDefined(nextStepIdsToExecute) || nextStepIdsToExecute.length === 0) {
+    const hasStepsToSkipOrFailSafely =
+      isDefined(nextStepIdsToSkip) || isDefined(nextStepIdsToFailSafely);
+
+    const hasStepsToExecute =
+      isDefined(nextStepIdsToExecute) && nextStepIdsToExecute.length > 0;
+
+    const steps = workflowRun.state?.flow?.steps ?? [];
+
+    const hasNoMoreStepsToRun =
+      !hasStepsToSkipOrFailSafely && !hasStepsToExecute;
+
+    if (
+      hasNoMoreStepsToRun &&
+      workflowShouldKeepRunning({
+        stepInfos: workflowRun.state?.stepInfos ?? {},
+        steps,
+      })
+    ) {
+      return;
+    }
+
+    if (hasNoMoreStepsToRun) {
       await this.workflowRunWorkspaceService.endWorkflowRun({
         workflowRunId,
         workspaceId,
@@ -163,30 +317,25 @@ export class RunWorkflowJob {
       return;
     }
 
-    await this.workflowExecutorWorkspaceService.executeFromSteps({
-      stepIds: nextStepIdsToExecute,
-      workflowRunId,
-      workspaceId,
-    });
-  }
-
-  private async throttleExecution(workflowId: string) {
-    try {
-      await this.throttlerService.throttle(
-        `${workflowId}-workflow-execution`,
-        this.twentyConfigService.get('WORKFLOW_EXEC_THROTTLE_LIMIT'),
-        this.twentyConfigService.get('WORKFLOW_EXEC_THROTTLE_TTL'),
+    if (hasStepsToSkipOrFailSafely) {
+      await this.workflowExecutorWorkspaceService.skipAndFailSafelyStepsThenContinue(
+        {
+          stepIdsToSkip: nextStepIdsToSkip ?? [],
+          stepIdsToFailSafely: nextStepIdsToFailSafely ?? [],
+          steps,
+          workflowRunId,
+          workspaceId,
+          executedStepsCount: 0,
+        },
       );
-    } catch {
-      await this.metricsService.incrementCounter({
-        key: MetricsKeys.WorkflowRunFailedThrottled,
-        eventId: workflowId,
+    }
+
+    if (hasStepsToExecute) {
+      await this.workflowExecutorWorkspaceService.executeFromSteps({
+        stepIds: nextStepIdsToExecute,
+        workflowRunId,
+        workspaceId,
       });
-
-      throw new WorkflowRunException(
-        'Workflow execution rate limit exceeded',
-        WorkflowRunExceptionCode.WORKFLOW_RUN_LIMIT_REACHED,
-      );
     }
   }
 
@@ -212,11 +361,14 @@ export class RunWorkflowJob {
       case WorkflowTriggerType.MANUAL:
         key = MetricsKeys.WorkflowRunStartedManualTrigger;
         break;
+      case WorkflowTriggerType.APP_EVENT:
+        key = MetricsKeys.WorkflowRunStartedAppEventTrigger;
+        break;
       default:
         throw new Error('Invalid trigger type');
     }
 
-    await this.metricsService.incrementCounter({
+    await this.metricsService.incrementCounterForEvent({
       key,
       eventId: workflowRunId,
     });

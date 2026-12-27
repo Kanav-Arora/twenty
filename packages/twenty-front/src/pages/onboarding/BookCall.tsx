@@ -1,87 +1,57 @@
-import Cal from '@calcom/embed-react';
-import styled from '@emotion/styled';
-import { Link } from 'react-router-dom';
+import { NavigationButton } from '@/ui/input/components/NavigationButton';
+import { isNonEmptyString } from '@sniptt/guards';
+import { Navigate } from 'react-router-dom';
 
-import { currentUserState } from '@/auth/states/currentUserState';
 import { calendarBookingPageIdState } from '@/client-config/states/calendarBookingPageIdState';
-import { useSetNextOnboardingStatus } from '@/onboarding/hooks/useSetNextOnboardingStatus';
-import { Modal } from '@/ui/layout/modal/components/Modal';
-import { ScrollWrapper } from '@/ui/utilities/scroll/components/ScrollWrapper';
-import { useTheme } from '@emotion/react';
+import { BookCallStepBody } from '@/onboarding/components/BookCallStepBody';
+import { OnboardingStepAnimatedItem } from '@/onboarding/components/OnboardingStepAnimatedItem';
+import { StyledOnboardingStepPage } from '@/onboarding/components/StyledOnboardingStepPage';
+import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
+import { styled } from '@linaria/react';
 import { useLingui } from '@lingui/react/macro';
-import { useRecoilValue } from 'recoil';
 import { AppPath } from 'twenty-shared/types';
-import { IconChevronLeft, IconChevronRightPipe } from 'twenty-ui/display';
-import { LightButton } from 'twenty-ui/input';
-import { useIsMobile } from 'twenty-ui/utilities';
-import {
-  OnboardingStatus,
-  useSkipBookOnboardingStepMutation,
-} from '~/generated-metadata/graphql';
+import { LightButton } from 'twenty-ui/components/input';
+import { IconChevronLeft } from 'twenty-ui/icon';
+import { MOBILE_VIEWPORT, themeCssVariables } from 'twenty-ui/theme';
 
-const StyledModalFooter = styled(Modal.Footer)`
-  height: auto;
+const StyledPage = styled(StyledOnboardingStepPage)`
+  gap: ${themeCssVariables.spacing[5]};
+  padding: ${themeCssVariables.spacing[6]} ${themeCssVariables.spacing[8]};
+
+  @media (max-width: ${MOBILE_VIEWPORT}px) {
+    padding: ${themeCssVariables.spacing[6]} ${themeCssVariables.spacing[4]};
+  }
+`;
+
+const StyledFooter = styled.div`
+  align-items: center;
+  display: flex;
   justify-content: center;
-  padding: ${({ theme }) => theme.spacing(3)};
-`;
-
-const StyledModalContent = styled(Modal.Content)`
-  overflow: hidden;
-  padding: 0;
-`;
-
-const StyledScrollWrapper = styled(ScrollWrapper)<{ isMobile: boolean }>`
-  ${({ isMobile }) => !isMobile && 'height: auto;'}
+  padding: ${themeCssVariables.spacing[2]};
+  width: 100%;
 `;
 
 export const BookCall = () => {
   const { t } = useLingui();
-  const theme = useTheme();
-  const calendarBookingPageId = useRecoilValue(calendarBookingPageIdState);
-  const setNextOnboardingStatus = useSetNextOnboardingStatus();
-  const currentUser = useRecoilValue(currentUserState);
-  const [skipBookOnboardingStepMutation] = useSkipBookOnboardingStepMutation();
+  const calendarBookingPageId = useAtomStateValue(calendarBookingPageIdState);
 
-  const isMobile = useIsMobile();
-  const isPlanRequired =
-    currentUser?.onboardingStatus === OnboardingStatus.PLAN_REQUIRED;
-
-  const handleCompleteOnboarding = async () => {
-    await skipBookOnboardingStepMutation();
-    setNextOnboardingStatus();
-  };
+  if (!isNonEmptyString(calendarBookingPageId)) {
+    return <Navigate to={AppPath.PlanRequired} replace />;
+  }
 
   return (
-    <>
-      <StyledModalContent isHorizontalCentered isVerticalCentered>
-        <StyledScrollWrapper
-          componentInstanceId="scroll-wrapper-modal-content"
-          isMobile={isMobile}
-        >
-          <Cal
-            calLink={calendarBookingPageId ?? ''}
-            config={{
-              layout: 'month_view',
-              theme: theme.name === 'light' ? 'light' : 'dark',
-              email: currentUser?.email ?? '',
-              name: `${currentUser?.firstName} ${currentUser?.lastName}`,
-            }}
-          />
-        </StyledScrollWrapper>
-      </StyledModalContent>
-      <StyledModalFooter>
-        {isPlanRequired ? (
-          <Link to={AppPath.PlanRequired}>
-            <LightButton Icon={IconChevronLeft} title={t`Back`} />
-          </Link>
-        ) : (
-          <LightButton
-            Icon={IconChevronRightPipe}
-            title={t`Skip`}
-            onClick={handleCompleteOnboarding}
-          />
-        )}
-      </StyledModalFooter>
-    </>
+    <StyledPage>
+      <BookCallStepBody calendarBookingPageId={calendarBookingPageId} />
+
+      <OnboardingStepAnimatedItem index={3}>
+        <StyledFooter>
+          <NavigationButton
+            buttonComponent={LightButton}
+            to={AppPath.PlanRequired}
+            startIcon={<IconChevronLeft />}
+          >{t`Back`}</NavigationButton>
+        </StyledFooter>
+      </OnboardingStepAnimatedItem>
+    </StyledPage>
   );
 };

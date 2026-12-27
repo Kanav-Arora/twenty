@@ -1,7 +1,7 @@
 import { type WorkflowDiagramEdge } from '@/workflow/workflow-diagram/types/WorkflowDiagram';
 import { getEdgePath } from '@/workflow/workflow-diagram/workflow-edges/utils/getEdgePath';
-import { useTheme } from '@emotion/react';
 import { BaseEdge, type EdgeProps } from '@xyflow/react';
+import { useTheme } from 'twenty-ui/theme';
 
 type WorkflowDiagramBlankEdgeProps = EdgeProps<WorkflowDiagramEdge>;
 
@@ -16,7 +16,6 @@ export const WorkflowDiagramBlankEdge = ({
   targetPosition,
 }: WorkflowDiagramBlankEdgeProps) => {
   const theme = useTheme();
-
   const { segments } = getEdgePath({
     sourceX,
     sourceY,
@@ -36,7 +35,9 @@ export const WorkflowDiagramBlankEdge = ({
           markerStart={segment.markerStart}
           markerEnd={segment.markerEnd}
           path={segment.path}
-          style={{ stroke: theme.border.color.strong }}
+          style={{
+            stroke: theme.border.color.strong,
+          }}
         />
       ))}
     </>

@@ -1,25 +1,34 @@
-import { type ObjectMetadataItem } from '@/object-metadata/types/ObjectMetadataItem';
+import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
 import { getObjectPermissionsForObject } from '@/object-metadata/utils/getObjectPermissionsForObject';
+import { getRelationIdFieldNames } from '@/object-metadata/utils/getRelationIdFieldNames';
 import { mapFieldMetadataToGraphQLQuery } from '@/object-metadata/utils/mapFieldMetadataToGraphQLQuery';
 import { shouldFieldBeQueried } from '@/object-metadata/utils/shouldFieldBeQueried';
-import { type RecordGqlFields } from '@/object-record/graphql/record-gql-fields/types/RecordGqlFields';
+import {
+  FieldMetadataType,
+  type ObjectRecordsPermissions,
+  type RecordGqlFields,
+  RelationType,
+} from 'twenty-shared/types';
+import { type ReadableRelationWithArguments } from '@/object-record/graphql/types/ReadableRelationWithArguments';
 import { isRecordGqlFieldsNode } from '@/object-record/graphql/utils/isRecordGraphlFieldsNode';
-import { FieldMetadataType, type ObjectPermissions } from 'twenty-shared/types';
-import { computeMorphRelationFieldName, isDefined } from 'twenty-shared/utils';
+import {
+  canAccessThroughAllRecordsOrRlsPermission,
+  computeMorphRelationGqlFieldName,
+  isDefined,
+} from 'twenty-shared/utils';
+import { doNotTranslate } from 'twenty-shared/i18n';
 
 type MapObjectMetadataToGraphQLQueryArgs = {
-  objectMetadataItems: ObjectMetadataItem[];
+  objectMetadataItems: EnrichedObjectMetadataItem[];
   objectMetadataItem: Pick<
-    ObjectMetadataItem,
+    EnrichedObjectMetadataItem,
     'nameSingular' | 'fields' | 'id' | 'readableFields'
   >;
   recordGqlFields?: RecordGqlFields;
   computeReferences?: boolean;
   isRootLevel?: boolean;
-  objectPermissionsByObjectMetadataId: Record<
-    string,
-    ObjectPermissions & { objectMetadataId: string }
-  >;
+  objectPermissionsByObjectMetadataId: Record<string, ObjectRecordsPermissions>;
+  readableRelationsWithArguments?: ReadableRelationWithArguments[];
 };
 
 export const mapObjectMetadataToGraphQLQuery = ({
@@ -29,6 +38,7 @@ export const mapObjectMetadataToGraphQLQuery = ({
   computeReferences = false,
   isRootLevel = true,
   objectPermissionsByObjectMetadataId,
+  readableRelationsWithArguments = [],
 }: MapObjectMetadataToGraphQLQueryArgs): string => {
   if (
     !isRootLevel &&
@@ -39,49 +49,35 @@ export const mapObjectMetadataToGraphQLQuery = ({
       objectPermissionsByObjectMetadataId,
       objectMetadataItem.id,
     );
-    if (!objectPermission.canReadObjectRecords) {
+    if (
+      !canAccessThroughAllRecordsOrRlsPermission({
+        objectRecordsPermissions: objectPermission,
+        operationType: 'read',
+      })
+    ) {
       return '';
     }
   }
 
   const manyToOneRelationFields = objectMetadataItem?.readableFields
     .filter((field) => field.isActive)
-    .filter(
-      (field) =>
-        field.type === FieldMetadataType.RELATION ||
-        field.type === FieldMetadataType.MORPH_RELATION,
-    )
-    .filter((field) => isDefined(field.settings?.joinColumnName));
+    .filter((field) => {
+      if (field.type === FieldMetadataType.RELATION) {
+        return field.relation?.type === RelationType.MANY_TO_ONE;
+      }
+      if (field.type === FieldMetadataType.MORPH_RELATION) {
+        return field.settings?.relationType === RelationType.MANY_TO_ONE;
+      }
+      return false;
+    });
 
   const manyToOneRelationGqlFieldWithFieldMetadata =
-    manyToOneRelationFields.flatMap((fieldMetadata) => {
-      const isMorphRelation =
-        fieldMetadata.type === FieldMetadataType.MORPH_RELATION;
-      if (!isMorphRelation) {
-        return {
-          gqlField: fieldMetadata.settings?.joinColumnName,
-          fieldMetadata: fieldMetadata,
-        };
-      }
-
-      if (!isDefined(fieldMetadata.morphRelations)) {
-        throw new Error(
-          `Field ${fieldMetadata.name} is missing, please refresh the page. If the problem persists, please contact support.`,
-        );
-      }
-
-      return fieldMetadata.morphRelations.map((morphRelation) => ({
-        gqlField: `${computeMorphRelationFieldName({
-          fieldName: fieldMetadata.name,
-          relationType: morphRelation.type,
-          targetObjectMetadataNameSingular:
-            morphRelation.targetObjectMetadata.nameSingular,
-          targetObjectMetadataNamePlural:
-            morphRelation.targetObjectMetadata.namePlural,
-        })}Id`,
-        fieldMetadata: fieldMetadata,
-      }));
-    });
+    manyToOneRelationFields.flatMap((fieldMetadata) =>
+      getRelationIdFieldNames(fieldMetadata).map((gqlField) => ({
+        gqlField,
+        fieldMetadata,
+      })),
+    );
 
   const readableFields = objectMetadataItem.readableFields.filter(
     (fieldMetadata) => fieldMetadata.isActive,
@@ -100,13 +96,11 @@ export const mapObjectMetadataToGraphQLQuery = ({
     }
 
     if (!isDefined(fieldMetadata.morphRelations)) {
-      throw new Error(
-        `Field ${fieldMetadata.name} is missing, please refresh the page. If the problem persists, please contact support.`,
-      );
+      return [];
     }
 
     return fieldMetadata.morphRelations.map((morphRelation) => ({
-      gqlField: computeMorphRelationFieldName({
+      gqlField: computeMorphRelationGqlFieldName({
         fieldName: fieldMetadata.name,
         relationType: morphRelation.type,
         targetObjectMetadataNameSingular:
@@ -131,7 +125,7 @@ export const mapObjectMetadataToGraphQLQuery = ({
         ),
     );
 
-  const gqlFieldWithFieldMetadataThatSouldBeQueried =
+  const gqlFieldWithFieldMetadataThatShouldBeQueried =
     gqlFieldWithFieldMetadataThatCouldBeQueried.filter(
       (gqlFieldWithFieldMetadata) =>
         shouldFieldBeQueried({
@@ -142,11 +136,11 @@ export const mapObjectMetadataToGraphQLQuery = ({
     );
 
   if (!isRootLevel && computeReferences) {
-    return `{
+    return doNotTranslate(`{
       __ref
-    }`;
+    }`);
   }
-  const mappedFields = gqlFieldWithFieldMetadataThatSouldBeQueried
+  const mappedFields = gqlFieldWithFieldMetadataThatShouldBeQueried
     .map((gqlFieldWithFieldMetadata) => {
       const currentRecordGqlFields =
         recordGqlFields?.[gqlFieldWithFieldMetadata.gqlField];
@@ -164,11 +158,30 @@ export const mapObjectMetadataToGraphQLQuery = ({
         objectPermissionsByObjectMetadataId,
       });
     })
+    .concat(
+      readableRelationsWithArguments.map(
+        ({
+          fieldMetadataItem,
+          recordGqlFields,
+          selectionHead,
+          connectionGqlFieldNames,
+        }) =>
+          mapFieldMetadataToGraphQLQuery({
+            objectMetadataItems,
+            gqlField: selectionHead,
+            fieldMetadata: fieldMetadataItem,
+            relationRecordGqlFields: recordGqlFields,
+            relationConnectionGqlFieldNames: connectionGqlFieldNames,
+            computeReferences,
+            objectPermissionsByObjectMetadataId,
+          }),
+      ),
+    )
     .filter((field) => field !== '')
     .join('\n');
 
-  return `{
+  return doNotTranslate(`{
 __typename
 ${mappedFields}
-}`;
+}`);
 };

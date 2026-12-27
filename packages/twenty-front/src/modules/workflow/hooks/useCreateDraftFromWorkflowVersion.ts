@@ -1,47 +1,29 @@
+import { CreateDraftFromCoreWorkflowVersionDocument } from '~/generated/graphql';
+import { invalidateCoreWorkflowVersions } from '@/object-core/workflows/versions/utils/invalidateCoreWorkflowVersions';
 import { useApolloCoreClient } from '@/object-metadata/hooks/useApolloCoreClient';
-import { CoreObjectNameSingular } from '@/object-metadata/types/CoreObjectNameSingular';
-import { useFindManyRecordsQuery } from '@/object-record/hooks/useFindManyRecordsQuery';
-import {
-  type CreateDraftFromWorkflowVersionInput,
-  useCreateDraftFromWorkflowVersionMutation,
-} from '~/generated-metadata/graphql';
+import { useMutation } from '@apollo/client/react';
 
 export const useCreateDraftFromWorkflowVersion = () => {
   const apolloCoreClient = useApolloCoreClient();
-
-  const [mutate] = useCreateDraftFromWorkflowVersionMutation({
+  const [mutateCore] = useMutation(CreateDraftFromCoreWorkflowVersionDocument, {
     client: apolloCoreClient,
   });
 
-  const { findManyRecordsQuery: findManyWorkflowsQuery } =
-    useFindManyRecordsQuery({
-      objectNameSingular: CoreObjectNameSingular.Workflow,
-      recordGqlFields: {
-        id: true,
-        name: true,
-        statuses: true,
-        lastPublishedVersionId: true,
-        versions: true,
+  const createDraftFromWorkflowVersion = async (input: {
+    workflowId: string;
+    workflowVersionIdToCopy: string;
+  }) => {
+    const result = await mutateCore({
+      variables: {
+        input: {
+          coreWorkflowId: input.workflowId,
+          coreWorkflowVersionIdToCopy: input.workflowVersionIdToCopy,
+        },
       },
     });
+    await invalidateCoreWorkflowVersions(apolloCoreClient);
 
-  const createDraftFromWorkflowVersion = async (
-    input: CreateDraftFromWorkflowVersionInput,
-  ) => {
-    const result = await mutate({
-      variables: { input },
-      awaitRefetchQueries: true,
-      refetchQueries: [
-        {
-          query: findManyWorkflowsQuery,
-          variables: {
-            id: input.workflowId,
-          },
-        },
-      ],
-    });
-
-    return result?.data?.createDraftFromWorkflowVersion.id;
+    return result.data?.createDraftFromWorkflowVersion.id;
   };
 
   return {

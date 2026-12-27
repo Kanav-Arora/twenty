@@ -1,5 +1,11 @@
 export const PERSON_FRAGMENT_WITH_DEPTH_ZERO_RELATIONS = `
       __typename
+      avatarFile {
+        fileId
+        label
+        extension
+        url
+      }
       avatarUrl
       city
       companyId
@@ -8,12 +14,16 @@ export const PERSON_FRAGMENT_WITH_DEPTH_ZERO_RELATIONS = `
         source
         workspaceMemberId
         name
-        context
+        context {
+          provider
+          applicationId
+        }
       }
       deletedAt
       emails {
         primaryEmail
         additionalEmails
+        categories
       }
       id
       intro
@@ -21,7 +31,10 @@ export const PERSON_FRAGMENT_WITH_DEPTH_ZERO_RELATIONS = `
       linkedinLink {
         primaryLinkUrl
         primaryLinkLabel
-        secondaryLinks
+        secondaryLinks {
+          label
+          url
+        }
       }
       name {
         firstName
@@ -32,21 +45,45 @@ export const PERSON_FRAGMENT_WITH_DEPTH_ZERO_RELATIONS = `
         primaryPhoneNumber
         primaryPhoneCountryCode
         primaryPhoneCallingCode
-        additionalPhones
+        primaryPhoneCategory
+        additionalPhones {
+          number
+          callingCode
+          countryCode
+          category
+        }
       }
       position
       updatedAt
+      updatedBy {
+        source
+        workspaceMemberId
+        name
+        context {
+          provider
+          applicationId
+        }
+      }
       whatsapp {
         primaryPhoneNumber
         primaryPhoneCountryCode
         primaryPhoneCallingCode
-        additionalPhones
+        primaryPhoneCategory
+        additionalPhones {
+          number
+          callingCode
+          countryCode
+          category
+        }
       }
       workPreference
       xLink {
         primaryLinkUrl
         primaryLinkLabel
-        secondaryLinks
+        secondaryLinks {
+          label
+          url
+        }
       }
 `;
 
@@ -61,6 +98,12 @@ export const PERSON_FRAGMENT_WITH_DEPTH_ONE_RELATIONS = `
           }
         }
       }
+      avatarFile {
+        fileId
+        label
+        extension
+        url
+      }
       avatarUrl
       calendarEventParticipants {
         edges {
@@ -71,13 +114,29 @@ export const PERSON_FRAGMENT_WITH_DEPTH_ONE_RELATIONS = `
           }
         }
       }
+      caredForPets {
+        edges {
+          node {
+            __typename
+            id
+            pet {
+              __typename
+              id
+              name
+            }
+          }
+        }
+      }
       city
       company {
         __typename
         domainName {
           primaryLinkUrl
           primaryLinkLabel
-          secondaryLinks
+          secondaryLinks {
+            label
+            url
+          }
         }
         id
         name
@@ -88,20 +147,16 @@ export const PERSON_FRAGMENT_WITH_DEPTH_ONE_RELATIONS = `
         source
         workspaceMemberId
         name
-        context
+        context {
+          provider
+          applicationId
+        }
       }
       deletedAt
       emails {
         primaryEmail
         additionalEmails
-      }
-      favorites {
-        edges {
-          node {
-            __typename
-            id
-          }
-        }
+        categories
       }
       id
       intro
@@ -109,7 +164,10 @@ export const PERSON_FRAGMENT_WITH_DEPTH_ONE_RELATIONS = `
       linkedinLink {
         primaryLinkUrl
         primaryLinkLabel
-        secondaryLinks
+        secondaryLinks {
+          label
+          url
+        }
       }
       messageParticipants {
         edges {
@@ -129,6 +187,11 @@ export const PERSON_FRAGMENT_WITH_DEPTH_ONE_RELATIONS = `
           node {
             __typename
             id
+            note {
+              __typename
+              id
+              title
+            }
           }
         }
       }
@@ -137,7 +200,13 @@ export const PERSON_FRAGMENT_WITH_DEPTH_ONE_RELATIONS = `
         primaryPhoneNumber
         primaryPhoneCountryCode
         primaryPhoneCallingCode
-        additionalPhones
+        primaryPhoneCategory
+        additionalPhones {
+          number
+          callingCode
+          countryCode
+          category
+        }
       }
       pointOfContactForOpportunities {
         edges {
@@ -149,11 +218,37 @@ export const PERSON_FRAGMENT_WITH_DEPTH_ONE_RELATIONS = `
         }
       }
       position
+      previousCompanies {
+        edges {
+          node {
+            __typename
+            company {
+              __typename
+              domainName {
+                primaryLinkUrl
+                primaryLinkLabel
+                secondaryLinks {
+                  label
+                  url
+                }
+              }
+              id
+              name
+            }
+            id
+          }
+        }
+      }
       taskTargets {
         edges {
           node {
             __typename
             id
+            task {
+              __typename
+              id
+              title
+            }
           }
         }
       }
@@ -162,20 +257,39 @@ export const PERSON_FRAGMENT_WITH_DEPTH_ONE_RELATIONS = `
           node {
             __typename
             id
+            name
           }
         }
       }
       updatedAt
+      updatedBy {
+        source
+        workspaceMemberId
+        name
+        context {
+          provider
+          applicationId
+        }
+      }
       whatsapp {
         primaryPhoneNumber
         primaryPhoneCountryCode
         primaryPhoneCallingCode
-        additionalPhones
+        primaryPhoneCategory
+        additionalPhones {
+          number
+          callingCode
+          countryCode
+          category
+        }
       }
       workPreference
       xLink {
         primaryLinkUrl
         primaryLinkLabel
-        secondaryLinks
+        secondaryLinks {
+          label
+          url
+        }
       }
 `;

@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
-import { useRecoilState } from 'recoil';
 
 import { lastShowPageRecordIdState } from '@/object-record/record-field/ui/states/lastShowPageRecordId';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
 import { useCurrentRecordGroupId } from '@/object-record/record-group/hooks/useCurrentRecordGroupId';
 import { useRecordIndexTableQuery } from '@/object-record/record-index/hooks/useRecordIndexTableQuery';
 import { recordIndexHasFetchedAllRecordsByGroupComponentState } from '@/object-record/record-index/states/recordIndexHasFetchedAllRecordsByGroupComponentState';
@@ -11,8 +11,8 @@ import { useRecordTableContextOrThrow } from '@/object-record/record-table/conte
 import { useSetRecordTableData } from '@/object-record/record-table/hooks/internal/useSetRecordTableData';
 import { isRecordTableInitialLoadingComponentState } from '@/object-record/record-table/states/isRecordTableInitialLoadingComponentState';
 import { useScrollToPosition } from '@/ui/utilities/scroll/hooks/useScrollToPosition';
-import { useSetRecoilComponentFamilyState } from '@/ui/utilities/state/component-state/hooks/useSetRecoilComponentFamilyState';
-import { useSetRecoilComponentState } from '@/ui/utilities/state/component-state/hooks/useSetRecoilComponentState';
+import { useSetAtomComponentFamilyState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentFamilyState';
+import { useSetAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentState';
 import { isNonEmptyString } from '@sniptt/guards';
 
 export const RecordTableRecordGroupBodyEffect = () => {
@@ -23,22 +23,25 @@ export const RecordTableRecordGroupBodyEffect = () => {
     recordTableId,
   });
 
-  const setIsRecordTableInitialLoading = useSetRecoilComponentState(
+  const setIsRecordTableInitialLoading = useSetAtomComponentState(
     isRecordTableInitialLoadingComponentState,
   );
 
   const recordGroupId = useCurrentRecordGroupId();
 
-  const { records, loading, hasNextPage } =
-    useRecordIndexTableQuery(objectNameSingular);
+  const { records, loading, hasNextPage } = useRecordIndexTableQuery({
+    objectNameSingular,
+  });
 
-  const setHasRecordFetchedAllRecordsComponents =
-    useSetRecoilComponentFamilyState(
+  const setRecordIndexHasFetchedAllRecordsByGroup =
+    useSetAtomComponentFamilyState(
       recordIndexHasFetchedAllRecordsByGroupComponentState,
       recordGroupId,
     );
 
-  const [lastShowPageRecordId] = useRecoilState(lastShowPageRecordIdState);
+  const lastShowPageRecordId = useAtomComponentStateValue(
+    lastShowPageRecordIdState,
+  );
 
   const { scrollToPosition } = useScrollToPosition();
 
@@ -49,14 +52,14 @@ export const RecordTableRecordGroupBodyEffect = () => {
         currentRecordGroupId: recordGroupId,
       });
       setIsRecordTableInitialLoading(false);
-      setHasRecordFetchedAllRecordsComponents(!hasNextPage);
+      setRecordIndexHasFetchedAllRecordsByGroup(!hasNextPage);
     }
   }, [
     hasNextPage,
     loading,
     records,
     recordGroupId,
-    setHasRecordFetchedAllRecordsComponents,
+    setRecordIndexHasFetchedAllRecordsByGroup,
     setIsRecordTableInitialLoading,
     setRecordTableData,
   ]);

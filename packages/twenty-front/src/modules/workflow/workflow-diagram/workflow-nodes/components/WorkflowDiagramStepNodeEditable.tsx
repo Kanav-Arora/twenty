@@ -1,67 +1,106 @@
-import { ActionMenuContext } from '@/action-menu/contexts/ActionMenuContext';
-import { useWorkflowCommandMenu } from '@/command-menu/hooks/useWorkflowCommandMenu';
-import { commandMenuNavigationStackState } from '@/command-menu/states/commandMenuNavigationStackState';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
-import { useSetRecoilComponentState } from '@/ui/utilities/state/component-state/hooks/useSetRecoilComponentState';
+import { CommandMenuContext } from '@/command-menu-item/contexts/CommandMenuContext';
+import { useSidePanelWorkflowNavigation } from '@/side-panel/pages/workflow/hooks/useSidePanelWorkflowNavigation';
+import { sidePanelNavigationStackState } from '@/side-panel/states/sidePanelNavigationStackState';
+import { useAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentState';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
+import { useSetAtomState } from '@/ui/utilities/state/jotai/hooks/useSetAtomState';
 import { workflowVisualizerWorkflowIdComponentState } from '@/workflow/states/workflowVisualizerWorkflowIdComponentState';
+import { useResetWorkflowInsertStepIds } from '@/workflow/workflow-diagram/hooks/useResetWorkflowInsertStepIds';
 import { workflowSelectedNodeComponentState } from '@/workflow/workflow-diagram/states/workflowSelectedNodeComponentState';
 import { type WorkflowDiagramStepNodeData } from '@/workflow/workflow-diagram/types/WorkflowDiagram';
 import { getWorkflowNodeIconKey } from '@/workflow/workflow-diagram/utils/getWorkflowNodeIconKey';
 import { WorkflowDiagramStepNodeEditableContent } from '@/workflow/workflow-diagram/workflow-nodes/components/WorkflowDiagramStepNodeEditableContent';
+import { useDeleteStep } from '@/workflow/workflow-steps/hooks/useDeleteStep';
+import { useDuplicateStep } from '@/workflow/workflow-steps/hooks/useDuplicateStep';
 import { useContext } from 'react';
-import { useSetRecoilState } from 'recoil';
 import { isDefined } from 'twenty-shared/utils';
-import { useIcons } from 'twenty-ui/display';
+import { useIcons } from 'twenty-ui/icon/provider';
 
 export const WorkflowDiagramStepNodeEditable = ({
   id,
   data,
-  selected,
 }: {
   id: string;
   data: WorkflowDiagramStepNodeData;
-  selected?: boolean;
 }) => {
   const { getIcon } = useIcons();
+  const { deleteStep } = useDeleteStep();
+  const { duplicateStep } = useDuplicateStep();
 
-  const workflowVisualizerWorkflowId = useRecoilComponentValue(
+  const workflowVisualizerWorkflowId = useAtomComponentStateValue(
     workflowVisualizerWorkflowIdComponentState,
   );
 
-  const setWorkflowSelectedNode = useSetRecoilComponentState(
+  const [workflowSelectedNode, setWorkflowSelectedNode] = useAtomComponentState(
     workflowSelectedNodeComponentState,
   );
 
-  const { openWorkflowEditStepInCommandMenu } = useWorkflowCommandMenu();
+  const selected = workflowSelectedNode === id;
 
-  const { isInRightDrawer } = useContext(ActionMenuContext);
+  const {
+    openWorkflowEditStepInSidePanel,
+    openWorkflowEditStepTypeInSidePanel,
+    openWorkflowTriggerTypeInSidePanel,
+  } = useSidePanelWorkflowNavigation();
 
-  const setCommandMenuNavigationStack = useSetRecoilState(
-    commandMenuNavigationStackState,
+  const { resetWorkflowInsertStepIds } = useResetWorkflowInsertStepIds();
+
+  const { commandMenuContextApi } = useContext(CommandMenuContext);
+  const isInSidePanel = commandMenuContextApi.isInSidePanel;
+
+  const setSidePanelNavigationStack = useSetAtomState(
+    sidePanelNavigationStackState,
   );
+
+  const handleClick = () => {
+    if (!isInSidePanel) {
+      setSidePanelNavigationStack([]);
+    }
+
+    resetWorkflowInsertStepIds();
+
+    setWorkflowSelectedNode(id);
+
+    if (isDefined(workflowVisualizerWorkflowId)) {
+      openWorkflowEditStepInSidePanel({
+        workflowId: workflowVisualizerWorkflowId,
+        title: data.name,
+        icon: getIcon(getWorkflowNodeIconKey(data)),
+        stepId: id,
+      });
+    }
+  };
+
+  const handleChangeNode = () => {
+    if (!isDefined(workflowVisualizerWorkflowId)) {
+      return;
+    }
+
+    if (data.nodeType === 'trigger') {
+      openWorkflowTriggerTypeInSidePanel(workflowVisualizerWorkflowId);
+      return;
+    }
+
+    openWorkflowEditStepTypeInSidePanel(workflowVisualizerWorkflowId);
+  };
+
+  const handleDelete = () => {
+    deleteStep(data.stepId);
+  };
 
   return (
     <WorkflowDiagramStepNodeEditableContent
       id={id}
       data={data}
-      selected={selected ?? false}
-      onClick={() => {
-        if (!isInRightDrawer) {
-          setCommandMenuNavigationStack([]);
-        }
-
-        setWorkflowSelectedNode(id);
-
-        if (isDefined(workflowVisualizerWorkflowId)) {
-          openWorkflowEditStepInCommandMenu(
-            workflowVisualizerWorkflowId,
-            data.name,
-            getIcon(getWorkflowNodeIconKey(data)),
-          );
-
-          return;
-        }
-      }}
+      selected={selected}
+      onClick={handleClick}
+      onChangeNode={handleChangeNode}
+      onDuplicateNode={
+        data.nodeType === 'action'
+          ? () => duplicateStep({ stepId: data.stepId })
+          : undefined
+      }
+      onDelete={handleDelete}
     />
   );
 };

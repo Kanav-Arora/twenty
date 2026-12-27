@@ -1,14 +1,7 @@
-import { z } from 'zod';
-
-import { CurrencyCode } from 'twenty-shared/constants';
-import { type FieldCurrencyValue } from '../FieldMetadata';
-
-const currencySchema = z.object({
-  currencyCode: z.enum(CurrencyCode).nullable(),
-  amountMicros: z.number().nullable(),
-});
+import { type FieldCurrencyValue } from '@/object-record/record-field/ui/types/FieldMetadata';
+import { currencyFieldValueSchema } from '@/object-record/record-field/ui/validation-schemas/currencyFieldValueSchema';
 
 export const isFieldCurrencyValue = (
   fieldValue: unknown,
 ): fieldValue is FieldCurrencyValue =>
-  currencySchema.safeParse(fieldValue).success;
+  currencyFieldValueSchema.safeParse(fieldValue).success;

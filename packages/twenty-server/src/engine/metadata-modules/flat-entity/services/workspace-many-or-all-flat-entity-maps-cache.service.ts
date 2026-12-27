@@ -1,85 +1,57 @@
-import { Injectable, Logger } from '@nestjs/common';
-
-import { isDefined } from 'twenty-shared/utils';
+import { Injectable } from '@nestjs/common';
 
 import { ALL_FLAT_ENTITY_MAPS_PROPERTIES } from 'src/engine/metadata-modules/flat-entity/constant/all-flat-entity-maps-properties.constant';
 import { AllFlatEntityMaps } from 'src/engine/metadata-modules/flat-entity/types/all-flat-entity-maps.type';
-import { WorkspaceFlatMapCacheRegistryService } from 'src/engine/workspace-flat-map-cache/services/workspace-flat-map-cache-registry.service';
-import { WorkspaceFlatMapCacheService } from 'src/engine/workspace-flat-map-cache/services/workspace-flat-map-cache.service';
+import { withDerivedFieldMetadataMaps } from 'src/engine/metadata-modules/flat-entity/utils/with-derived-field-metadata-maps.util';
+import { WorkspaceCacheService } from 'src/engine/workspace-cache/services/workspace-cache.service';
+import {
+  type WorkspaceCacheDataMap,
+  type WorkspaceCacheResultWithHashes,
+} from 'src/engine/workspace-cache/types/workspace-cache-key.type';
+
+export type FlatEntityMapsCacheKeyName =
+  | keyof AllFlatEntityMaps
+  | 'flatApplicationMaps'
+  | 'flatFieldMetadataMapsOrm';
 
 @Injectable()
 export class WorkspaceManyOrAllFlatEntityMapsCacheService {
-  private readonly logger = new Logger(
-    WorkspaceManyOrAllFlatEntityMapsCacheService.name,
-  );
-
-  constructor(
-    private readonly cacheRegistry: WorkspaceFlatMapCacheRegistryService,
-  ) {}
-
-  private async executeActionForManyOrAllFlatEntity<
-    K extends (keyof AllFlatEntityMaps)[] = (keyof AllFlatEntityMaps)[],
-  >({
-    action,
-    flatMapsKeys,
-  }: {
-    flatMapsKeys: K | undefined;
-    action: (args: {
-      service: WorkspaceFlatMapCacheService<AllFlatEntityMaps[K[number]]>;
-      flatMapKey: K[number];
-    }) => Promise<void>;
-  }): Promise<void> {
-    const keysToProcess = isDefined(flatMapsKeys)
-      ? flatMapsKeys
-      : ALL_FLAT_ENTITY_MAPS_PROPERTIES;
-
-    for (const flatMapKey of keysToProcess) {
-      try {
-        const service = this.cacheRegistry.getCacheServiceOrThrow(
-          flatMapKey as K[number],
-        );
-
-        await action({
-          flatMapKey: flatMapKey,
-          service,
-        });
-      } catch (error) {
-        this.logger.error(
-          `Failed to run action on flat entity maps of ${flatMapKey}`,
-          error,
-        );
-        throw error;
-      }
-    }
-  }
+  constructor(private readonly workspaceCacheService: WorkspaceCacheService) {}
 
   public async getOrRecomputeManyOrAllFlatEntityMaps<
-    T extends (keyof AllFlatEntityMaps)[] = (keyof AllFlatEntityMaps)[],
+    T extends FlatEntityMapsCacheKeyName[] = (keyof AllFlatEntityMaps)[],
   >({
     flatMapsKeys,
     workspaceId,
   }: {
     workspaceId: string;
     flatMapsKeys?: T;
-  }): Promise<Pick<AllFlatEntityMaps, T[number]>> {
-    let pickedFlatEntityMaps = {} as Pick<AllFlatEntityMaps, T[number]>;
+  }): Promise<Pick<WorkspaceCacheDataMap, T[number]>> {
+    const { data } = await this.getOrRecomputeManyOrAllFlatEntityMapsWithHashes(
+      { flatMapsKeys, workspaceId },
+    );
 
-    await this.executeActionForManyOrAllFlatEntity({
-      action: async ({ service, flatMapKey }) => {
-        const cacheResult = await service.getExistingOrRecomputeFlatMaps({
-          workspaceId,
-        });
+    return data;
+  }
 
-        pickedFlatEntityMaps[flatMapKey] = cacheResult;
-      },
-      flatMapsKeys,
-    });
-
-    return pickedFlatEntityMaps;
+  public async getOrRecomputeManyOrAllFlatEntityMapsWithHashes<
+    T extends FlatEntityMapsCacheKeyName[] = (keyof AllFlatEntityMaps)[],
+  >({
+    flatMapsKeys,
+    workspaceId,
+  }: {
+    workspaceId: string;
+    flatMapsKeys?: T;
+  }): Promise<WorkspaceCacheResultWithHashes<T>> {
+    return await this.workspaceCacheService.getOrRecomputeWithHashes(
+      workspaceId,
+      (flatMapsKeys ??
+        ALL_FLAT_ENTITY_MAPS_PROPERTIES) as (keyof WorkspaceCacheDataMap)[],
+    );
   }
 
   public async invalidateFlatEntityMaps<
-    T extends (keyof AllFlatEntityMaps)[] = (keyof AllFlatEntityMaps)[],
+    T extends FlatEntityMapsCacheKeyName[] = (keyof AllFlatEntityMaps)[],
   >({
     flatMapsKeys,
     workspaceId,
@@ -87,15 +59,17 @@ export class WorkspaceManyOrAllFlatEntityMapsCacheService {
     workspaceId: string;
     flatMapsKeys?: T;
   }): Promise<void> {
-    await this.executeActionForManyOrAllFlatEntity({
-      action: async ({ service }) =>
-        await service.invalidateCache({ workspaceId }),
-      flatMapsKeys,
-    });
+    await this.workspaceCacheService.invalidateAndRecompute(
+      workspaceId,
+      withDerivedFieldMetadataMaps(
+        (flatMapsKeys ??
+          ALL_FLAT_ENTITY_MAPS_PROPERTIES) as (keyof WorkspaceCacheDataMap)[],
+      ),
+    );
   }
 
   public async flushFlatEntityMaps<
-    T extends (keyof AllFlatEntityMaps)[] = (keyof AllFlatEntityMaps)[],
+    T extends FlatEntityMapsCacheKeyName[] = (keyof AllFlatEntityMaps)[],
   >({
     flatMapsKeys,
     workspaceId,
@@ -103,9 +77,12 @@ export class WorkspaceManyOrAllFlatEntityMapsCacheService {
     workspaceId: string;
     flatMapsKeys?: T;
   }): Promise<void> {
-    await this.executeActionForManyOrAllFlatEntity({
-      action: async ({ service }) => await service.flushCache({ workspaceId }),
-      flatMapsKeys,
-    });
+    await this.workspaceCacheService.flush(
+      workspaceId,
+      withDerivedFieldMetadataMaps(
+        (flatMapsKeys ??
+          ALL_FLAT_ENTITY_MAPS_PROPERTIES) as (keyof WorkspaceCacheDataMap)[],
+      ),
+    );
   }
 }

@@ -1,5 +1,7 @@
-import { SidePanelHeader } from '@/command-menu/components/SidePanelHeader';
+import { ConditionalAvailabilityVisibilitySettings } from '@/conditional-availability/filter-builder/components/ConditionalAvailabilityVisibilitySettings';
+import { useConditionalAvailabilityFilterFields } from '@/conditional-availability/filter-builder/hooks/useConditionalAvailabilityFilterFields';
 import { useFilteredObjectMetadataItems } from '@/object-metadata/hooks/useFilteredObjectMetadataItems';
+import { useObjectMetadataSelectHelpers } from '@/object-metadata/hooks/useObjectMetadataSelectHelpers';
 import { IconPicker } from '@/ui/input/components/IconPicker';
 import { Select } from '@/ui/input/components/Select';
 import { SelectControl } from '@/ui/input/components/SelectControl';
@@ -10,16 +12,16 @@ import { WorkflowStepFooter } from '@/workflow/workflow-steps/components/Workflo
 import { MANUAL_TRIGGER_AVAILABILITY_TYPE_OPTIONS } from '@/workflow/workflow-trigger/constants/ManualTriggerAvailabilityTypeOptions';
 import { MANUAL_TRIGGER_IS_PINNED_OPTIONS } from '@/workflow/workflow-trigger/constants/ManualTriggerIsPinnedOptions';
 import { getManualTriggerDefaultSettings } from '@/workflow/workflow-trigger/utils/getManualTriggerDefaultSettings';
-import { getTriggerDefaultLabel } from '@/workflow/workflow-trigger/utils/getTriggerDefaultLabel';
-import { getTriggerHeaderType } from '@/workflow/workflow-trigger/utils/getTriggerHeaderType';
-import { getTriggerIcon } from '@/workflow/workflow-trigger/utils/getTriggerIcon';
-import { getTriggerIconColor } from '@/workflow/workflow-trigger/utils/getTriggerIconColor';
-import { useTheme } from '@emotion/react';
-import styled from '@emotion/styled';
+import { useIsFeatureEnabled } from '@/workspace/hooks/useIsFeatureEnabled';
+import { styled } from '@linaria/react';
 import { useLingui } from '@lingui/react/macro';
+import { QUERY_MAX_RECORDS } from 'twenty-shared/constants';
+import { isDefined } from 'twenty-shared/utils';
 import { TRIGGER_STEP_ID } from 'twenty-shared/workflow';
-import { useIcons } from 'twenty-ui/display';
-import { type SelectOption } from 'twenty-ui/input';
+import { useIcons } from 'twenty-ui/icon/provider';
+import { type SelectOption } from 'twenty-ui/primitives/input';
+import { themeCssVariables } from 'twenty-ui/theme';
+import { FeatureFlagKey } from '~/generated-metadata/graphql';
 
 type WorkflowEditTriggerManualProps = {
   trigger: WorkflowManualTrigger;
@@ -35,32 +37,39 @@ type WorkflowEditTriggerManualProps = {
 };
 
 const StyledLabel = styled.span`
-  color: ${({ theme }) => theme.font.color.light};
-  font-size: ${({ theme }) => theme.font.size.xs};
-  font-weight: ${({ theme }) => theme.font.weight.semiBold};
-  margin-bottom: ${({ theme }) => theme.spacing(1)};
+  color: ${themeCssVariables.font.color.light};
+  font-size: ${themeCssVariables.font.size.xs};
+  font-weight: ${themeCssVariables.font.weight.semiBold};
+  margin-bottom: ${themeCssVariables.spacing[1]};
 `;
 
 const StyledDescription = styled.span`
-  color: ${({ theme }) => theme.font.color.light};
-  font-size: ${({ theme }) => theme.font.size.sm};
-  margin-top: ${({ theme }) => theme.spacing(0.25)};
+  color: ${themeCssVariables.font.color.light};
+  font-size: ${themeCssVariables.font.size.sm};
+  margin-top: 1px;
 `;
 
-const StyledIconPickerContainer = styled.div`
+const MANUAL_TRIGGER_VISIBLE_ICON_COUNT = 72;
+
+const StyledFieldContainer = styled.div`
   display: flex;
   flex-direction: column;
+`;
+
+const StyledVisibilitySettingsContainer = styled.div`
+  margin: calc(-1 * ${themeCssVariables.spacing[3]});
 `;
 
 export const WorkflowEditTriggerManual = ({
   trigger,
   triggerOptions,
 }: WorkflowEditTriggerManualProps) => {
-  const theme = useTheme();
-
   const { t } = useLingui();
 
   const { getIcon } = useIcons();
+  const { getSelectIconPropsFromObjectMetadataItem } =
+    useObjectMetadataSelectHelpers();
+  const maxRecordsFormatted = QUERY_MAX_RECORDS.toLocaleString();
 
   const { activeNonSystemObjectMetadataItems } =
     useFilteredObjectMetadataItems();
@@ -69,43 +78,34 @@ export const WorkflowEditTriggerManual = ({
     activeNonSystemObjectMetadataItems.map((item) => ({
       label: item.labelPlural,
       value: item.nameSingular,
-      Icon: getIcon(item.icon),
+      ...getSelectIconPropsFromObjectMetadataItem(item),
     }));
 
   const availability = trigger.settings.availability;
 
-  const headerTitle = trigger.name ?? getTriggerDefaultLabel(trigger);
+  const isCommandMenuItemConditionalAvailabilityEnabled = useIsFeatureEnabled(
+    FeatureFlagKey.IS_COMMAND_MENU_ITEM_CONDITIONAL_AVAILABILITY_ENABLED,
+  );
 
-  const headerIcon = getTriggerIcon(trigger);
+  const singleRecordObjectNameSingular =
+    availability?.type === 'SINGLE_RECORD'
+      ? availability.objectNameSingular
+      : undefined;
 
-  const headerType = getTriggerHeaderType(trigger);
+  const visibilityFilterFields = useConditionalAvailabilityFilterFields({
+    objectMetadataId: activeNonSystemObjectMetadataItems.find(
+      ({ nameSingular }) => nameSingular === singleRecordObjectNameSingular,
+    )?.id,
+  });
 
   const availabilityDescriptions = {
     SINGLE_RECORD: t`The selected record will be passed to your workflow`,
-    BULK_RECORDS: t`The selected records will be passed to your workflow`,
+    BULK_RECORDS: t`The selected records (up to ${maxRecordsFormatted}) will be passed to your workflow`,
     GLOBAL: t`No record is required to trigger this workflow`,
   };
 
   return (
     <>
-      <SidePanelHeader
-        onTitleChange={(newName: string) => {
-          if (triggerOptions.readonly === true) {
-            return;
-          }
-
-          triggerOptions.onTriggerUpdate({
-            ...trigger,
-            name: newName,
-          });
-        }}
-        Icon={getIcon(headerIcon)}
-        iconColor={getTriggerIconColor({ theme, triggerType: trigger.type })}
-        initialTitle={headerTitle}
-        headerType={headerType}
-        disabled={triggerOptions.readonly}
-        iconTooltip={getTriggerDefaultLabel(trigger)}
-      />
       <WorkflowStepBody>
         <Select
           dropdownId="workflow-edit-manual-trigger-availability"
@@ -118,7 +118,10 @@ export const WorkflowEditTriggerManual = ({
           fullWidth
           disabled={triggerOptions.readonly}
           value={availability?.type}
-          options={MANUAL_TRIGGER_AVAILABILITY_TYPE_OPTIONS}
+          options={MANUAL_TRIGGER_AVAILABILITY_TYPE_OPTIONS.map((option) => ({
+            ...option,
+            label: t(option.label),
+          }))}
           onChange={(availabilityType) => {
             if (triggerOptions.readonly === true) {
               return;
@@ -134,7 +137,7 @@ export const WorkflowEditTriggerManual = ({
               }),
             });
           }}
-          dropdownOffset={{ y: parseInt(theme.spacing(1), 10) }}
+          dropdownSideOffset={4}
           dropdownWidth={GenericDropdownContentWidth.ExtraLarge}
         />
 
@@ -149,7 +152,10 @@ export const WorkflowEditTriggerManual = ({
             options={availableMetadata}
             disabled={triggerOptions.readonly}
             onChange={(objectNameSingular) => {
-              if (triggerOptions.readonly === true || !availability) {
+              if (
+                triggerOptions.readonly === true ||
+                !isDefined(availability)
+              ) {
                 return;
               }
 
@@ -163,23 +169,26 @@ export const WorkflowEditTriggerManual = ({
                   },
                   objectType: objectNameSingular,
                   outputSchema: {},
+                  conditionalAvailability: null,
                 },
               });
             }}
-            dropdownOffset={{ y: parseInt(theme.spacing(1), 10) }}
+            dropdownSideOffset={4}
             dropdownWidth={GenericDropdownContentWidth.ExtraLarge}
+            withSearchInput
           />
         ) : null}
 
         <IconPicker
           dropdownId="workflow-edit-manual-trigger-icon"
           selectedIconKey={trigger.settings.icon}
-          dropdownOffset={{ y: -parseInt(theme.spacing(3), 10) }}
+          dropdownSideOffset={-12}
           dropdownWidth={GenericDropdownContentWidth.ExtraLarge}
-          maxIconsVisible={9 * 8} // 9 columns * 8 lines
+          maxIconsVisible={MANUAL_TRIGGER_VISIBLE_ICON_COUNT}
           disabled={triggerOptions.readonly}
           clickableComponent={
-            <StyledIconPickerContainer
+            <StyledFieldContainer
+              aria-label={t`Command Icon`}
               onClick={(e) => {
                 if (triggerOptions.readonly === true) {
                   e.stopPropagation();
@@ -197,7 +206,7 @@ export const WorkflowEditTriggerManual = ({
                 }}
               />
               <StyledDescription>{t`The icon your workflow trigger will display in the command menu`}</StyledDescription>
-            </StyledIconPickerContainer>
+            </StyledFieldContainer>
           }
           onChange={({ iconKey }) => {
             if (triggerOptions.readonly === true) {
@@ -220,7 +229,10 @@ export const WorkflowEditTriggerManual = ({
           description={t`Display a button in the top navbar to trigger this workflow`}
           fullWidth
           value={trigger.settings.isPinned}
-          options={MANUAL_TRIGGER_IS_PINNED_OPTIONS}
+          options={MANUAL_TRIGGER_IS_PINNED_OPTIONS.map((option) => ({
+            ...option,
+            label: t(option.label),
+          }))}
           disabled={triggerOptions.readonly}
           onChange={(updatedValue) => {
             if (triggerOptions.readonly === true) {
@@ -236,9 +248,42 @@ export const WorkflowEditTriggerManual = ({
               },
             });
           }}
-          dropdownOffset={{ y: parseInt(theme.spacing(1), 10) }}
+          dropdownSideOffset={4}
           dropdownWidth={GenericDropdownContentWidth.ExtraLarge}
         />
+
+        {isCommandMenuItemConditionalAvailabilityEnabled &&
+          availability?.type === 'SINGLE_RECORD' && (
+            <StyledFieldContainer>
+              <StyledLabel>{t`Visibility`}</StyledLabel>
+              <StyledVisibilitySettingsContainer>
+                <ConditionalAvailabilityVisibilitySettings
+                  key={availability.objectNameSingular}
+                  instanceId="workflow-edit-manual-trigger-visibility"
+                  conditionalAvailability={
+                    trigger.settings.conditionalAvailability
+                  }
+                  filterFields={visibilityFilterFields}
+                  readonly={triggerOptions.readonly}
+                  onConditionalAvailabilityChange={(
+                    conditionalAvailability,
+                  ) => {
+                    if (triggerOptions.readonly === true) {
+                      return;
+                    }
+
+                    triggerOptions.onTriggerUpdate({
+                      ...trigger,
+                      settings: {
+                        ...trigger.settings,
+                        conditionalAvailability,
+                      },
+                    });
+                  }}
+                />
+              </StyledVisibilitySettingsContainer>
+            </StyledFieldContainer>
+          )}
       </WorkflowStepBody>
       {!triggerOptions.readonly && (
         <WorkflowStepFooter stepId={TRIGGER_STEP_ID} />

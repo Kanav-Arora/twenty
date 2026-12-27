@@ -1,15 +1,14 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
-
+import { Injectable } from '@nestjs/common';
 import { ObjectRecord } from 'twenty-shared/types';
-import { isDefined } from 'twenty-shared/utils';
 
-import { RestApiBaseHandler } from 'src/engine/api/rest/core/interfaces/rest-api-base.handler';
-
+import { parseFieldsRestRequest } from 'src/engine/api/rest/input-request-parsers/fields-parser-utils/parse-fields-rest-request.util';
+import { type CommonSelectedFields } from 'src/engine/api/common/types/common-selected-fields-result.type';
 import { CommonFindOneQueryRunnerService } from 'src/engine/api/common/common-query-runners/common-find-one-query-runner.service';
-import { CommonQueryNames } from 'src/engine/api/common/types/common-query-args.type';
-import { parseCorePath } from 'src/engine/api/rest/core/query-builder/utils/path-parsers/parse-core-path.utils';
+import { RestApiBaseHandler } from 'src/engine/api/rest/core/handlers/rest-api-base.handler';
+import { pickRestResponseFields } from 'src/engine/api/rest/core/utils/pick-rest-response-fields.util';
 import { parseDepthRestRequest } from 'src/engine/api/rest/input-request-parsers/depth-parser-utils/parse-depth-rest-request.util';
-import { AuthenticatedRequest } from 'src/engine/api/rest/types/authenticated-request';
+import { parseCorePath } from 'src/engine/api/rest/input-request-parsers/path-parser-utils/parse-core-path.util';
+import { AuthenticatedRequest } from 'src/engine/api/rest/types/authenticated-request.type';
 import { workspaceQueryRunnerRestApiExceptionHandler } from 'src/engine/api/rest/utils/workspace-query-runner-rest-api-exception-handler.util';
 
 @Injectable()
@@ -21,80 +20,65 @@ export class RestApiFindOneHandler extends RestApiBaseHandler {
   }
 
   async handle(request: AuthenticatedRequest) {
-    const { id: recordId } = parseCorePath(request);
-
-    if (!isDefined(recordId)) {
-      throw new BadRequestException(
-        'No recordId provided in rest api get one query',
-      );
-    }
-
-    const {
-      repository,
-      objectMetadata,
-      objectMetadataItemWithFieldsMaps,
-      restrictedFields,
-    } = await this.getRepositoryAndMetadataOrFail(request);
-
-    const { records } = await this.findRecords({
-      request,
-      recordId,
-      repository,
-      objectMetadata,
-      objectMetadataItemWithFieldsMaps,
-      restrictedFields,
-    });
-
-    const record = records?.[0];
-
-    if (!isDefined(record)) {
-      throw new BadRequestException('Record not found');
-    }
-
-    return this.formatResult({
-      operation: 'findOne',
-      objectNameSingular: objectMetadata.objectMetadataMapItem.nameSingular,
-      data: record,
-    });
-  }
-
-  async commonHandle(request: AuthenticatedRequest) {
     try {
-      const { filter, depth } = await this.parseRequestArgs(request);
+      const { filter, depth, requestedFields } =
+        await this.parseRequestArgs(request);
       const {
         authContext,
-        objectMetadataItemWithFieldMaps,
-        objectMetadataMaps,
+        flatObjectMetadata,
+        flatObjectMetadataMaps,
+        flatFieldMetadataMaps,
+        objectIdByNameSingular,
       } = await this.buildCommonOptions(request);
 
-      const selectedFields = await this.computeSelectedFields({
+      const { selectedFields } = await this.computeRecordSelectedFields({
+        requestedFields,
         depth,
-        objectMetadataMapItem: objectMetadataItemWithFieldMaps,
-        objectMetadataMaps,
+        flatObjectMetadata,
+        flatObjectMetadataMaps,
+        flatFieldMetadataMaps,
         authContext,
       });
 
-      const record = await this.commonFindOneQueryRunnerService.execute(
-        { filter, selectedFields },
-        {
-          authContext,
-          objectMetadataMaps,
-          objectMetadataItemWithFieldMaps,
-        },
-        CommonQueryNames.FIND_ONE,
-      );
+      const { results: record } =
+        await this.commonFindOneQueryRunnerService.execute(
+          { filter, selectedFields },
+          {
+            authContext,
+            flatObjectMetadata,
+            flatObjectMetadataMaps,
+            flatFieldMetadataMaps,
+            objectIdByNameSingular,
+          },
+        );
 
-      return this.formatRestResponse(
+      return this.formatRestResponse({
         record,
-        objectMetadataItemWithFieldMaps.nameSingular,
-      );
+        objectNameSingular: flatObjectMetadata.nameSingular,
+        selectedFields,
+      });
     } catch (error) {
-      workspaceQueryRunnerRestApiExceptionHandler(error);
+      return workspaceQueryRunnerRestApiExceptionHandler(error);
     }
   }
 
-  private formatRestResponse(record: ObjectRecord, objectNameSingular: string) {
-    return { data: { [objectNameSingular]: record } };
+  private formatRestResponse({
+    record,
+    objectNameSingular,
+    selectedFields,
+  }: {
+    record: ObjectRecord;
+    objectNameSingular: string;
+    selectedFields: CommonSelectedFields;
+  }) {
+    return {
+      data: {
+        [objectNameSingular]: pickRestResponseFields({
+          record,
+          selectedFields,
+        }),
+      },
+    };
   }
 
   private async parseRequestArgs(request: AuthenticatedRequest) {
@@ -103,6 +87,7 @@ export class RestApiFindOneHandler extends RestApiBaseHandler {
     const depth = parseDepthRestRequest(request);
 
     return {
+      requestedFields: parseFieldsRestRequest(request),
       filter,
       depth,
     };

@@ -1,14 +1,14 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 
+import isEmpty from 'lodash.isempty';
 import { ObjectRecord } from 'twenty-shared/types';
 import { capitalize } from 'twenty-shared/utils';
 
-import { RestApiBaseHandler } from 'src/engine/api/rest/core/interfaces/rest-api-base.handler';
-
+import { ID_ONLY_SELECTED_FIELDS } from 'src/engine/api/common/constants/id-only-selected-fields.constant';
 import { CommonDeleteManyQueryRunnerService } from 'src/engine/api/common/common-query-runners/common-delete-many-query-runner.service';
-import { CommonQueryNames } from 'src/engine/api/common/types/common-query-args.type';
+import { RestApiBaseHandler } from 'src/engine/api/rest/core/handlers/rest-api-base.handler';
 import { parseFilterRestRequest } from 'src/engine/api/rest/input-request-parsers/filter-parser-utils/parse-filter-rest-request.util';
-import { AuthenticatedRequest } from 'src/engine/api/rest/types/authenticated-request';
+import { AuthenticatedRequest } from 'src/engine/api/rest/types/authenticated-request.type';
 import { workspaceQueryRunnerRestApiExceptionHandler } from 'src/engine/api/rest/utils/workspace-query-runner-rest-api-exception-handler.util';
 
 @Injectable()
@@ -25,33 +25,50 @@ export class RestApiDeleteManyHandler extends RestApiBaseHandler {
     };
   }> {
     const { filter } = this.parseRequestArgs(request);
-    const { authContext, objectMetadataItemWithFieldMaps, objectMetadataMaps } =
-      await this.buildCommonOptions(request);
+
+    if (isEmpty(filter)) {
+      throw new BadRequestException(
+        'Filters are mandatory for bulk delete operations. Please provide at least one filter to prevent accidental deletion of all records.',
+      );
+    }
+
+    const {
+      authContext,
+      flatObjectMetadata,
+      flatObjectMetadataMaps,
+      flatFieldMetadataMaps,
+      objectIdByNameSingular,
+    } = await this.buildCommonOptions(request);
 
     try {
-      const records = await this.commonDeleteManyQueryRunnerService.execute(
-        { filter, selectedFields: { id: true } },
-        {
-          authContext,
-          objectMetadataMaps,
-          objectMetadataItemWithFieldMaps,
-        },
-        CommonQueryNames.DELETE_MANY,
-      );
+      const { results: records } =
+        await this.commonDeleteManyQueryRunnerService.execute(
+          { filter, selectedFields: ID_ONLY_SELECTED_FIELDS },
+          {
+            authContext,
+            flatObjectMetadata,
+            flatObjectMetadataMaps,
+            flatFieldMetadataMaps,
+            objectIdByNameSingular,
+          },
+        );
 
-      return this.formatRestResponse(
+      return this.formatRestResponse({
         records,
-        objectMetadataItemWithFieldMaps.namePlural,
-      );
+        objectNamePlural: flatObjectMetadata.namePlural,
+      });
     } catch (error) {
       return workspaceQueryRunnerRestApiExceptionHandler(error);
     }
   }
 
-  private formatRestResponse(
-    records: ObjectRecord[],
-    objectNamePlural: string,
-  ) {
+  private formatRestResponse({
+    records,
+    objectNamePlural,
+  }: {
+    records: ObjectRecord[];
+    objectNamePlural: string;
+  }) {
     return {
       data: {
         [`delete${capitalize(objectNamePlural)}`]: records,

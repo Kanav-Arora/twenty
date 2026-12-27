@@ -1,6 +1,6 @@
 import { type WorkflowRunFlow } from '@/workflow/types/Workflow';
 import { StepStatus, TRIGGER_STEP_ID } from 'twenty-shared/workflow';
-import { getWorkflowRunStepContext } from '../getWorkflowRunStepContext';
+import { getWorkflowRunStepContext } from '@/workflow/workflow-steps/utils/getWorkflowRunStepContext';
 
 const mockFlow = {
   trigger: {
@@ -17,13 +17,12 @@ const mockFlow = {
       valid: true,
       settings: {
         input: {
-          serverlessFunctionId: '',
-          serverlessFunctionInput: {},
-          serverlessFunctionVersion: '',
+          logicFunctionId: '',
+          logicFunctionInput: {},
         },
         outputSchema: {},
         errorHandlingOptions: {
-          retryOnFailure: { value: false },
+          retryOnFailure: { value: 0 },
           continueOnFailure: { value: false },
         },
       },
@@ -36,13 +35,12 @@ const mockFlow = {
       valid: true,
       settings: {
         input: {
-          serverlessFunctionId: '',
-          serverlessFunctionInput: {},
-          serverlessFunctionVersion: '',
+          logicFunctionId: '',
+          logicFunctionInput: {},
         },
         outputSchema: {},
         errorHandlingOptions: {
-          retryOnFailure: { value: false },
+          retryOnFailure: { value: 0 },
           continueOnFailure: { value: false },
         },
       },
@@ -139,13 +137,12 @@ describe('getWorkflowRunStepContext', () => {
           valid: true,
           settings: {
             input: {
-              serverlessFunctionId: '',
-              serverlessFunctionInput: {},
-              serverlessFunctionVersion: '',
+              logicFunctionId: '',
+              logicFunctionInput: {},
             },
             outputSchema: {},
             errorHandlingOptions: {
-              retryOnFailure: { value: false },
+              retryOnFailure: { value: 0 },
               continueOnFailure: { value: false },
             },
           },
@@ -163,7 +160,7 @@ describe('getWorkflowRunStepContext', () => {
             },
             outputSchema: {},
             errorHandlingOptions: {
-              retryOnFailure: { value: false },
+              retryOnFailure: { value: 0 },
               continueOnFailure: { value: false },
             },
           },
@@ -176,13 +173,12 @@ describe('getWorkflowRunStepContext', () => {
           valid: true,
           settings: {
             input: {
-              serverlessFunctionId: '',
-              serverlessFunctionInput: {},
-              serverlessFunctionVersion: '',
+              logicFunctionId: '',
+              logicFunctionInput: {},
             },
             outputSchema: {},
             errorHandlingOptions: {
-              retryOnFailure: { value: false },
+              retryOnFailure: { value: 0 },
               continueOnFailure: { value: false },
             },
           },

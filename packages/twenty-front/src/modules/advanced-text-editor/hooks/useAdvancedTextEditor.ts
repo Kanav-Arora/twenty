@@ -1,35 +1,35 @@
-import { ResizableImage } from '@/advanced-text-editor/extensions/resizable-image/ResizableImage';
-import { UploadImageExtension } from '@/advanced-text-editor/extensions/resizable-image/UploadImageExtension';
-import { getInitialAdvancedTextEditorContent } from '@/workflow/workflow-variables/utils/getInitialAdvancedTextEditorContent';
-import { VariableTag } from '@/workflow/workflow-variables/utils/variableTag';
-import { Bold } from '@tiptap/extension-bold';
-import { Document } from '@tiptap/extension-document';
-import { HardBreak } from '@tiptap/extension-hard-break';
-import { Heading } from '@tiptap/extension-heading';
-import { Italic } from '@tiptap/extension-italic';
-import { Link } from '@tiptap/extension-link';
-import { Paragraph } from '@tiptap/extension-paragraph';
-import { Strike } from '@tiptap/extension-strike';
-import { Text } from '@tiptap/extension-text';
-import { Underline } from '@tiptap/extension-underline';
-import { Dropcursor, Placeholder, UndoRedo } from '@tiptap/extensions';
-import { type Editor, useEditor } from '@tiptap/react';
+import { type AdvancedTextEditorProfile } from '@/advanced-text-editor/types/AdvancedTextEditorProfile';
+import { type UploadErrorHandler } from '@/advanced-text-editor/types/UploadErrorHandler';
+import { type UploadedFile } from '@/advanced-text-editor/types/UploadedFile';
+import { type UploadedImage } from '@/advanced-text-editor/types/UploadedImage';
+import { buildAdvancedTextEditorExtensions } from '@/advanced-text-editor/utils/buildAdvancedTextEditorExtensions';
+import { deserializeAdvancedTextEditorDocument } from '@/advanced-text-editor/utils/deserializeAdvancedTextEditorDocument';
+import { type Content } from '@tiptap/core';
+import { type PlaceholderOptions } from '@tiptap/extensions/placeholder';
+import { type Editor, type EditorOptions, useEditor } from '@tiptap/react';
 import { type DependencyList, useMemo } from 'react';
 import { isDefined } from 'twenty-shared/utils';
 
 type UseAdvancedTextEditorProps = {
-  placeholder: string | undefined;
+  profile: AdvancedTextEditorProfile;
+  placeholder: PlaceholderOptions['placeholder'] | undefined;
   readonly: boolean | undefined;
   defaultValue: string | undefined | null;
   onUpdate: (editor: Editor) => void;
   onFocus?: (editor: Editor) => void;
   onBlur?: (editor: Editor) => void;
-  onImageUpload?: (file: File) => Promise<string>;
-  onImageUploadError?: (error: Error, file: File) => void;
+  onImageUpload?: (file: File) => Promise<UploadedImage>;
+  onImageUploadError?: UploadErrorHandler;
+  onFileUpload?: (file: File) => Promise<UploadedFile>;
+  onFileUploadError?: UploadErrorHandler;
+  content?: Content;
+  editorProps?: EditorOptions['editorProps'];
+  autofocus?: EditorOptions['autofocus'];
 };
 
 export const useAdvancedTextEditor = (
   {
+    profile,
     placeholder,
     readonly,
     defaultValue,
@@ -38,49 +38,59 @@ export const useAdvancedTextEditor = (
     onBlur,
     onImageUpload,
     onImageUploadError,
+    onFileUpload,
+    onFileUploadError,
+    content,
+    editorProps,
+    autofocus = false,
   }: UseAdvancedTextEditorProps,
   dependencies?: DependencyList,
 ) => {
   const extensions = useMemo(
-    () => [
-      Document,
-      Paragraph,
-      Text,
-      Placeholder.configure({
+    () =>
+      buildAdvancedTextEditorExtensions({
+        profile,
+        context: {
+          onImageUpload,
+          onImageUploadError,
+          onFileUpload,
+          onFileUploadError,
+        },
         placeholder,
+        readonly,
       }),
-      VariableTag,
-      HardBreak.configure({
-        keepMarks: false,
-      }),
-      UndoRedo,
-      Bold,
-      Italic,
-      Strike,
-      Underline,
-      Heading.configure({
-        levels: [1, 2, 3],
-      }),
-      Link.configure({
-        openOnClick: false,
-      }),
-      ResizableImage,
-      Dropcursor,
-      UploadImageExtension.configure({
-        onImageUpload,
-        onImageUploadError,
-      }),
+    [
+      profile,
+      placeholder,
+      onImageUpload,
+      onImageUploadError,
+      onFileUpload,
+      onFileUploadError,
+      readonly,
     ],
-    [placeholder, onImageUpload, onImageUploadError],
   );
+
+  const getEditorContent = (): Content | undefined => {
+    if (isDefined(content)) {
+      return content;
+    }
+
+    if (!isDefined(defaultValue)) {
+      return undefined;
+    }
+
+    return deserializeAdvancedTextEditorDocument({
+      serializedDocument: defaultValue,
+      parseLegacyDocument: profile.parseLegacyDocument,
+    });
+  };
 
   const editor = useEditor(
     {
       extensions,
-      content: isDefined(defaultValue)
-        ? getInitialAdvancedTextEditorContent(defaultValue)
-        : undefined,
+      content: getEditorContent(),
       editable: !readonly,
+      autofocus,
       onUpdate: ({ editor }) => {
         onUpdate(editor);
       },
@@ -93,6 +103,7 @@ export const useAdvancedTextEditor = (
       editorProps: {
         scrollThreshold: 60,
         scrollMargin: 60,
+        ...editorProps,
       },
       injectCSS: false,
     },

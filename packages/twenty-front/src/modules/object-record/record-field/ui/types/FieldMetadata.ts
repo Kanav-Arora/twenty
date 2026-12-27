@@ -5,17 +5,22 @@ import { type CurrencyCode } from 'twenty-shared/constants';
 import {
   ConnectedAccountProvider,
   type AllowedAddressSubField,
+  type AvatarMetadata,
+  type FieldMetadataCategoriesSettings,
   type FieldMetadataMultiItemSettings,
+  type FileCategory,
 } from 'twenty-shared/types';
 import { type ThemeColor } from 'twenty-ui/theme';
 import { z } from 'zod';
 import { type RelationType } from '~/generated-metadata/graphql';
+import { doNotTranslate } from 'twenty-shared/i18n';
 
 type BaseFieldMetadata = {
+  description?: string | null;
   fieldName: string;
   objectMetadataNameSingular?: string;
-  isCustom?: boolean;
-  isUIReadOnly?: boolean;
+  applicationId?: string | null;
+  isUIEditable?: boolean;
 };
 
 export type FieldUuidMetadata = BaseFieldMetadata & {
@@ -91,6 +96,7 @@ export type FieldCurrencyMetadata = BaseFieldMetadata & {
   isPositive?: boolean;
   settings?: {
     format: FieldCurrencyFormat | null;
+    decimals?: number;
   };
 };
 
@@ -99,13 +105,20 @@ export type FieldFullNameMetadata = BaseFieldMetadata & {
   settings?: null;
 };
 
+export type FieldAvatarMetadata = BaseFieldMetadata & {
+  settings?: FieldMetadataMultiItemSettings | null;
+};
+
 export type FieldEmailMetadata = BaseFieldMetadata & {
   placeHolder: string;
   settings?: null;
 };
 
+export type FieldCategoriesMetadataSettings = FieldMetadataMultiItemSettings &
+  FieldMetadataCategoriesSettings;
+
 export type FieldEmailsMetadata = BaseFieldMetadata & {
-  settings?: FieldMetadataMultiItemSettings | null;
+  settings?: FieldCategoriesMetadataSettings | null;
 };
 
 export type FieldPhoneMetadata = BaseFieldMetadata & {
@@ -129,10 +142,6 @@ export type FieldRawJsonMetadata = BaseFieldMetadata & {
   settings?: null;
 };
 
-export type FieldRichTextV2Metadata = BaseFieldMetadata & {
-  settings?: null;
-};
-
 export type FieldRichTextMetadata = BaseFieldMetadata & {
   settings?: null;
 };
@@ -140,6 +149,15 @@ export type FieldRichTextMetadata = BaseFieldMetadata & {
 export type FieldPositionMetadata = BaseFieldMetadata & {
   settings?: null;
 };
+
+export type FieldRelationMetadataSettings = {
+  relationType?: RelationType;
+  // Join column name for the foreign key (e.g., "petId" for a "pet" relation)
+  joinColumnName?: string | null;
+  // Points to the target field on the junction object
+  // For MORPH_RELATION fields, morphRelations already contains all targets
+  junctionTargetFieldId?: string;
+} | null;
 
 // for later: refactor this in order to directly use relation without mapping
 export type FieldRelationMetadata = BaseFieldMetadata & {
@@ -150,24 +168,32 @@ export type FieldRelationMetadata = BaseFieldMetadata & {
   relationType?: RelationType;
   targetFieldMetadataName?: string;
   useEditButton?: boolean;
-  settings?: null;
+  settings?: FieldRelationMetadataSettings;
 };
 
 export type FieldMorphRelationMetadata = BaseFieldMetadata & {
   morphRelations: FieldMetadataItemRelation[];
   relationType: RelationType;
   useEditButton?: boolean;
-  settings?: null;
+  settings?: FieldRelationMetadataSettings;
+};
+
+type FieldSelectMetadataOption = {
+  label: string;
+  color: ThemeColor;
+  value: string;
+  description?: string | null;
+  isActive?: boolean;
 };
 
 export type FieldSelectMetadata = BaseFieldMetadata & {
-  options: { label: string; color: ThemeColor; value: string }[];
+  options: FieldSelectMetadataOption[];
   isNullable: boolean;
   settings?: null;
 };
 
 export type FieldMultiSelectMetadata = BaseFieldMetadata & {
-  options: { label: string; color: ThemeColor; value: string }[];
+  options: FieldSelectMetadataOption[];
   settings?: null;
 };
 
@@ -181,20 +207,26 @@ export type FieldArrayMetadata = BaseFieldMetadata & {
 };
 
 export type FieldPhonesMetadata = BaseFieldMetadata & {
-  settings?: FieldMetadataMultiItemSettings | null;
+  settings?: FieldCategoriesMetadataSettings | null;
 };
 
 export type FieldTsVectorMetadata = BaseFieldMetadata & {
   settings?: null;
 };
 
+export type FieldFilesMetadata = BaseFieldMetadata & {
+  settings?: FieldMetadataMultiItemSettings | null;
+};
+
 export type FieldMetadata =
+  | FieldAvatarMetadata
   | FieldBooleanMetadata
   | FieldCurrencyMetadata
   | FieldDateTimeMetadata
   | FieldDateMetadata
   | FieldEmailMetadata
   | FieldEmailsMetadata
+  | FieldFilesMetadata
   | FieldFullNameMetadata
   | FieldLinkMetadata
   | FieldLinksMetadata
@@ -212,7 +244,7 @@ export type FieldMetadata =
   | FieldActorMetadata
   | FieldArrayMetadata
   | FieldTsVectorMetadata
-  | FieldRichTextV2Metadata
+  | FieldRawJsonMetadata
   | FieldRichTextMetadata;
 
 export type FieldTextValue = string;
@@ -225,11 +257,20 @@ export type FieldBooleanValue = boolean;
 export type FieldEmailsValue = {
   primaryEmail: string;
   additionalEmails: string[] | null;
+  categories?: Record<string, string> | null;
 };
 export type FieldLinksValue = {
   primaryLinkLabel: string | null;
   primaryLinkUrl: string | null;
   secondaryLinks?: { label: string | null; url: string | null }[] | null;
+};
+export type FormFieldLinksValue = {
+  primaryLinkLabel: string | null;
+  primaryLinkUrl: string | null;
+  secondaryLinks?:
+    | { label: string | null; url: string | null }[]
+    | string
+    | null;
 };
 
 export const fieldMetadataCurrencyFormat = ['short', 'full'] as const;
@@ -243,8 +284,9 @@ export type FormFieldCurrencyValue = {
   amountMicros: number | string | null;
 };
 export type FieldFullNameValue = { firstName: string; lastName: string };
+export type FieldAvatarValue = AvatarMetadata;
 export type FieldAddressValue = {
-  addressStreet1: string;
+  addressStreet1: string | null;
   addressStreet2: string | null;
   addressCity: string | null;
   addressState: string | null;
@@ -264,18 +306,31 @@ export type FieldRelationValue<
   T extends FieldRelationToOneValue | FieldRelationFromManyValue,
 > = T;
 
+export type FieldMorphRelationManyToOneValue = {
+  objectNameSingular: string;
+  objectNamePlural: string;
+  value?: ObjectRecord;
+  foreignKeyFieldValue: string;
+} | null;
+
+export type FieldMorphRelationOneToManyValue = {
+  objectNameSingular: string;
+  objectNamePlural: string;
+  value: ObjectRecord[];
+}[];
+
 export type Json = ZodHelperLiteral | { [key: string]: Json } | Json[];
 export type FieldJsonValue = Record<string, Json> | Json[] | null;
 
-export type FieldRichTextV2Value = {
-  blocknote: string | null;
-  markdown: string | null;
+export type FieldRichTextValue = {
+  tiptap?: string | null;
+  markdown?: string | null;
+  blocknote?: string | null;
+  files?: FieldFilesValue[] | null;
 };
 
-export type FieldRichTextValue = null | string;
-
 const FieldActorSourceSchema = z.union([
-  z.literal('API'),
+  z.literal(doNotTranslate('API')),
   z.literal('IMPORT'),
   z.literal('EMAIL'),
   z.literal('CALENDAR'),
@@ -284,6 +339,7 @@ const FieldActorSourceSchema = z.union([
   z.literal('WORKFLOW'),
   z.literal('WEBHOOK'),
   z.literal('AGENT'),
+  z.literal('APPLICATION'),
 ]);
 
 export const FieldActorValueSchema = z.object({
@@ -292,7 +348,9 @@ export const FieldActorValueSchema = z.object({
   name: z.string(),
   context: z
     .object({
-      provider: z.enum(ConnectedAccountProvider).optional(),
+      // GraphQL ActorContext returns provider: null for MANUAL/SYSTEM/… actors
+      provider: z.enum(ConnectedAccountProvider).nullish(),
+      applicationId: z.string().nullish(),
     })
     .nullable(),
 });
@@ -309,11 +367,29 @@ export type PhoneRecord = {
   number: string;
   callingCode: string;
   countryCode: string;
+  category?: string | null;
+};
+
+export type PhoneRecordNullable = {
+  number: string | null;
+  callingCode: string | null;
+  countryCode: string | null;
+  category?: string | null;
 };
 
 export type FieldPhonesValue = {
-  primaryPhoneNumber: string;
-  primaryPhoneCountryCode: string;
-  primaryPhoneCallingCode?: string;
-  additionalPhones?: PhoneRecord[] | null;
+  primaryPhoneNumber: string | null;
+  primaryPhoneCountryCode: string | null;
+  primaryPhoneCallingCode?: string | null;
+  primaryPhoneCategory?: string | null;
+  additionalPhones?: PhoneRecordNullable[] | null;
+};
+
+export type FieldFilesValue = {
+  fileId: string;
+  label: string;
+  extension?: string;
+  url?: string;
+  fileCategory?: FileCategory;
+  isDeleted?: boolean;
 };

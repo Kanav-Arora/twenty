@@ -1,63 +1,41 @@
-import { recordIndexOpenRecordInState } from '@/object-record/record-index/states/recordIndexOpenRecordInState';
-import { useSetRecoilComponentState } from '@/ui/utilities/state/component-state/hooks/useSetRecoilComponentState';
+import { useSetAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentState';
 import { useUpdateCurrentView } from '@/views/hooks/useUpdateCurrentView';
-import { type GraphQLView } from '@/views/types/GraphQLView';
-import { type ViewOpenRecordInType } from '@/views/types/ViewOpenRecordInType';
 import { viewPickerInputNameComponentState } from '@/views/view-picker/states/viewPickerInputNameComponentState';
 import { viewPickerSelectedIconComponentState } from '@/views/view-picker/states/viewPickerSelectedIconComponentState';
 import { useCallback } from 'react';
-import { useSetRecoilState } from 'recoil';
 
 export const useUpdateObjectViewOptions = () => {
-  const setRecordIndexOpenRecordIn = useSetRecoilState(
-    recordIndexOpenRecordInState,
-  );
-
-  const setRecordIndexViewName = useSetRecoilComponentState(
+  const setViewPickerInputName = useSetAtomComponentState(
     viewPickerInputNameComponentState,
   );
 
-  const setRecordIndexViewIcon = useSetRecoilComponentState(
+  const setViewPickerSelectedIcon = useSetAtomComponentState(
     viewPickerSelectedIconComponentState,
   );
 
   const { updateCurrentView } = useUpdateCurrentView();
 
-  const setAndPersistOpenRecordIn = useCallback(
-    (openRecordIn: ViewOpenRecordInType, view: GraphQLView | undefined) => {
-      if (!view) return;
-      setRecordIndexOpenRecordIn(openRecordIn);
-      updateCurrentView({
-        openRecordIn,
-      });
-    },
-    [setRecordIndexOpenRecordIn, updateCurrentView],
-  );
-
   const setAndPersistViewName = useCallback(
-    (viewName: string, view: GraphQLView | undefined) => {
-      if (!view) return;
-      setRecordIndexViewName(viewName);
+    (viewName: string) => {
+      setViewPickerInputName(viewName);
       updateCurrentView({
         name: viewName,
       });
     },
-    [setRecordIndexViewName, updateCurrentView],
+    [setViewPickerInputName, updateCurrentView],
   );
 
   const setAndPersistViewIcon = useCallback(
-    (viewIcon: string, view: GraphQLView | undefined) => {
-      if (!view) return;
-      setRecordIndexViewIcon(viewIcon);
+    (viewIcon: string) => {
+      setViewPickerSelectedIcon(viewIcon);
       updateCurrentView({
         icon: viewIcon,
       });
     },
-    [setRecordIndexViewIcon, updateCurrentView],
+    [setViewPickerSelectedIcon, updateCurrentView],
   );
 
   return {
-    setAndPersistOpenRecordIn,
     setAndPersistViewName,
     setAndPersistViewIcon,
   };

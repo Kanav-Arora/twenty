@@ -1,15 +1,28 @@
-import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
-import { ApolloError } from '@apollo/client';
-import { plural, t } from '@lingui/core/macro';
+import { useApolloAdminClient } from '@/settings/admin-panel/apollo/hooks/useApolloAdminClient';
+import { CombinedGraphQLErrors } from '@apollo/client/errors';
+import { useMutation } from '@apollo/client/react';
+import { plural } from '@lingui/core/macro';
 import { useState } from 'react';
 import { isDefined } from 'twenty-shared/utils';
-import { useRetryJobsMutation } from '~/generated-metadata/graphql';
+import { useToast } from 'twenty-ui/components/feedback';
+import { RetryJobsDocument } from '~/generated-admin/graphql';
 import { getErrorMessageFromApolloError } from '~/utils/get-error-message-from-apollo-error.util';
+import { useLingui } from '@lingui/react/macro';
 
-export const useRetryJobs = (queueName: string, onSuccess?: () => void) => {
-  const { enqueueSuccessSnackBar, enqueueErrorSnackBar } = useSnackBar();
+export const useRetryJobs = ({
+  queueName,
+  onSuccess,
+}: {
+  queueName: string;
+  onSuccess?: () => void;
+}) => {
+  const { t } = useLingui();
+  const apolloAdminClient = useApolloAdminClient();
+  const { enqueueToast } = useToast();
   const [isRetrying, setIsRetrying] = useState(false);
-  const [retryJobsMutation] = useRetryJobsMutation();
+  const [retryJobsMutation] = useMutation(RetryJobsDocument, {
+    client: apolloAdminClient,
+  });
 
   const retryJobs = async (jobIds: string[]) => {
     setIsRetrying(true);
@@ -29,26 +42,30 @@ export const useRetryJobs = (queueName: string, onSuccess?: () => void) => {
         const failedResults = results.filter((r) => !r.success);
 
         if (retriedCount === -1) {
-          enqueueSuccessSnackBar({
-            message: t`All failed jobs have been retried`,
+          enqueueToast({
+            status: 'success',
+            children: t`All failed jobs have been retried`,
           });
         } else if (retriedCount > 0) {
           if (failedResults.length > 0) {
-            enqueueSuccessSnackBar({
-              message: plural(retriedCount, {
+            enqueueToast({
+              status: 'success',
+              children: plural(retriedCount, {
                 one: `Successfully retried ${retriedCount} job`,
                 other: `Successfully retried ${retriedCount} jobs`,
               }),
             });
-            enqueueErrorSnackBar({
-              message: plural(failedResults.length, {
-                one: `${failedResults.length} job could not be retried`,
-                other: `${failedResults.length} jobs could not be retried`,
+            enqueueToast({
+              status: 'error',
+              children: plural(failedResults.length, {
+                one: `# job could not be retried`,
+                other: `# jobs could not be retried`,
               }),
             });
           } else {
-            enqueueSuccessSnackBar({
-              message: plural(retriedCount, {
+            enqueueToast({
+              status: 'success',
+              children: plural(retriedCount, {
                 one: `Successfully retried ${retriedCount} job`,
                 other: `Successfully retried ${retriedCount} jobs`,
               }),
@@ -61,19 +78,20 @@ export const useRetryJobs = (queueName: string, onSuccess?: () => void) => {
           const errorDetails =
             errorMessages.length > 0 ? `: ${errorMessages[0]}` : '';
 
-          enqueueErrorSnackBar({
-            message: t`No jobs were retried${errorDetails}`,
+          enqueueToast({
+            status: 'error',
+            children: t`No jobs were retried${errorDetails}`,
           });
         }
 
         onSuccess?.();
       }
     } catch (error) {
-      enqueueErrorSnackBar({
-        message:
-          error instanceof ApolloError
-            ? getErrorMessageFromApolloError(error)
-            : t`Failed to retry jobs. Please try again later.`,
+      enqueueToast({
+        status: 'error',
+        children: CombinedGraphQLErrors.is(error)
+          ? getErrorMessageFromApolloError(error)
+          : t`Failed to retry jobs. Please try again later.`,
       });
     } finally {
       setIsRetrying(false);

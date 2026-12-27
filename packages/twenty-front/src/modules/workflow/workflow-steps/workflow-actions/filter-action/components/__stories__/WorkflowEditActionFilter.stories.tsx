@@ -1,15 +1,16 @@
 import { type WorkflowFilterAction } from '@/workflow/types/Workflow';
-import { type Meta, type StoryObj } from '@storybook/react';
-import { fn } from '@storybook/test';
+import { WorkflowEditActionFilter } from '@/workflow/workflow-steps/workflow-actions/filter-action/components/WorkflowEditActionFilter';
+import { type Meta, type StoryObj } from '@storybook/react-vite';
+import { fn } from 'storybook/test';
 import { StepLogicalOperator, ViewFilterOperand } from 'twenty-shared/types';
 import { ComponentDecorator } from 'twenty-ui/testing';
-import { I18nFrontDecorator } from '~/testing/decorators/I18nFrontDecorator';
+import { ToastDecorator } from '~/testing/decorators/ToastDecorator';
 import { WorkflowStepActionDrawerDecorator } from '~/testing/decorators/WorkflowStepActionDrawerDecorator';
 import { WorkflowStepDecorator } from '~/testing/decorators/WorkflowStepDecorator';
 import { WorkspaceDecorator } from '~/testing/decorators/WorkspaceDecorator';
 import { graphqlMocks } from '~/testing/graphqlMocks';
 import { getWorkflowNodeIdMock } from '~/testing/mock-data/workflow';
-import { WorkflowEditActionFilter } from '../WorkflowEditActionFilter';
+import { MemoryRouterDecorator } from '~/testing/decorators/MemoryRouterDecorator';
 
 const DEFAULT_ACTION: WorkflowFilterAction = {
   id: getWorkflowNodeIdMock(),
@@ -24,7 +25,7 @@ const DEFAULT_ACTION: WorkflowFilterAction = {
     outputSchema: {},
     errorHandlingOptions: {
       retryOnFailure: {
-        value: false,
+        value: 0,
       },
       continueOnFailure: {
         value: false,
@@ -50,7 +51,7 @@ const CONFIGURED_ACTION: WorkflowFilterAction = {
         {
           id: 'filter-1',
           stepFilterGroupId: 'filter-group-1',
-          stepOutputKey: 'company.name',
+          stepOutputKey: '{{company.name}}',
           operand: ViewFilterOperand.CONTAINS,
           value: 'Acme',
           type: 'string',
@@ -60,7 +61,7 @@ const CONFIGURED_ACTION: WorkflowFilterAction = {
     outputSchema: {},
     errorHandlingOptions: {
       retryOnFailure: {
-        value: false,
+        value: 0,
       },
       continueOnFailure: {
         value: false,
@@ -86,8 +87,9 @@ const meta: Meta<typeof WorkflowEditActionFilter> = {
     WorkflowStepActionDrawerDecorator,
     WorkflowStepDecorator,
     ComponentDecorator,
+    MemoryRouterDecorator,
     WorkspaceDecorator,
-    I18nFrontDecorator,
+    ToastDecorator,
   ],
 };
 

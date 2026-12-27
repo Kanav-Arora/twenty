@@ -1,28 +1,22 @@
-import { useContext } from 'react';
+import { useCallback, useContext } from 'react';
 
-import { useActivityTargetObjectRecords } from '@/activities/hooks/useActivityTargetObjectRecords';
-import { useUpdateActivityTargetFromCell } from '@/activities/inline-cell/hooks/useUpdateActivityTargetFromCell';
-import { type NoteTarget } from '@/activities/types/NoteTarget';
-import { type TaskTarget } from '@/activities/types/TaskTarget';
 import { useObjectMetadataItem } from '@/object-metadata/hooks/useObjectMetadataItem';
-import { CoreObjectNameSingular } from '@/object-metadata/types/CoreObjectNameSingular';
+import { useObjectMetadataItems } from '@/object-metadata/hooks/useObjectMetadataItems';
+import { getFieldMetadataItemById } from '@/object-metadata/utils/getFieldMetadataItemById';
 import { FieldContext } from '@/object-record/record-field/ui/contexts/FieldContext';
 import { FieldInputEventContext } from '@/object-record/record-field/ui/contexts/FieldInputEventContext';
-import { useRelationField } from '@/object-record/record-field/ui/meta-types/hooks/useRelationField';
-import { useAddNewRecordAndOpenRightDrawer } from '@/object-record/record-field/ui/meta-types/input/hooks/useAddNewRecordAndOpenRightDrawer';
+import { useCreateJunctionRecordWithNestedTarget } from '@/object-record/record-field/ui/hooks/useCreateJunctionRecordWithNestedTarget';
+import { useUpdateJunctionRelationFromCell } from '@/object-record/record-field/ui/hooks/useUpdateJunctionRelationFromCell';
+import { useAddNewRecordAndOpenSidePanel } from '@/object-record/record-field/ui/meta-types/input/hooks/useAddNewRecordAndOpenSidePanel';
+import { FieldInputDropdown } from '@/object-record/record-field/ui/meta-types/input/components/FieldInputDropdown';
 import { useUpdateRelationOneToManyFieldInput } from '@/object-record/record-field/ui/meta-types/input/hooks/useUpdateRelationOneToManyFieldInput';
 import { RecordFieldComponentInstanceContext } from '@/object-record/record-field/ui/states/contexts/RecordFieldComponentInstanceContext';
-import { recordFieldInputLayoutDirectionComponentState } from '@/object-record/record-field/ui/states/recordFieldInputLayoutDirectionComponentState';
 import { type FieldDefinition } from '@/object-record/record-field/ui/types/FieldDefinition';
 import { type FieldRelationMetadata } from '@/object-record/record-field/ui/types/FieldMetadata';
 import { MultipleRecordPicker } from '@/object-record/record-picker/multiple-record-picker/components/MultipleRecordPicker';
-import { useMultipleRecordPickerPerformSearch } from '@/object-record/record-picker/multiple-record-picker/hooks/useMultipleRecordPickerPerformSearch';
-import { multipleRecordPickerPickableMorphItemsComponentState } from '@/object-record/record-picker/multiple-record-picker/states/multipleRecordPickerPickableMorphItemsComponentState';
 import { useAvailableComponentInstanceIdOrThrow } from '@/ui/utilities/state/component-state/hooks/useAvailableComponentInstanceIdOrThrow';
-import { useRecoilComponentCallbackState } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentCallbackState';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
-import { useRecoilCallback } from 'recoil';
-import { isDefined } from 'twenty-shared/utils';
+import { CustomError, isDefined } from 'twenty-shared/utils';
+import { doNotTranslate } from 'twenty-shared/i18n';
 
 export const RelationOneToManyFieldInput = () => {
   const { fieldDefinition, recordId } = useContext(FieldContext);
@@ -33,36 +27,34 @@ export const RelationOneToManyFieldInput = () => {
   const { onSubmit } = useContext(FieldInputEventContext);
 
   const { updateRelation } = useUpdateRelationOneToManyFieldInput();
-  const fieldName = fieldDefinition.metadata.fieldName;
-  const objectMetadataNameSingular =
-    fieldDefinition.metadata.objectMetadataNameSingular;
-
-  const { updateActivityTargetFromCell } = useUpdateActivityTargetFromCell({
-    activityObjectNameSingular: objectMetadataNameSingular as
-      | CoreObjectNameSingular.Note
-      | CoreObjectNameSingular.Task,
-    activityId: recordId,
+  const { objectMetadataItems } = useObjectMetadataItems();
+  const { fieldMetadataItem, objectMetadataItem } = getFieldMetadataItemById({
+    fieldMetadataId: fieldDefinition.fieldMetadataId,
+    objectMetadataItems,
   });
-
-  const { fieldValue } = useRelationField();
-
+  if (!isDefined(fieldMetadataItem) || !isDefined(objectMetadataItem)) {
+    throw new CustomError(
+      doNotTranslate('Field metadata item or object metadata item not found'),
+      'FIELD_METADATA_ITEM_OR_OBJECT_METADATA_ITEM_NOT_FOUND',
+    );
+  }
   const handleSubmit = () => {
     onSubmit?.({ skipPersist: true });
   };
 
-  const isRelationFromActivityTargets =
-    (fieldName === 'noteTargets' &&
-      objectMetadataNameSingular === CoreObjectNameSingular.Note) ||
-    (fieldName === 'taskTargets' &&
-      objectMetadataNameSingular === CoreObjectNameSingular.Task);
-
-  const { activityTargetObjectRecords } = useActivityTargetObjectRecords(
-    recordId,
-    fieldValue as NoteTarget[] | TaskTarget[],
-  );
-
   const relationFieldDefinition =
     fieldDefinition as FieldDefinition<FieldRelationMetadata>;
+
+  const { updateJunctionRelationFromCell, junctionConfig } =
+    useUpdateJunctionRelationFromCell({
+      fieldMetadataItem,
+      fieldDefinition: relationFieldDefinition,
+      recordId,
+    });
+
+  const isJunctionRelation = junctionConfig?.isValid;
+  const isInvalidJunctionRelation =
+    isDefined(junctionConfig) && !junctionConfig.isValid;
 
   const { objectMetadataItem: relationObjectMetadataItem } =
     useObjectMetadataItem({
@@ -73,93 +65,96 @@ export const RelationOneToManyFieldInput = () => {
   const relationFieldMetadataItem = relationObjectMetadataItem.fields.find(
     ({ id }) => id === relationFieldDefinition.metadata.relationFieldMetadataId,
   );
-
-  const { createNewRecordAndOpenRightDrawer } =
-    useAddNewRecordAndOpenRightDrawer({
-      relationObjectMetadataNameSingular:
-        relationFieldDefinition.metadata.relationObjectMetadataNameSingular,
-      relationObjectMetadataItem,
-      relationFieldMetadataItem,
-      recordId,
-    });
-
-  const layoutDirection = useRecoilComponentValue(
-    recordFieldInputLayoutDirectionComponentState,
-  );
-
-  const multipleRecordPickerPickableMorphItemsCallbackState =
-    useRecoilComponentCallbackState(
-      multipleRecordPickerPickableMorphItemsComponentState,
-      instanceId,
+  if (!relationFieldMetadataItem) {
+    throw new CustomError(
+      doNotTranslate('Relation field metadata item not found'),
+      'RELATION_FIELD_METADATA_ITEM_NOT_FOUND',
     );
-  const { performSearch: multipleRecordPickerPerformSearch } =
-    useMultipleRecordPickerPerformSearch();
+  }
 
-  const handleCreateNew = useRecoilCallback(
-    ({ snapshot, set }) =>
-      async (searchInput?: string) => {
-        const newRecordId =
-          await createNewRecordAndOpenRightDrawer?.(searchInput);
+  const { createNewRecordAndOpenSidePanel } = useAddNewRecordAndOpenSidePanel({
+    fieldMetadataItem,
+    objectMetadataItem,
+    relationObjectMetadataNameSingular:
+      relationFieldDefinition.metadata.relationObjectMetadataNameSingular,
+    relationObjectMetadataItem,
+    relationFieldMetadataItem,
+    recordId,
+  });
 
-        if (!isDefined(newRecordId)) {
-          return;
-        }
+  const {
+    createJunctionRecordWithNestedTarget,
+    isCreatePending: isCreatingJunctionRecord,
+  } = useCreateJunctionRecordWithNestedTarget({
+    sourceRecordId: recordId,
+    sourceFieldName: relationFieldDefinition.metadata.fieldName,
+    sourceObjectMetadataItem: objectMetadataItem,
+    junctionConfig: isJunctionRelation ? junctionConfig : undefined,
+  });
 
-        const multipleRecordPickerPickableMorphItems = snapshot
-          .getLoadable(multipleRecordPickerPickableMorphItemsCallbackState)
-          .getValue();
+  const handleCreateNew = useCallback(
+    async ({
+      searchInput,
+      objectMetadataItemId,
+    }: {
+      searchInput?: string;
+      objectMetadataItemId: string;
+    }) => {
+      if (isJunctionRelation) {
+        return createJunctionRecordWithNestedTarget({
+          searchInput,
+          targetObjectMetadataItemId: objectMetadataItemId,
+        });
+      }
 
-        const newMorphItems = multipleRecordPickerPickableMorphItems.concat({
+      const newRecordId = await createNewRecordAndOpenSidePanel?.(searchInput);
+
+      if (isDefined(newRecordId)) {
+        return {
           recordId: newRecordId,
-          objectMetadataId: relationObjectMetadataItem.id,
+          objectMetadataId: objectMetadataItemId,
           isSelected: true,
           isMatchingSearchFilter: true,
-        });
+        };
+      }
 
-        set(multipleRecordPickerPickableMorphItemsCallbackState, newMorphItems);
-
-        multipleRecordPickerPerformSearch({
-          multipleRecordPickerInstanceId: instanceId,
-          forceSearchFilter: searchInput,
-          forceSearchableObjectMetadataItems: [relationObjectMetadataItem],
-          forcePickableMorphItems: newMorphItems,
-        });
-      },
+      return undefined;
+    },
     [
-      createNewRecordAndOpenRightDrawer,
-      relationObjectMetadataItem,
-      instanceId,
-      multipleRecordPickerPickableMorphItemsCallbackState,
-      multipleRecordPickerPerformSearch,
+      createNewRecordAndOpenSidePanel,
+      createJunctionRecordWithNestedTarget,
+      isJunctionRelation,
     ],
   );
 
-  const canCreateNew = !isRelationFromActivityTargets;
+  if (isInvalidJunctionRelation) {
+    return null;
+  }
 
   return (
-    <MultipleRecordPicker
-      focusId={instanceId}
-      componentInstanceId={instanceId}
-      onSubmit={handleSubmit}
-      onChange={(morphItem) => {
-        if (isRelationFromActivityTargets) {
-          updateActivityTargetFromCell({
-            morphItem,
-            activityTargetWithTargetRecords: activityTargetObjectRecords,
-            recordPickerInstanceId: instanceId,
-          });
-        } else {
+    <FieldInputDropdown
+      onDismiss={handleSubmit}
+      multiple
+      shouldSkipPersist
+      shouldDismissOnOutsideInput
+    >
+      <MultipleRecordPicker
+        componentInstanceId={instanceId}
+        onChange={(morphItem) => {
+          if (isJunctionRelation) {
+            updateJunctionRelationFromCell({ morphItem });
+            return;
+          }
+
           updateRelation(morphItem);
+        }}
+        onCreate={
+          isJunctionRelation || isDefined(createNewRecordAndOpenSidePanel)
+            ? handleCreateNew
+            : undefined
         }
-      }}
-      onCreate={canCreateNew ? handleCreateNew : undefined}
-      objectMetadataItemIdForCreate={relationObjectMetadataItem.id}
-      onClickOutside={handleSubmit}
-      layoutDirection={
-        layoutDirection === 'downward'
-          ? 'search-bar-on-top'
-          : 'search-bar-on-bottom'
-      }
-    />
+        isCreatePending={isCreatingJunctionRecord}
+      />
+    </FieldInputDropdown>
   );
 };

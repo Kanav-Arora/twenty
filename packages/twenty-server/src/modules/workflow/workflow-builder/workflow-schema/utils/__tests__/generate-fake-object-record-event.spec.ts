@@ -1,5 +1,5 @@
-import { DatabaseEventAction } from 'src/engine/api/graphql/graphql-query-runner/enums/database-event-action';
-import { mockObjectMetadataItemsWithFieldMaps } from 'src/engine/core-modules/__mocks__/mockObjectMetadataItemsWithFieldMaps';
+import { DatabaseEventAction } from 'src/engine/workspace-event-emitter/enums/database-event-action';
+import { mockCompanyObjectMetadataInfo } from 'src/engine/core-modules/__mocks__/mockObjectMetadataItemsWithFieldMaps';
 import { generateFakeObjectRecordEvent } from 'src/modules/workflow/workflow-builder/workflow-schema/utils/generate-fake-object-record-event';
 import { generateObjectRecordFields } from 'src/modules/workflow/workflow-builder/workflow-schema/utils/generate-object-record-fields';
 
@@ -25,33 +25,13 @@ describe('generateFakeObjectRecordEvent', () => {
     },
   };
 
-  const companyMockObjectMetadataItem =
-    mockObjectMetadataItemsWithFieldMaps.find(
-      (item) => item.nameSingular === 'company',
-    )!;
-
-  const mockObjectMetadataMaps = {
-    byId: {
-      [companyMockObjectMetadataItem.id]: companyMockObjectMetadataItem,
-    },
-    idByNameSingular: {
-      [companyMockObjectMetadataItem.nameSingular]:
-        companyMockObjectMetadataItem.id,
-    },
-  };
-
-  const objectMetadataInfo = {
-    objectMetadataMaps: mockObjectMetadataMaps,
-    objectMetadataItemWithFieldsMaps: companyMockObjectMetadataItem,
-  };
-
   beforeEach(() => {
     (generateObjectRecordFields as jest.Mock).mockReturnValue(mockFields);
   });
 
   it('should generate record with "after" prefix for CREATED action', () => {
     const result = generateFakeObjectRecordEvent(
-      objectMetadataInfo,
+      mockCompanyObjectMetadataInfo,
       DatabaseEventAction.CREATED,
     );
 
@@ -82,7 +62,7 @@ describe('generateFakeObjectRecordEvent', () => {
 
   it('should generate record with "after" prefix for UPDATED action', () => {
     const result = generateFakeObjectRecordEvent(
-      objectMetadataInfo,
+      mockCompanyObjectMetadataInfo,
       DatabaseEventAction.UPDATED,
     );
 
@@ -113,7 +93,7 @@ describe('generateFakeObjectRecordEvent', () => {
 
   it('should generate record with "before" prefix for DELETED action', () => {
     const result = generateFakeObjectRecordEvent(
-      objectMetadataInfo,
+      mockCompanyObjectMetadataInfo,
       DatabaseEventAction.DELETED,
     );
 
@@ -144,7 +124,7 @@ describe('generateFakeObjectRecordEvent', () => {
 
   it('should generate record with "before" prefix for DESTROYED action', () => {
     const result = generateFakeObjectRecordEvent(
-      objectMetadataInfo,
+      mockCompanyObjectMetadataInfo,
       DatabaseEventAction.DESTROYED,
     );
 
@@ -175,7 +155,7 @@ describe('generateFakeObjectRecordEvent', () => {
 
   it('should generate record with "after" prefix for UPSERTED action', () => {
     const result = generateFakeObjectRecordEvent(
-      objectMetadataInfo,
+      mockCompanyObjectMetadataInfo,
       DatabaseEventAction.UPSERTED,
     );
 
@@ -204,10 +184,23 @@ describe('generateFakeObjectRecordEvent', () => {
     });
   });
 
+  it('should generate record with "after" prefix for RESTORED action', () => {
+    const result = generateFakeObjectRecordEvent(
+      mockCompanyObjectMetadataInfo,
+      DatabaseEventAction.RESTORED,
+    );
+
+    expect(result.object.fieldIdName).toBe('properties.after.id');
+    expect(Object.keys(result.fields)).toEqual([
+      'properties.after.field1',
+      'properties.after.field2',
+    ]);
+  });
+
   it('should throw error for unknown action', () => {
     expect(() => {
       generateFakeObjectRecordEvent(
-        objectMetadataInfo,
+        mockCompanyObjectMetadataInfo,
         'UNKNOWN' as DatabaseEventAction,
       );
     }).toThrow("Unknown action 'UNKNOWN'");

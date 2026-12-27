@@ -1,34 +1,31 @@
-import styled from '@emotion/styled';
-import { IconButtonGroup, type IconButtonGroupProps } from 'twenty-ui/input';
-import { getWorkflowDiagramColors } from '@/workflow/workflow-diagram/utils/getWorkflowDiagramColors';
-import { css } from '@emotion/react';
+import { styled } from '@linaria/react';
+import { useLingui } from '@lingui/react/macro';
+import { type ReactNode } from 'react';
+import { ButtonGroup } from 'twenty-ui/primitives/input';
 
-const StyledIconButtonGroup = styled(IconButtonGroup)<{ selected?: boolean }>`
+const StyledButtonGroupContainer = styled.div`
   pointer-events: all;
-
-  ${({ selected, theme }) => {
-    if (!selected) return '';
-    const colors = getWorkflowDiagramColors({ theme });
-    return css`
-      background-color: ${colors.selected.background};
-      border: 1px solid ${colors.selected.borderColor};
-    `;
-  }}
 `;
 
-type WorkflowDiagramEdgeButtonGroupProps = IconButtonGroupProps & {
-  selected?: boolean;
+type WorkflowDiagramEdgeButtonGroupProps = {
+  children: ReactNode;
 };
 
 export const WorkflowDiagramEdgeButtonGroup = ({
-  selected = false,
-  iconButtons,
+  children,
 }: WorkflowDiagramEdgeButtonGroupProps) => {
+  const { t } = useLingui();
+
   return (
-    <StyledIconButtonGroup
-      className="nodrag nopan"
-      iconButtons={iconButtons}
-      selected={selected}
-    />
+    <StyledButtonGroupContainer>
+      <ButtonGroup
+        aria-label={t`Workflow connection controls`}
+        framed
+        attached={false}
+        className="nodrag nopan"
+      >
+        {children}
+      </ButtonGroup>
+    </StyledButtonGroupContainer>
   );
 };

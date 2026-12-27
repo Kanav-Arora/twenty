@@ -1,6 +1,5 @@
 import { useMatch, useResolvedPath } from 'react-router-dom';
 
-import { AdvancedSettingsWrapper } from '@/settings/components/AdvancedSettingsWrapper';
 import { type SettingsNavigationItem } from '@/settings/hooks/useSettingsNavigationItems';
 import { NavigationDrawerItem } from '@/ui/navigation/navigation-drawer/components/NavigationDrawerItem';
 import { type NavigationDrawerSubItemState } from '@/ui/navigation/navigation-drawer/types/NavigationDrawerSubItemState';
@@ -21,31 +20,13 @@ export const SettingsNavigationDrawerItem = ({
   const pathName = useResolvedPath(href).pathname;
   const matchResult = useMatch({
     path: pathName,
-    end: item.matchSubPages === false,
+    end: isDefined(item.matchSubPages) && !item.matchSubPages,
   });
 
-  const isActive = !!matchResult && !hasActiveSubItem;
+  const isActive = !!item.path && !!matchResult && !hasActiveSubItem;
 
   if (isDefined(item.isHidden) && item.isHidden) {
     return null;
-  }
-
-  if (isDefined(item.isAdvanced) && item.isAdvanced) {
-    return (
-      <AdvancedSettingsWrapper>
-        <NavigationDrawerItem
-          indentationLevel={item.indentationLevel}
-          subItemState={subItemState}
-          label={item.label}
-          to={href}
-          Icon={item.Icon}
-          active={isActive}
-          soon={item.soon}
-          isNew={item.isNew}
-          onClick={item.onClick}
-        />
-      </AdvancedSettingsWrapper>
-    );
   }
 
   return (
@@ -53,11 +34,10 @@ export const SettingsNavigationDrawerItem = ({
       indentationLevel={item.indentationLevel}
       subItemState={subItemState}
       label={item.label}
-      to={href}
+      to={href || undefined}
       Icon={item.Icon}
       active={isActive}
-      soon={item.soon}
-      isNew={item.isNew}
+      modifier={item.modifier}
       onClick={item.onClick}
     />
   );

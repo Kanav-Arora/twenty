@@ -1,12 +1,13 @@
 import { useHotkeysOnFocusedElementCallback } from '@/ui/utilities/hotkey/hooks/useHotkeysOnFocusedElementCallback';
 import { pendingHotkeyState } from '@/ui/utilities/hotkey/states/internal/pendingHotkeysState';
+import { isKeyboardEventComposing } from '@/ui/utilities/hotkey/utils/isKeyboardEventComposing';
+import { useAtomState } from '@/ui/utilities/state/jotai/hooks/useAtomState';
 import { useHotkeys } from 'react-hotkeys-hook';
 import {
   type HotkeyCallback,
   type Keys,
   type Options,
 } from 'react-hotkeys-hook/dist/types';
-import { useRecoilState } from 'recoil';
 import { isDefined } from 'twenty-shared/utils';
 
 type UseHotkeysOptionsWithoutBuggyOptions = Omit<Options, 'enabled'>;
@@ -24,7 +25,7 @@ export const useHotkeysOnFocusedElement = ({
   dependencies?: unknown[];
   options?: UseHotkeysOptionsWithoutBuggyOptions;
 }) => {
-  const [pendingHotkey, setPendingHotkey] = useRecoilState(pendingHotkeyState);
+  const [pendingHotkey, setPendingHotkey] = useAtomState(pendingHotkeyState);
 
   const callScopedHotkeyCallback =
     useHotkeysOnFocusedElementCallback(dependencies);
@@ -48,11 +49,15 @@ export const useHotkeysOnFocusedElement = ({
   return useHotkeys(
     keys,
     (keyboardEvent, hotkeysEvent) => {
+      if (isKeyboardEventComposing(keyboardEvent)) {
+        return;
+      }
+
       callScopedHotkeyCallback({
         keyboardEvent,
         hotkeysEvent,
         callback: () => {
-          if (!pendingHotkey) {
+          if (!isDefined(pendingHotkey)) {
             callback(keyboardEvent, hotkeysEvent);
             return;
           }
@@ -66,6 +71,7 @@ export const useHotkeysOnFocusedElement = ({
       enableOnContentEditable,
       enableOnFormTags,
       ignoreModifiers,
+      ignoreEventWhen: options?.ignoreEventWhen,
     },
     dependencies,
   );

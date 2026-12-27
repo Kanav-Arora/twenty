@@ -19,19 +19,17 @@ import { type GraphQLContext } from 'src/engine/api/graphql/graphql-config/inter
 
 import { type ExceptionHandlerService } from 'src/engine/core-modules/exception-handler/exception-handler.service';
 import { generateGraphQLErrorFromError } from 'src/engine/core-modules/graphql/utils/generate-graphql-error-from-error.util';
+import { getGraphqlOperationMetricKeyFromErrorCode } from 'src/engine/core-modules/graphql/utils/get-graphql-operation-metric-key-from-error-code.util';
 import {
   BaseGraphQLError,
   convertGraphQLErrorToBaseGraphQLError,
-  ErrorCode,
 } from 'src/engine/core-modules/graphql/utils/graphql-errors.util';
 import { type I18nService } from 'src/engine/core-modules/i18n/i18n.service';
 import { type MetricsService } from 'src/engine/core-modules/metrics/metrics.service';
 import { MetricsKeys } from 'src/engine/core-modules/metrics/types/metrics-keys.type';
 import { type TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
-import {
-  graphQLErrorCodesToFilter,
-  shouldCaptureException,
-} from 'src/engine/utils/global-exception-handler.util';
+import { shouldCaptureException } from 'src/engine/utils/global-exception-handler.util';
+import { translateUserFriendlyMessageDescriptors } from 'src/engine/core-modules/i18n/utils/translate-user-friendly-message-descriptors.util';
 
 const DEFAULT_EVENT_ID_KEY = 'exceptionEventId';
 const SCHEMA_VERSION_HEADER = 'x-schema-version';
@@ -43,18 +41,12 @@ const APP_VERSION_MISMATCH_CODE = 'APP_VERSION_MISMATCH';
 type GraphQLErrorHandlerHookOptions = {
   metricsService: MetricsService;
 
-  /**
-   * The exception handler service to use.
-   */
   exceptionHandlerService: ExceptionHandlerService;
 
   i18nService: I18nService;
 
   twentyConfigService: TwentyConfigService;
-  /**
-   * The key of the event id in the error's extension. `null` to disable.
-   * @default exceptionEventId
-   */
+  // `null` disables the event id extension; any other value falls back to DEFAULT_EVENT_ID_KEY.
   eventIdKey?: string | null;
 };
 
@@ -73,12 +65,13 @@ export const useGraphQLErrorHandlerHook = <
     return {
       id: req.workspace.id,
       displayName: req.workspace.displayName,
-      createdAt: req.workspace.createdAt?.toISOString() ?? null,
+      createdAt: req.workspace.createdAt ?? null,
       activationStatus: req.workspace.activationStatus,
     };
   }
 
   return {
+    // TODO: define onSubscribe here to handle subscription errors too
     async onExecute({ args }) {
       const exceptionHandlerService = options.exceptionHandlerService;
       const rootOperation = args.document.definitions.find(
@@ -91,7 +84,15 @@ export const useGraphQLErrorHandlerHook = <
       }
 
       const operationType = rootOperation.operation;
-      const user = args.contextValue.req.user;
+      const rawUser = args.contextValue.req.user;
+      const user = rawUser
+        ? {
+            id: rawUser.id,
+            email: rawUser.email,
+            firstName: rawUser.firstName,
+            lastName: rawUser.lastName,
+          }
+        : undefined;
       const document = getDocumentString(args.document, print);
       const opName =
         args.operationName ||
@@ -106,14 +107,13 @@ export const useGraphQLErrorHandlerHook = <
             setResult,
           }) => {
             if (!result.errors || result.errors.length === 0) {
-              options.metricsService.incrementCounter({
+              void options.metricsService.incrementCounterForEvent({
                 key: MetricsKeys.GraphqlOperation200,
               });
 
               return;
             }
 
-            // Step 1: Process errors - extract original errors and convert to BaseGraphQLError
             const processedErrors = result.errors.map((error) => {
               const originalError = error.originalError || error;
 
@@ -134,15 +134,6 @@ export const useGraphQLErrorHandlerHook = <
               return originalError;
             });
 
-            // Error metrics
-            const codeToMetricKey: Partial<Record<ErrorCode, MetricsKeys>> = {
-              [ErrorCode.UNAUTHENTICATED]: MetricsKeys.GraphqlOperation401,
-              [ErrorCode.FORBIDDEN]: MetricsKeys.GraphqlOperation403,
-              [ErrorCode.NOT_FOUND]: MetricsKeys.GraphqlOperation404,
-              [ErrorCode.INTERNAL_SERVER_ERROR]:
-                MetricsKeys.GraphqlOperation500,
-            };
-
             const statusToMetricKey: Record<number, MetricsKeys> = {
               400: MetricsKeys.GraphqlOperation400,
               401: MetricsKeys.GraphqlOperation401,
@@ -155,12 +146,9 @@ export const useGraphQLErrorHandlerHook = <
               let metricKey: MetricsKeys | undefined;
 
               if (error instanceof BaseGraphQLError) {
-                const code = error.extensions?.code as ErrorCode;
-
-                metricKey = codeToMetricKey[code];
-                if (!metricKey && graphQLErrorCodesToFilter.includes(code)) {
-                  metricKey = MetricsKeys.GraphqlOperation400;
-                }
+                metricKey = getGraphqlOperationMetricKeyFromErrorCode(
+                  error.extensions?.code,
+                );
               } else if (error instanceof GraphQLError) {
                 const status = error.extensions?.http?.status as number;
 
@@ -168,15 +156,16 @@ export const useGraphQLErrorHandlerHook = <
               }
 
               if (metricKey) {
-                options.metricsService.incrementCounter({ key: metricKey });
+                void options.metricsService.incrementCounterForEvent({
+                  key: metricKey,
+                });
               } else {
-                options.metricsService.incrementCounter({
+                void options.metricsService.incrementCounterForEvent({
                   key: MetricsKeys.GraphqlOperationUnknown,
                 });
               }
             });
 
-            // Step 2: Send errors to monitoring service (with stack traces)
             const errorsToCapture = processedErrors.filter(
               shouldCaptureException,
             );
@@ -204,7 +193,6 @@ export const useGraphQLErrorHandlerHook = <
               });
             }
 
-            // Step 3: Transform errors for GraphQL response (clean GraphQL errors)
             const userLocale = args.contextValue.req.locale ?? SOURCE_LOCALE;
             const i18n = options.i18nService.getI18nInstance(userLocale);
             const defaultErrorMessage = msg`An error occurred.`;
@@ -214,13 +202,15 @@ export const useGraphQLErrorHandlerHook = <
                 error instanceof BaseGraphQLError
                   ? {
                       ...error,
-                      extensions: {
-                        ...error.extensions,
-                        userFriendlyMessage: i18n._(
-                          error.extensions.userFriendlyMessage ??
+                      extensions: translateUserFriendlyMessageDescriptors(
+                        {
+                          ...error.extensions,
+                          userFriendlyMessage:
+                            error.extensions.userFriendlyMessage ??
                             defaultErrorMessage,
-                        ),
-                      },
+                        },
+                        i18n,
+                      ),
                     }
                   : generateGraphQLErrorFromError(error, i18n);
 
@@ -248,6 +238,9 @@ export const useGraphQLErrorHandlerHook = <
     onValidate: ({ context, validateFn, params: { documentAST, schema } }) => {
       const errors = validateFn(schema, documentAST);
 
+      const userLocale = context.req.locale ?? SOURCE_LOCALE;
+      const i18n = options.i18nService.getI18nInstance(userLocale);
+
       if (Array.isArray(errors) && errors.length > 0) {
         const headers = context.req.headers;
         const currentMetadataVersion = context.req.workspaceMetadataVersion;
@@ -262,42 +255,41 @@ export const useGraphQLErrorHandlerHook = <
 
         if (
           requestMetadataVersion &&
+          isDefined(currentMetadataVersion) &&
           requestMetadataVersion !== `${currentMetadataVersion}`
         ) {
-          options.metricsService.incrementCounter({
+          void options.metricsService.incrementCounterForEvent({
             key: MetricsKeys.SchemaVersionMismatch,
           });
+
           throw new GraphQLError(SCHEMA_MISMATCH_ERROR, {
             extensions: {
-              userFriendlyMessage: msg`Your workspace has been updated with a new data model. Please refresh the page.`,
+              userFriendlyMessage: i18n._(
+                msg`Your workspace has been updated with a new data model. Please refresh the page.`,
+              ),
             },
           });
         }
 
         if (
-          !frontEndAppVersion ||
-          !backendAppVersion ||
+          !isDefined(frontEndAppVersion) ||
+          !isDefined(backendAppVersion) ||
           !semver.valid(frontEndAppVersion) ||
           !semver.valid(backendAppVersion)
         ) {
           return;
         }
 
-        const frontEndMajor = semver.parse(frontEndAppVersion)?.major;
-        const backendMajor = semver.parse(backendAppVersion)?.major;
-
-        if (
-          isDefined(frontEndMajor) &&
-          isDefined(backendMajor) &&
-          frontEndMajor < backendMajor
-        ) {
-          options.metricsService.incrementCounter({
+        if (semver.lt(frontEndAppVersion, backendAppVersion)) {
+          void options.metricsService.incrementCounterForEvent({
             key: MetricsKeys.AppVersionMismatch,
           });
           throw new GraphQLError(APP_VERSION_MISMATCH_ERROR, {
             extensions: {
               code: APP_VERSION_MISMATCH_CODE,
-              userFriendlyMessage: msg`Your app version is out of date. Please refresh the page to continue.`,
+              userFriendlyMessage: i18n._(
+                msg`Your app version is out of date. Please refresh the page to continue.`,
+              ),
             },
           });
         }

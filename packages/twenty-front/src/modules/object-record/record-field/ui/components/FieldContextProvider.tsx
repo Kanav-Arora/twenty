@@ -17,9 +17,14 @@ export const FieldContextProvider = ({
   objectNameSingular,
   objectRecordId,
   customUseUpdateOneObjectHook,
-  overridenIsFieldEmpty,
+  overriddenIsFieldEmpty,
   onMouseEnter,
   anchorId,
+  showLabel = true,
+  maxWidth,
+  isDisplayModeFixHeight,
+  onOpenEditMode,
+  onCloseEditMode,
   children,
 }: {
   clearable?: boolean;
@@ -29,9 +34,14 @@ export const FieldContextProvider = ({
   objectNameSingular: string;
   objectRecordId: string;
   customUseUpdateOneObjectHook?: RecordUpdateHook;
-  overridenIsFieldEmpty?: boolean;
+  overriddenIsFieldEmpty?: boolean;
   onMouseEnter?: () => void;
   anchorId?: string;
+  showLabel?: boolean;
+  maxWidth?: number;
+  isDisplayModeFixHeight?: boolean;
+  onOpenEditMode?: () => void;
+  onCloseEditMode?: () => void;
   children: ReactNode;
 }) => {
   const { objectMetadataItem } = useObjectMetadataItem({
@@ -42,13 +52,12 @@ export const FieldContextProvider = ({
     (field) => field.name === fieldMetadataName,
   );
 
-  const useUpdateOneObjectMutation: RecordUpdateHook = () => {
-    const { updateOneRecord } = useUpdateOneRecord({
-      objectNameSingular,
-    });
+  const { updateOneRecord } = useUpdateOneRecord();
 
+  const useUpdateOneObjectMutation: RecordUpdateHook = () => {
     const updateEntity = ({ variables }: RecordUpdateHookParams) => {
-      updateOneRecord?.({
+      updateOneRecord({
+        objectNameSingular,
         idToUpdate: variables.where.id as string,
         updateOneRecordInput: variables.updateOneRecordInput,
       });
@@ -75,7 +84,7 @@ export const FieldContextProvider = ({
         isLabelIdentifier,
         fieldDefinition: formatFieldMetadataItemAsColumnDefinition({
           field: fieldMetadataItem,
-          showLabel: true,
+          showLabel,
           position: fieldPosition,
           objectMetadataItem,
           labelWidth: 90,
@@ -83,10 +92,14 @@ export const FieldContextProvider = ({
         useUpdateRecord:
           customUseUpdateOneObjectHook ?? useUpdateOneObjectMutation,
         clearable,
-        overridenIsFieldEmpty,
+        overriddenIsFieldEmpty,
         isRecordFieldReadOnly,
         onMouseEnter,
         anchorId,
+        maxWidth,
+        isDisplayModeFixHeight,
+        onOpenEditMode,
+        onCloseEditMode,
       }}
     >
       {children}

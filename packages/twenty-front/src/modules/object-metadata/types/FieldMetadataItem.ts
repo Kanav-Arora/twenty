@@ -1,5 +1,9 @@
 import { type FieldMetadataItemRelation } from '@/object-metadata/types/FieldMetadataItemRelation';
-import { type FieldDateMetadataSettings } from '@/object-record/record-field/ui/types/FieldMetadata';
+import {
+  type FieldCategoriesMetadataSettings,
+  type FieldDateMetadataSettings,
+  type FieldRelationMetadataSettings,
+} from '@/object-record/record-field/ui/types/FieldMetadata';
 
 import {
   type FieldMetadataMultiItemSettings,
@@ -14,13 +18,29 @@ export type FieldMetadataItemOption = PartialFieldMetadataItemOption & {
 
 export type FieldMetadataItem = Omit<
   Field,
-  '__typename' | 'defaultValue' | 'options' | 'relation' | 'morphRelations'
+  | '__typename'
+  | 'applicationId'
+  | 'defaultValue'
+  | 'objectMetadataId'
+  | 'options'
+  | 'relation'
+  | 'morphRelations'
+  // Deprecated GraphQL field kept server-side for one release; no longer queried
+  | 'isUIReadOnly'
 > & {
   __typename?: string;
+  applicationId?: string;
+  objectMetadataId?: string;
   defaultValue?: any;
   options?: FieldMetadataItemOption[] | null;
   relation?: FieldMetadataItemRelation | null;
   morphRelations?: FieldMetadataItemRelation[] | null;
-  settings?: FieldDateMetadataSettings | FieldMetadataMultiItemSettings | null;
+  settings?:
+    | FieldDateMetadataSettings
+    | FieldMetadataMultiItemSettings
+    | FieldCategoriesMetadataSettings
+    | FieldRelationMetadataSettings
+    | null;
   isLabelSyncedWithName?: boolean | null;
+  morphId?: string | null;
 };

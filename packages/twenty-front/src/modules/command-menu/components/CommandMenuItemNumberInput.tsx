@@ -1,56 +1,66 @@
+import { CommandMenuItem } from '@/command-menu/components/CommandMenuItem';
+import { useRegisterInputEvents } from '@/ui/input/hooks/useRegisterInputEvents';
 import { TextInput } from '@/ui/input/components/TextInput';
-import styled from '@emotion/styled';
-import { useState } from 'react';
-import { Key } from 'ts-key-enum';
+import { usePushFocusItemToFocusStack } from '@/ui/utilities/focus/hooks/usePushFocusItemToFocusStack';
+import { useRemoveFocusItemFromFocusStackById } from '@/ui/utilities/focus/hooks/useRemoveFocusItemFromFocusStackById';
+import { currentFocusIdSelector } from '@/ui/utilities/focus/states/currentFocusIdSelector';
+import { FocusComponentType } from '@/ui/utilities/focus/types/FocusComponentType';
+import { styled } from '@linaria/react';
+import { useStore } from 'jotai';
+import { useRef, useState } from 'react';
 import { isDefined } from 'twenty-shared/utils';
+import { type IconComponent } from 'twenty-ui/icon';
 import {
   canBeCastAsNumberOrNull,
   castAsNumberOrNull,
 } from '~/utils/cast-as-number-or-null';
 
 type CommandMenuItemNumberInputProps = {
+  id: string;
+  label: string;
+  Icon?: IconComponent;
   value: string;
   onChange: (value: number | null) => void;
   onValidate?: (value: number | null) => boolean;
   placeholder?: string;
 };
-const StyledRightAlignedTextInput = styled(TextInput)`
-  input {
-    :focus {
-      color: ${({ theme }) => theme.font.color.primary};
-    }
-    color: ${({ theme }) => theme.font.color.tertiary};
+
+const StyledRightAlignedTextInputContainer = styled.div`
+  & input {
     text-align: right;
   }
 `;
+
 export const CommandMenuItemNumberInput = ({
+  id,
+  label,
+  Icon,
   value,
   onChange,
   onValidate,
   placeholder,
 }: CommandMenuItemNumberInputProps) => {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const focusId = `${id}-input`;
   const [draftValue, setDraftValue] = useState(value);
   const [hasError, setHasError] = useState(false);
+  const store = useStore();
 
-  const handleChange = (text: string) => {
-    setDraftValue(text);
-    if (hasError) {
-      setHasError(false);
-    }
-  };
+  const { pushFocusItemToFocusStack } = usePushFocusItemToFocusStack();
+  const { removeFocusItemFromFocusStackById } =
+    useRemoveFocusItemFromFocusStackById();
 
-  const handleCommit = () => {
+  const handleCommit = (draftValue: string) => {
     if (!canBeCastAsNumberOrNull(draftValue)) {
       setHasError(true);
-      setDraftValue(value);
       return;
     }
 
     const numericValue = castAsNumberOrNull(draftValue);
 
     if (isDefined(onValidate)) {
-      const isInvalid = onValidate(numericValue);
-      if (isInvalid) {
+      const isValid = onValidate(numericValue);
+      if (!isValid) {
         setHasError(true);
         return;
       }
@@ -62,31 +72,81 @@ export const CommandMenuItemNumberInput = ({
 
   const handleFocus = (event: React.FocusEvent<HTMLInputElement>) => {
     event.target.select();
+    pushFocusItemToFocusStack({
+      focusId,
+      component: {
+        type: FocusComponentType.TEXT_INPUT,
+        instanceId: focusId,
+      },
+      globalHotkeysConfig: {
+        enableGlobalHotkeysConflictingWithKeyboard: false,
+      },
+    });
   };
 
   const handleBlur = () => {
-    handleCommit();
+    const isInputStillFocused =
+      store.get(currentFocusIdSelector.atom) === focusId;
+
+    if (isInputStillFocused && draftValue !== value) {
+      handleCommit(draftValue);
+    }
+
+    removeFocusItemFromFocusStackById({ focusId });
   };
 
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === Key.Enter || event.key === Key.Escape) {
-      event.stopPropagation();
-      handleCommit();
-    } else {
-      event.stopPropagation();
+  const handleEscape = () => {
+    removeFocusItemFromFocusStackById({ focusId });
+    setDraftValue(value);
+    setHasError(false);
+    inputRef.current?.blur();
+  };
+
+  const handleEnter = () => {
+    inputRef.current?.blur();
+  };
+
+  useRegisterInputEvents<string>({
+    focusId,
+    inputRef: inputRef,
+    inputValue: draftValue,
+    onEscape: handleEscape,
+    onEnter: handleEnter,
+  });
+
+  const handleChange = (text: string) => {
+    setDraftValue(text);
+    if (hasError) {
+      setHasError(false);
     }
   };
 
+  const focusInput = () => {
+    inputRef.current?.focus();
+  };
+
   return (
-    <StyledRightAlignedTextInput
-      value={draftValue}
-      sizeVariant="sm"
-      onChange={handleChange}
-      onFocus={handleFocus}
-      onBlur={handleBlur}
-      onKeyDown={handleKeyDown}
-      placeholder={placeholder}
-      noErrorHelper
+    <CommandMenuItem
+      id={id}
+      label={label}
+      Icon={Icon}
+      onClick={focusInput}
+      RightComponent={
+        <StyledRightAlignedTextInputContainer>
+          <TextInput
+            ref={inputRef}
+            value={draftValue}
+            sizeVariant="sm"
+            onChange={handleChange}
+            onFocus={handleFocus}
+            onBlur={handleBlur}
+            placeholder={placeholder}
+            error={hasError ? ' ' : undefined}
+            noErrorHelper
+            textClickOutsideId={focusId}
+          />
+        </StyledRightAlignedTextInputContainer>
+      }
     />
   );
 };

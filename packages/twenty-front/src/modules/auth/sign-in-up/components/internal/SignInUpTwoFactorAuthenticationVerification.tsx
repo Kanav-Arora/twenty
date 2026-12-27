@@ -1,7 +1,10 @@
-import { css } from '@emotion/react';
-import styled from '@emotion/styled';
-
 import { useAuth } from '@/auth/hooks/useAuth';
+import { twoFactorAuthenticationProvisioningUriComponentState } from '@/auth/states/twoFactorAuthenticationProvisioningUriComponentState';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
+import {
+  StyledTwoFactorInstructions,
+  StyledTwoFactorMainContent,
+} from '@/auth/sign-in-up/components/internal/SignInUpTwoFactorAuthenticationStyles';
 import {
   type OTPFormValues,
   useTwoFactorAuthenticationForm,
@@ -11,70 +14,67 @@ import {
   SignInUpStep,
   signInUpStepState,
 } from '@/auth/states/signInUpStepState';
-import { useReadCaptchaToken } from '@/captcha/hooks/useReadCaptchaToken';
-import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
+import { getTwoFactorAuthenticationErrorToastOptions } from '@/auth/utils/getTwoFactorAuthenticationErrorToastOptions';
+import { useGetCaptchaToken } from '@/captcha/hooks/useGetCaptchaToken';
+import { ONBOARDING_CONTENT_BLOCK_WIDTH } from '@/onboarding/constants/OnboardingContentBlockWidth';
+import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
+import { useSetAtomState } from '@/ui/utilities/state/jotai/hooks/useSetAtomState';
+import { styled } from '@linaria/react';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { OTPInput, type SlotProps } from 'input-otp';
 import { useState } from 'react';
 import { Controller } from 'react-hook-form';
-import { useRecoilValue, useSetRecoilState } from 'recoil';
 import { AppPath } from 'twenty-shared/types';
-import { MainButton } from 'twenty-ui/input';
-import { ClickToActionLink } from 'twenty-ui/navigation';
+import { isDefined } from 'twenty-shared/utils';
+import { useToast } from 'twenty-ui/components/feedback';
+import { MainButton } from 'twenty-ui/components/input';
+import { Button } from 'twenty-ui/primitives/input';
+import { themeCssVariables } from 'twenty-ui/theme';
 import { useNavigateApp } from '~/hooks/useNavigateApp';
-
-const StyledMainContentContainer = styled.div`
-  margin-bottom: ${({ theme }) => theme.spacing(8)};
-  margin-top: ${({ theme }) => theme.spacing(4)};
-  text-align: center;
-`;
 
 const StyledForm = styled.form`
   align-items: center;
   display: flex;
   flex-direction: column;
-  width: 100%;
+  max-width: 100%;
+  width: ${ONBOARDING_CONTENT_BLOCK_WIDTH}px;
 `;
 
 const StyledSlot = styled.div<{ isActive: boolean }>`
-  position: relative;
-  width: 2.5rem;
-  height: 3.5rem;
-  font-size: 2rem;
-  display: flex;
   align-items: center;
+  border-bottom: 1px solid ${themeCssVariables.border.color.medium};
+  border-right: 1px solid ${themeCssVariables.border.color.medium};
+  border-top: 1px solid ${themeCssVariables.border.color.medium};
+  display: flex;
+  font-size: 2rem;
+  height: 3.5rem;
   justify-content: center;
-  transition: all 0.3s;
-  border-top: 1px solid ${({ theme }) => theme.border.color.medium};
-  border-bottom: 1px solid ${({ theme }) => theme.border.color.medium};
-  border-right: 1px solid ${({ theme }) => theme.border.color.medium};
+  outline-color: ${({ isActive }) =>
+    isActive
+      ? themeCssVariables.border.color.strong
+      : themeCssVariables.border.color.medium};
+  outline-style: ${({ isActive }) => (isActive ? 'solid' : 'none')};
+  outline-width: ${({ isActive }) => (isActive ? '1px' : '0')};
 
   &:first-of-type {
-    border-left: 1px solid ${({ theme }) => theme.border.color.medium};
-    border-top-left-radius: 0.375rem;
     border-bottom-left-radius: 0.375rem;
+    border-left: 1px solid ${themeCssVariables.border.color.medium};
+    border-top-left-radius: 0.375rem;
   }
 
   &:last-of-type {
-    border-top-right-radius: 0.375rem;
     border-bottom-right-radius: 0.375rem;
+    border-top-right-radius: 0.375rem;
   }
 
   .group:hover &,
   .group:focus-within & {
-    border-color: ${({ theme }) => theme.border.color.medium};
+    border-color: ${themeCssVariables.border.color.medium};
   }
 
-  outline: 0;
-  outline-color: ${({ theme }) => theme.border.color.medium};
-
-  ${({ isActive, theme }) =>
-    isActive &&
-    css`
-      outline-width: 1px;
-      outline-style: solid;
-      outline-color: ${theme.border.color.strong};
-    `}
+  position: relative;
+  transition: all 0.3s;
+  width: 2.5rem;
 `;
 
 const StyledPlaceholderChar = styled.div`
@@ -115,9 +115,9 @@ const StyledCaretContainer = styled.div`
 `;
 
 const StyledCaret = styled.div`
-  width: 1px;
+  background-color: ${themeCssVariables.font.color.light};
   height: 2rem;
-  background-color: white;
+  width: 1px;
 `;
 
 const FakeCaret = () => {
@@ -129,15 +129,16 @@ const FakeCaret = () => {
 };
 
 const StyledDashContainer = styled.div`
-  display: flex;
-  width: 2.5rem;
-  justify-content: center;
   align-items: center;
+  display: flex;
+  justify-content: center;
+  width: 2.5rem;
 `;
 
 const StyledDash = styled.div`
-  background-color: black;
-  border-radius: 9999px;
+  background-color: ${themeCssVariables.font.color.primary};
+  border-radius: ${themeCssVariables.border.radius.pill};
+  corner-shape: round;
   height: 0.25rem;
   width: 0.75rem;
 `;
@@ -151,8 +152,8 @@ const FakeDash = () => {
 };
 
 const StyledOTPContainer = styled.div`
-  display: flex;
   align-items: center;
+  display: flex;
 
   &:has(:disabled) {
     opacity: 0.3;
@@ -162,30 +163,25 @@ const StyledOTPContainer = styled.div`
 const StyledSlotGroup = styled.div`
   display: flex;
 `;
-const StyledTextContainer = styled.div`
-  align-items: center;
-  margin-bottom: ${({ theme }) => theme.spacing(4)};
-  color: ${({ theme }) => theme.font.color.tertiary};
-
-  max-width: 280px;
-  text-align: center;
-  font-size: ${({ theme }) => theme.font.size.sm};
-`;
 
 const StyledActionBackLinkContainer = styled.div`
-  margin: ${({ theme }) => theme.spacing(3)} 0 0;
+  margin: ${themeCssVariables.spacing[3]} 0 0;
+  max-width: 100%;
 `;
 
 export const SignInUpTOTPVerification = () => {
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
   const { getAuthTokensFromOTP } = useAuth();
-  const { enqueueErrorSnackBar } = useSnackBar();
+  const { enqueueToast } = useToast();
 
   const navigate = useNavigateApp();
-  const { readCaptchaToken } = useReadCaptchaToken();
-  const loginToken = useRecoilValue(loginTokenState);
-  const setSignInUpStep = useSetRecoilState(signInUpStepState);
+  const { getCaptchaToken } = useGetCaptchaToken();
+  const loginToken = useAtomStateValue(loginTokenState);
+  const setSignInUpStep = useSetAtomState(signInUpStepState);
+  const twoFactorAuthenticationProvisioningUri = useAtomComponentStateValue(
+    twoFactorAuthenticationProvisioningUriComponentState,
+  );
   const { t } = useLingui();
 
   const { form } = useTwoFactorAuthenticationForm();
@@ -193,38 +189,46 @@ export const SignInUpTOTPVerification = () => {
   const submitOTP = async (values: OTPFormValues) => {
     setIsLoading(true);
     try {
-      const captchaToken = await readCaptchaToken();
-
       if (!loginToken) {
         return navigate(AppPath.SignInUp);
       }
 
+      const captchaToken = await getCaptchaToken();
+
       await getAuthTokensFromOTP(values.otp, loginToken, captchaToken);
-    } catch {
+    } catch (error) {
       form.setValue('otp', '');
 
-      enqueueErrorSnackBar({
-        message: t`Invalid verification code. Please try again.`,
-        options: {
+      enqueueToast(
+        getTwoFactorAuthenticationErrorToastOptions({
+          error,
           dedupeKey: 'invalid-otp-dedupe-key',
-        },
-      });
+        }),
+      );
     } finally {
       setIsLoading(false);
     }
   };
 
   const handleBack = () => {
-    setSignInUpStep(SignInUpStep.TwoFactorAuthenticationProvision);
+    setSignInUpStep(
+      isDefined(twoFactorAuthenticationProvisioningUri)
+        ? SignInUpStep.TwoFactorAuthenticationProvision
+        : SignInUpStep.Init,
+    );
+  };
+
+  const handleUseRecoveryCode = () => {
+    setSignInUpStep(SignInUpStep.TwoFactorAuthenticationRecovery);
   };
 
   return (
     <StyledForm onSubmit={form.handleSubmit(submitOTP)}>
-      <StyledTextContainer>
+      <StyledTwoFactorInstructions>
         <Trans>Paste the code below</Trans>
-      </StyledTextContainer>
-      <StyledMainContentContainer>
-        {/* // eslint-disable-next-line react/jsx-props-no-spreading */}
+      </StyledTwoFactorInstructions>
+      <StyledTwoFactorMainContent>
+        {/* // oxlint-disable-next-line react/jsx-props-no-spreading */}
         <Controller
           name="otp"
           control={form.control}
@@ -234,13 +238,14 @@ export const SignInUpTOTPVerification = () => {
               onBlur={onBlur}
               onChange={onChange}
               value={value}
+              autoFocus
               render={({ slots }) => (
                 <StyledOTPContainer>
                   <StyledSlotGroup>
                     {slots.slice(0, 3).map((slot, idx) => (
                       <Slot
                         key={idx}
-                        // eslint-disable-next-line react/jsx-props-no-spreading
+                        // oxlint-disable-next-line react/jsx-props-no-spreading
                         {...slot}
                       />
                     ))}
@@ -252,7 +257,7 @@ export const SignInUpTOTPVerification = () => {
                     {slots.slice(3).map((slot, idx) => (
                       <Slot
                         key={idx}
-                        // eslint-disable-next-line react/jsx-props-no-spreading
+                        // oxlint-disable-next-line react/jsx-props-no-spreading
                         {...slot}
                       />
                     ))}
@@ -262,18 +267,21 @@ export const SignInUpTOTPVerification = () => {
             />
           )}
         />
-      </StyledMainContentContainer>
+      </StyledTwoFactorMainContent>
       <MainButton
-        title={t`Submit`}
         type="submit"
-        variant="primary"
         fullWidth
         disabled={isLoading}
-      />
+      >{t`Submit`}</MainButton>
       <StyledActionBackLinkContainer>
-        <ClickToActionLink onClick={handleBack}>
+        <Button variant="link" onClick={handleUseRecoveryCode}>
+          <Trans>Lost your authenticator?</Trans>
+        </Button>
+      </StyledActionBackLinkContainer>
+      <StyledActionBackLinkContainer>
+        <Button variant="link" onClick={handleBack}>
           <Trans>Back</Trans>
-        </ClickToActionLink>
+        </Button>
       </StyledActionBackLinkContainer>
     </StyledForm>
   );

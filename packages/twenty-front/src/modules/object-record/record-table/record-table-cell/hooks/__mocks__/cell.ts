@@ -3,17 +3,17 @@ import { RecordTableRowContextValue } from '@/object-record/record-table/context
 import { RecordTableRowDraggableContextValue } from '@/object-record/record-table/contexts/RecordTableRowDraggableContext';
 
 export const recordTableRowContextValue: RecordTableRowContextValue = {
-  rowIndex: 2,
   isSelected: false,
+  restrictedFieldNames: [],
   recordId: 'recordId',
   pathToShowPage: '/',
   objectNameSingular: 'objectNameSingular',
 };
 
-export const recordTableRowDraggableContextValue: RecordTableRowDraggableContextValue = {
-  dragHandleProps: {} as any,
-  isDragging: false,
-};
+export const recordTableRowDraggableContextValue: RecordTableRowDraggableContextValue =
+  {
+    isDragging: false,
+  };
 
 export const recordTableCellContextValue: RecordTableCellContextValue = {
   recordField: {
@@ -23,8 +23,5 @@ export const recordTableCellContextValue: RecordTableCellContextValue = {
     id: 'id',
     isVisible: true,
   },
-  cellPosition: {
-    row: 2,
-    column: 3,
-  },
+  columnIndex: 3,
 };

@@ -1,6 +1,8 @@
-import styled from '@emotion/styled';
-import { Tag, type TagColor } from 'twenty-ui/components';
-import { JobState } from '~/generated-metadata/graphql';
+import { styled } from '@linaria/react';
+import { plural } from '@lingui/core/macro';
+import { Tag, type TagColor } from 'twenty-ui/primitives/data-display';
+import { themeCssVariables } from 'twenty-ui/theme';
+import { JobState } from '~/generated-admin/graphql';
 
 type SettingsAdminJobStateBadgeProps = {
   state: JobState;
@@ -20,18 +22,7 @@ const JOB_STATE_COLORS: Record<JobState, TagColor> = {
 const StyledContainer = styled.div`
   align-items: center;
   display: flex;
-  gap: ${({ theme }) => theme.spacing(2)};
-`;
-
-const StyledAttemptBadge = styled.span`
-  background-color: ${({ theme }) => theme.background.danger};
-  border: 1px solid ${({ theme }) => theme.border.color.danger};
-  border-radius: ${({ theme }) => theme.border.radius.sm};
-  color: ${({ theme }) => theme.font.color.danger};
-  font-size: ${({ theme }) => theme.font.size.xs};
-  font-weight: ${({ theme }) => theme.font.weight.medium};
-  padding: ${({ theme }) => `${theme.spacing(0.5)} ${theme.spacing(1)}`};
-  white-space: nowrap;
+  gap: ${themeCssVariables.spacing[2]};
 `;
 
 export const SettingsAdminJobStateBadge = ({
@@ -43,9 +34,14 @@ export const SettingsAdminJobStateBadge = ({
 
   return (
     <StyledContainer>
-      <Tag color={color} text={state} />
+      <Tag color={color}>{state}</Tag>
       {showAttempts && (
-        <StyledAttemptBadge>{attemptsMade} attempts</StyledAttemptBadge>
+        <Tag color="red" weight="medium" truncate={false}>
+          {plural(attemptsMade, {
+            one: `${attemptsMade} attempt`,
+            other: `${attemptsMade} attempts`,
+          })}
+        </Tag>
       )}
     </StyledContainer>
   );

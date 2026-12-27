@@ -1,26 +1,41 @@
-import styled from '@emotion/styled';
-import { Label } from 'twenty-ui/display';
 import type { WorkflowRunStepStatus } from '@/workflow/types/Workflow';
-import { css } from '@emotion/react';
 import { getWorkflowDiagramColors } from '@/workflow/workflow-diagram/utils/getWorkflowDiagramColors';
+import { styled } from '@linaria/react';
+import { Text } from 'twenty-ui/primitives/typography';
 
-const StyledNodeLabel = styled(Label)<{
+type WorkflowNodeLabelProps = {
   runStatus?: WorkflowRunStepStatus;
-}>`
+  selected: boolean;
+  children?: React.ReactNode;
+  className?: string;
+};
+
+const StyledNodeLabelWrapper = styled.div`
   box-sizing: border-box;
   flex: 1 0 0;
-
-  ${({ theme, runStatus }) => {
-    const colors = getWorkflowDiagramColors({ theme, runStatus });
-
-    return css`
-      color: ${colors.unselected.color};
-
-      .selected & {
-        color: ${colors.selected.color};
-      }
-    `;
-  }}
+  min-width: 0;
 `;
 
-export { StyledNodeLabel as WorkflowNodeLabel };
+export const WorkflowNodeLabel = ({
+  runStatus,
+  selected,
+  children,
+  className,
+}: WorkflowNodeLabelProps) => {
+  const colors = getWorkflowDiagramColors({ runStatus });
+  const labelColor = selected ? colors.selected.color : colors.unselected.color;
+
+  return (
+    <StyledNodeLabelWrapper className={className}>
+      <Text
+        size="xs"
+        weight="semibold"
+        color="light"
+        truncate
+        style={{ color: labelColor }}
+      >
+        {children}
+      </Text>
+    </StyledNodeLabelWrapper>
+  );
+};

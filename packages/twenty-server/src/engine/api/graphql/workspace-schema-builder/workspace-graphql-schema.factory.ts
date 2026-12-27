@@ -1,38 +1,53 @@
 import { Injectable } from '@nestjs/common';
 
-import { GraphQLSchema } from 'graphql';
+import { GraphQLObjectType, GraphQLSchema } from 'graphql';
+import { isDefined } from 'twenty-shared/utils';
 
+import { GqlOperation } from 'src/engine/api/graphql/workspace-schema-builder/enums/gql-operation.enum';
+import {
+  WorkspaceGraphQLSchemaException,
+  WorkspaceGraphQLSchemaExceptionCode,
+} from 'src/engine/api/graphql/workspace-schema-builder/exceptions/workspace-graphql-schema.exception';
 import { GqlTypeGenerator } from 'src/engine/api/graphql/workspace-schema-builder/graphql-type-generators/gql-type.generator';
-import { OrphanedTypesGenerator } from 'src/engine/api/graphql/workspace-schema-builder/graphql-type-generators/orphaned-types.generator';
-import { MutationTypeGenerator } from 'src/engine/api/graphql/workspace-schema-builder/graphql-type-generators/root-types/mutation-type.generator';
-import { QueryTypeGenerator } from 'src/engine/api/graphql/workspace-schema-builder/graphql-type-generators/root-types/query-type.generator';
-import { type ObjectMetadataEntity } from 'src/engine/metadata-modules/object-metadata/object-metadata.entity';
+import { type SchemaGenerationContext } from 'src/engine/api/graphql/workspace-schema-builder/types/schema-generation-context.type';
 
 @Injectable()
 export class WorkspaceGraphQLSchemaGenerator {
-  constructor(
-    private readonly gqlTypeGenerator: GqlTypeGenerator,
-    private readonly queryTypeGenerator: QueryTypeGenerator,
-    private readonly mutationTypeGenerator: MutationTypeGenerator,
-    private readonly orphanedTypesGenerator: OrphanedTypesGenerator,
-  ) {}
+  constructor(private readonly gqlTypeGenerator: GqlTypeGenerator) {}
 
   async generateSchema(
-    objectMetadataCollection: ObjectMetadataEntity[],
-    workspaceId: string,
+    context: SchemaGenerationContext,
   ): Promise<GraphQLSchema> {
-    await this.gqlTypeGenerator.buildAndStore(
-      objectMetadataCollection,
-      workspaceId,
+    const gqlTypesStorage = await this.gqlTypeGenerator.buildAndStore(context);
+
+    const queryType = gqlTypesStorage.getGqlTypeByKey<GraphQLObjectType>(
+      GqlOperation.Query,
+    );
+    const mutationType = gqlTypesStorage.getGqlTypeByKey<GraphQLObjectType>(
+      GqlOperation.Mutation,
     );
 
-    // Assemble schema
-    const schema = new GraphQLSchema({
-      query: this.queryTypeGenerator.fetchQueryType(),
-      mutation: this.mutationTypeGenerator.fetchMutationType(),
-      types: this.orphanedTypesGenerator.fetchOrphanedTypes(),
-    });
+    if (!isDefined(queryType)) {
+      throw new WorkspaceGraphQLSchemaException(
+        'Query type not found in GqlTypesStorage',
+        WorkspaceGraphQLSchemaExceptionCode.QUERY_TYPE_NOT_FOUND,
+      );
+    }
 
-    return schema;
+    if (!isDefined(mutationType)) {
+      throw new WorkspaceGraphQLSchemaException(
+        'Mutation type not found in GqlTypesStorage',
+        WorkspaceGraphQLSchemaExceptionCode.MUTATION_TYPE_NOT_FOUND,
+      );
+    }
+
+    return new GraphQLSchema({
+      query: queryType,
+      mutation: mutationType,
+      types: gqlTypesStorage.getAllGqlTypesExcept([
+        GqlOperation.Query,
+        GqlOperation.Mutation,
+      ]),
+    });
   }
 }

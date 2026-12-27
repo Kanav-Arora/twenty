@@ -1,52 +1,50 @@
-import { LightCopyIconButton } from '@/object-record/record-field/ui/components/LightCopyIconButton';
-import { useTheme } from '@emotion/react';
-import styled from '@emotion/styled';
+import { LightCopyIconButton } from '@/ui/input/components/LightCopyIconButton';
+import { AnimatedCircleLoading } from '@/workflow/components/internal/AnimatedCircleLoading/AnimatedCircleLoading';
+import { styled } from '@linaria/react';
+import { t } from '@lingui/core/macro';
+import { CodeEditor, CodeEditorHeader } from 'twenty-ui/components/code-editor';
 import {
   IconLoader,
   IconSquareRoundedCheck,
   IconSquareRoundedX,
-} from 'twenty-ui/display';
-import { CodeEditor, CoreEditorHeader } from 'twenty-ui/input';
-import { AnimatedCircleLoading } from 'twenty-ui/utilities';
-
+} from 'twenty-ui/icon';
+import { useTheme, themeCssVariables } from 'twenty-ui/theme';
 const StyledContainer = styled.div`
   display: flex;
-  flex-direction: column;
   flex: 1;
-  min-height: 200px;
+  flex-direction: column;
 `;
 
 const StyledCodeEditorWrapper = styled.div`
   display: flex;
   flex: 1;
   flex-direction: column;
-  min-height: 200px;
 `;
 
 type OutputAccent = 'default' | 'success' | 'error';
 
 const StyledInfoContainer = styled.div`
   display: flex;
-  font-size: ${({ theme }) => theme.font.size.md};
+  font-size: ${themeCssVariables.font.size.md};
 `;
 
 const StyledOutput = styled.div<{ accent?: OutputAccent }>`
   align-items: center;
-  gap: ${({ theme }) => theme.spacing(1)};
-  color: ${({ theme, accent }) =>
+  color: ${({ accent }) =>
     accent === 'success'
-      ? theme.color.turquoise
+      ? themeCssVariables.color.turquoise
       : accent === 'error'
-        ? theme.color.red
-        : theme.font.color.secondary};
+        ? themeCssVariables.color.red
+        : themeCssVariables.font.color.secondary};
   display: flex;
+  gap: ${themeCssVariables.spacing[1]};
 `;
 
 const StyledStatusInfo = styled.div`
+  color: ${themeCssVariables.font.color.tertiary};
   display: flex;
-  gap: ${({ theme }) => theme.spacing(2)};
-  font-size: ${({ theme }) => theme.font.size.sm};
-  color: ${({ theme }) => theme.font.color.tertiary};
+  font-size: ${themeCssVariables.font.size.sm};
+  gap: ${themeCssVariables.spacing[2]};
 `;
 
 export type ExecutionStatus = {
@@ -73,8 +71,8 @@ export const WorkflowStepExecutionResult = ({
   height = '100%',
   status,
   isTesting = false,
-  loadingMessage = 'Processing...',
-  idleMessage = 'Output',
+  loadingMessage = t`Processing...`,
+  idleMessage = t`Output`,
 }: WorkflowStepExecutionResultProps) => {
   const theme = useTheme();
 
@@ -128,12 +126,14 @@ export const WorkflowStepExecutionResult = ({
 
   return (
     <StyledContainer>
-      <CoreEditorHeader
-        leftNodes={[computeLeftNode()]}
-        rightNodes={[<LightCopyIconButton copyText={result} />]}
+      <CodeEditorHeader
+        startElement={computeLeftNode()}
+        endElement={<LightCopyIconButton copyText={result} />}
       />
       <StyledCodeEditorWrapper>
         <CodeEditor
+          resizable={true}
+          resizeLabel={t`Resize output`}
           value={result}
           language={language}
           height={height}

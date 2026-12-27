@@ -1,7 +1,7 @@
-import styled from '@emotion/styled';
-// @ts-expect-error // Todo: remove usage of react-data-grid
+import { t } from '@lingui/core/macro';
+import { styled } from '@linaria/react';
+import { themeCssVariables } from 'twenty-ui/theme';
 import { type Column, useRowSelection } from 'react-data-grid';
-import { createPortal } from 'react-dom';
 
 import {
   type ImportedStructuredRow,
@@ -11,14 +11,15 @@ import { SettingsTextInput } from '@/ui/input/components/SettingsTextInput';
 
 import camelCase from 'lodash.camelcase';
 import { isDefined } from 'twenty-shared/utils';
-import { AppTooltip, TooltipDelay } from 'twenty-ui/display';
-import { Checkbox, CheckboxVariant, Toggle } from 'twenty-ui/input';
-import { type ImportedStructuredRowMetadata } from '../types';
+import { Tooltip } from 'twenty-ui/primitives/surfaces';
+import { Checkbox, Switch } from 'twenty-ui/primitives/input';
+import { type ImportedStructuredRowMetadata } from '@/spreadsheet-import/steps/components/ValidationStep/types';
+import { TooltipDelay } from '@/ui/layout/tooltip/constants/TooltipDelay';
 
 const StyledHeaderContainer = styled.div`
   align-items: center;
   display: flex;
-  gap: ${({ theme }) => theme.spacing(1)};
+  gap: ${themeCssVariables.spacing[1]};
   position: relative;
 `;
 
@@ -40,7 +41,7 @@ const StyledCheckboxContainer = styled.div`
   width: 100%;
 `;
 
-const StyledToggleContainer = styled.div`
+const StyledSwitchContainer = styled.div`
   align-items: center;
   display: flex;
   height: 100%;
@@ -51,18 +52,20 @@ const StyledInputContainer = styled.div`
   display: flex;
   min-height: 100%;
   min-width: 100%;
-  padding-right: ${({ theme }) => theme.spacing(2)};
+  padding-right: ${themeCssVariables.spacing[2]};
 `;
 
 const StyledDefaultContainer = styled.div`
+  align-content: center;
   min-height: 100%;
   min-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 `;
 
-const StyledSelectReadonlyValueContianer = styled.div`
-  padding-left: ${({ theme }) => theme.spacing(2)};
+const StyledSelectReadonlyValueContainer = styled.div`
+  padding-left: ${themeCssVariables.spacing[2]};
 `;
 
 const SELECT_COLUMN_KEY = 'select-row';
@@ -83,21 +86,23 @@ export const generateColumns = (
     resizable: false,
     sortable: false,
     frozen: true,
-    formatter: (props: any) => {
-      // eslint-disable-next-line  react-hooks/rules-of-hooks
-      const [isRowSelected, onRowSelectionChange] = useRowSelection();
+    renderCell: (props) => {
+      // oxlint-disable-next-line  react-hooks/rules-of-hooks
+      const { isRowSelected, onRowSelectionChange } = useRowSelection();
 
       return (
         <StyledCheckboxContainer>
           <Checkbox
-            aria-label="Select"
+            aria-label={t`Select`}
             checked={isRowSelected}
-            variant={CheckboxVariant.Tertiary}
-            onChange={(event) => {
+            variant={'soft'}
+            onCheckedChange={(isChecked, eventDetails) => {
               onRowSelectionChange({
                 row: props.row,
-                checked: event.target.checked,
-                isShiftClick: (event.nativeEvent as MouseEvent).shiftKey,
+                checked: isChecked,
+                isShiftClick:
+                  'shiftKey' in eventDetails.event &&
+                  eventDetails.event.shiftKey === true,
               });
             }}
           />
@@ -113,27 +118,24 @@ export const generateColumns = (
       name: column.label,
       minWidth: 150,
       resizable: true,
-      headerRenderer: () => (
+      renderHeaderCell: () => (
         <StyledHeaderContainer>
-          <StyledHeaderLabel id={formatSafeId(column.key)}>
-            {column.label}
-          </StyledHeaderLabel>
-          <>
-            {column.description &&
-              createPortal(
-                <AppTooltip
-                  anchorSelect={`#${formatSafeId(column.key)}`}
-                  place="top"
-                  content={column.description}
-                />,
-                document.body,
-              )}
-          </>
+          <Tooltip
+            side="top"
+            content={column.description}
+            delay={TooltipDelay.mediumDelay}
+            disabled={!column.description}
+          >
+            <StyledHeaderLabel id={formatSafeId(column.key)}>
+              {column.label}
+            </StyledHeaderLabel>
+          </Tooltip>
+          <></>
         </StyledHeaderContainer>
       ),
       editable: column.fieldType.type !== 'checkbox',
       // Todo: remove usage of react-data-grid
-      editor: ({ row, onRowChange, onClose }: any) => {
+      renderEditCell: ({ row, onRowChange, onClose }) => {
         const columnKey = column.key as keyof (ImportedStructuredRow &
           ImportedStructuredRowMetadata);
         let component;
@@ -141,9 +143,9 @@ export const generateColumns = (
         switch (column.fieldType.type) {
           case 'select': {
             component = (
-              <StyledSelectReadonlyValueContianer>
+              <StyledSelectReadonlyValueContainer>
                 {row[columnKey]}
-              </StyledSelectReadonlyValueContianer>
+              </StyledSelectReadonlyValueContainer>
             );
             break;
           }
@@ -163,11 +165,8 @@ export const generateColumns = (
 
         return <StyledInputContainer>{component}</StyledInputContainer>;
       },
-      editorOptions: {
-        editOnClick: true,
-      },
       // Todo: remove usage of react-data-grid
-      formatter: ({ row, onRowChange }: { row: any; onRowChange: any }) => {
+      renderCell: ({ row, onRowChange }) => {
         const columnKey = column.key as keyof (ImportedStructuredRow &
           ImportedStructuredRowMetadata);
         let component;
@@ -175,22 +174,23 @@ export const generateColumns = (
         switch (column.fieldType.type) {
           case 'checkbox':
             component = (
-              <StyledToggleContainer
+              <StyledSwitchContainer
                 id={formatSafeId(`${columnKey}-${row.__index}`)}
                 onClick={(event) => {
                   event.stopPropagation();
                 }}
               >
-                <Toggle
-                  value={row[columnKey] as boolean}
-                  onChange={() => {
+                <Switch
+                  aria-label={column.label}
+                  checked={row[columnKey] as boolean}
+                  onCheckedChange={() => {
                     onRowChange({
                       ...row,
-                      [columnKey]: !row[columnKey],
+                      [columnKey]: row[columnKey] !== true,
                     });
                   }}
                 />
-              </StyledToggleContainer>
+              </StyledSwitchContainer>
             );
             break;
           case 'select':
@@ -216,18 +216,13 @@ export const generateColumns = (
 
         if (isDefined(row.__errors?.[columnKey])) {
           return (
-            <>
+            <Tooltip
+              content={row.__errors?.[columnKey]?.message}
+              side="top"
+              delay={TooltipDelay.shortDelay}
+            >
               {component}
-              {createPortal(
-                <AppTooltip
-                  anchorSelect={`#${formatSafeId(`${columnKey}-${row.__index}`)}`}
-                  place="top"
-                  content={row.__errors?.[columnKey]?.message}
-                  delay={TooltipDelay.shortDelay}
-                />,
-                document.body,
-              )}
-            </>
+            </Tooltip>
           );
         }
 

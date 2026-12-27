@@ -1,19 +1,21 @@
-import { ConfirmationModal } from '@/ui/layout/modal/components/ConfirmationModal';
-import { plural, t } from '@lingui/core/macro';
+import { ConfirmationDialog } from '@/ui/layout/dialog/components/ConfirmationDialog';
+import { plural } from '@lingui/core/macro';
+import { useLingui } from '@lingui/react/macro';
 
 type SettingsAdminDeleteJobsConfirmationModalProps = {
-  modalId: string;
+  modalInstanceId: string;
   jobCount: number;
   onConfirm: () => void;
   onClose?: () => void;
 };
 
 export const SettingsAdminDeleteJobsConfirmationModal = ({
-  modalId,
+  modalInstanceId,
   jobCount,
   onConfirm,
   onClose,
 }: SettingsAdminDeleteJobsConfirmationModalProps) => {
+  const { t } = useLingui();
   const title = plural(jobCount, {
     one: `Delete ${jobCount} Job`,
     other: `Delete ${jobCount} Jobs`,
@@ -25,14 +27,14 @@ export const SettingsAdminDeleteJobsConfirmationModal = ({
   });
 
   return (
-    <ConfirmationModal
-      modalId={modalId}
+    <ConfirmationDialog
+      dialogId={modalInstanceId}
       title={title}
       subtitle={subtitle}
       onConfirmClick={onConfirm}
       onClose={onClose}
       confirmButtonText={t`Delete`}
-      confirmButtonAccent="danger"
+      confirmButtonColor="danger"
     />
   );
 };

@@ -1,24 +1,28 @@
-import { settingsDraftRoleFamilyState } from '@/settings/roles/states/settingsDraftRoleFamilyState';
-import { useRecoilState } from 'recoil';
-import { useAssignRoleToApiKeyMutation } from '~/generated-metadata/graphql';
-import { type ApiKeyForRole } from '~/generated/graphql';
+import { settingsNewRoleTargetsFamilyState } from '@/settings/roles/states/settingsNewRoleTargetsFamilyState';
+import { useSetAtomFamilyState } from '@/ui/utilities/state/jotai/hooks/useSetAtomFamilyState';
+import { useMutation } from '@apollo/client/react';
+import {
+  type ApiKeyForRole,
+  AssignRoleToApiKeyDocument,
+} from '~/generated-metadata/graphql';
 
 export const useUpdateApiKeyRole = (roleId: string) => {
-  const [settingsDraftRole, setSettingsDraftRole] = useRecoilState(
-    settingsDraftRoleFamilyState(roleId),
+  const setSettingsNewRoleTargets = useSetAtomFamilyState(
+    settingsNewRoleTargetsFamilyState,
+    roleId,
   );
 
-  const [assignRoleToApiKeyMutation] = useAssignRoleToApiKeyMutation();
+  const [assignRoleToApiKeyMutation] = useMutation(AssignRoleToApiKeyDocument);
 
   const updateApiKeyRoleDraftState = ({
     apiKey,
   }: {
     apiKey: ApiKeyForRole;
   }) => {
-    setSettingsDraftRole({
-      ...settingsDraftRole,
-      apiKeys: [...settingsDraftRole.apiKeys, apiKey],
-    });
+    setSettingsNewRoleTargets((newRoleTargets) => ({
+      ...newRoleTargets,
+      apiKeys: [...newRoleTargets.apiKeys, apiKey],
+    }));
   };
 
   const addApiKeyToRoleAndUpdateState = async ({

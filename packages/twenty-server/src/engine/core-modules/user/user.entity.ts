@@ -1,7 +1,6 @@
 import { Field, ObjectType, registerEnumType } from '@nestjs/graphql';
 
-import { IDField } from '@ptc-org/nestjs-query-graphql';
-import { SOURCE_LOCALE } from 'twenty-shared/translations';
+import { APP_LOCALES, SOURCE_LOCALE } from 'twenty-shared/translations';
 import {
   BeforeInsert,
   BeforeUpdate,
@@ -36,7 +35,7 @@ registerEnumType(OnboardingStatus, {
   where: '"deletedAt" IS NULL',
 })
 export class UserEntity {
-  @IDField(() => UUIDScalarType)
+  @Field(() => UUIDScalarType)
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
@@ -55,12 +54,8 @@ export class UserEntity {
   }
 
   @Field()
-  @Column()
+  @Column({ type: 'citext' })
   email: string;
-
-  @Field({ nullable: true })
-  @Column({ nullable: true })
-  defaultAvatarUrl: string;
 
   @Field()
   @Column({ default: false })
@@ -70,7 +65,6 @@ export class UserEntity {
   @Column({ default: false })
   disabled: boolean;
 
-  @Field({ nullable: true })
   @Column({ nullable: true })
   passwordHash: string;
 
@@ -95,8 +89,8 @@ export class UserEntity {
   deletedAt: Date;
 
   @Field(() => String, { nullable: false })
-  @Column({ nullable: false, default: SOURCE_LOCALE })
-  locale: string;
+  @Column({ nullable: false, default: SOURCE_LOCALE, type: 'varchar' })
+  locale: keyof typeof APP_LOCALES;
 
   @OneToMany(() => AppTokenEntity, (appToken) => appToken.user, {
     cascade: true,
@@ -120,6 +114,9 @@ export class UserEntity {
 
   @Field(() => OnboardingStatus, { nullable: true })
   onboardingStatus: OnboardingStatus;
+
+  @Field(() => OnboardingStatus, { nullable: true })
+  previousOnboardingStatus: OnboardingStatus;
 
   @Field(() => WorkspaceEntity, { nullable: true })
   currentWorkspace?: Relation<WorkspaceEntity>;

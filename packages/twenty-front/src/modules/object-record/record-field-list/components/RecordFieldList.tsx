@@ -1,48 +1,36 @@
-import { ActivityTargetsInlineCell } from '@/activities/inline-cell/components/ActivityTargetsInlineCell';
 import { useObjectMetadataItem } from '@/object-metadata/hooks/useObjectMetadataItem';
-import { type CoreObjectNameSingular } from '@/object-metadata/types/CoreObjectNameSingular';
+import { FieldDescriptionTooltipProvider } from '@/object-record/record-field/ui/components/FieldDescriptionTooltipProvider';
 import { formatFieldMetadataItemAsColumnDefinition } from '@/object-metadata/utils/formatFieldMetadataItemAsColumnDefinition';
 import { useObjectPermissions } from '@/object-record/hooks/useObjectPermissions';
 import { useIsRecordReadOnly } from '@/object-record/read-only/hooks/useIsRecordReadOnly';
 import { isRecordFieldReadOnly } from '@/object-record/read-only/utils/isRecordFieldReadOnly';
+import { useRecordRestrictedFieldNames } from '@/object-record/record-store/hooks/useRecordRestrictedFieldNames';
 import { RecordFieldListCellEditModePortal } from '@/object-record/record-field-list/anchored-portal/components/RecordFieldListCellEditModePortal';
 import { RecordFieldListCellHoveredPortal } from '@/object-record/record-field-list/anchored-portal/components/RecordFieldListCellHoveredPortal';
-import { useFieldListFieldMetadataItems } from '@/object-record/record-field-list/hooks/useFieldListFieldMetadataItems';
-import { RecordDetailDuplicatesSection } from '@/object-record/record-field-list/record-detail-section/duplicate/components/RecordDetailDuplicatesSection';
-import { RecordDetailRelationSection } from '@/object-record/record-field-list/record-detail-section/relation/components/RecordDetailRelationSection';
+import { useRecordFieldListNonRelationFieldMetadataItems } from '@/object-record/record-field-list/hooks/useRecordFieldListNonRelationFieldMetadataItems';
 import { RecordFieldListComponentInstanceContext } from '@/object-record/record-field-list/states/contexts/RecordFieldListComponentInstanceContext';
 import { recordFieldListHoverPositionComponentState } from '@/object-record/record-field-list/states/recordFieldListHoverPositionComponentState';
 import { FieldContext } from '@/object-record/record-field/ui/contexts/FieldContext';
 import { RecordFieldComponentInstanceContext } from '@/object-record/record-field/ui/states/contexts/RecordFieldComponentInstanceContext';
 import { RecordInlineCell } from '@/object-record/record-inline-cell/components/RecordInlineCell';
 import { PropertyBox } from '@/object-record/record-inline-cell/property-box/components/PropertyBox';
-import { PropertyBoxSkeletonLoader } from '@/object-record/record-inline-cell/property-box/components/PropertyBoxSkeletonLoader';
 import { useRecordShowContainerActions } from '@/object-record/record-show/hooks/useRecordShowContainerActions';
 import { useRecordShowContainerData } from '@/object-record/record-show/hooks/useRecordShowContainerData';
 import { getRecordFieldInputInstanceId } from '@/object-record/utils/getRecordFieldInputId';
-import { getObjectPermissionsFromMapByObjectMetadataId } from '@/settings/roles/role-permissions/objects-permissions/utils/getObjectPermissionsFromMapByObjectMetadataId';
-import { useSetRecoilComponentState } from '@/ui/utilities/state/component-state/hooks/useSetRecoilComponentState';
+import { useSetAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentState';
 
 type RecordFieldListProps = {
   instanceId: string;
   objectNameSingular: string;
   objectRecordId: string;
-  showDuplicatesSection?: boolean;
-  showRelationSections?: boolean;
-  excludeFieldMetadataIds?: string[];
-  excludeCreatedAtAndUpdatedAt?: boolean;
 };
 
 export const RecordFieldList = ({
   instanceId,
   objectNameSingular,
   objectRecordId,
-  showDuplicatesSection = true,
-  showRelationSections = true,
-  excludeFieldMetadataIds = [],
-  excludeCreatedAtAndUpdatedAt = true,
 }: RecordFieldListProps) => {
-  const { recordLoading, isPrefetchLoading } = useRecordShowContainerData({
+  const { recordLoading } = useRecordShowContainerData({
     objectRecordId,
   });
 
@@ -54,7 +42,6 @@ export const RecordFieldList = ({
 
   const { useUpdateOneObjectRecordMutation } = useRecordShowContainerActions({
     objectNameSingular,
-    objectRecordId,
   });
 
   const isRecordReadOnly = useIsRecordReadOnly({
@@ -62,7 +49,7 @@ export const RecordFieldList = ({
     objectMetadataId: objectMetadataItem.id,
   });
 
-  const setRecordFieldListHoverPosition = useSetRecoilComponentState(
+  const setRecordFieldListHoverPosition = useSetAtomComponentState(
     recordFieldListHoverPositionComponentState,
     instanceId,
   );
@@ -71,115 +58,53 @@ export const RecordFieldList = ({
     setRecordFieldListHoverPosition(index);
   };
 
-  const {
-    inlineFieldMetadataItems,
-    inlineRelationFieldMetadataItems,
-    boxedRelationFieldMetadataItems,
-  } = useFieldListFieldMetadataItems({
-    objectNameSingular,
-    excludeFieldMetadataIds,
-    showRelationSections,
-    excludeCreatedAtAndUpdatedAt,
-  });
+  const fieldMetadataItems =
+    useRecordFieldListNonRelationFieldMetadataItems(objectNameSingular);
+
+  const restrictedFieldNames = useRecordRestrictedFieldNames(objectRecordId);
 
   return (
-    <RecordFieldListComponentInstanceContext.Provider
-      value={{
-        instanceId,
-      }}
-    >
-      <PropertyBox>
-        {isPrefetchLoading ? (
-          <PropertyBoxSkeletonLoader />
-        ) : (
-          <>
-            {inlineRelationFieldMetadataItems?.map(
-              (fieldMetadataItem, index) => (
-                <FieldContext.Provider
-                  key={objectRecordId + fieldMetadataItem.id}
-                  value={{
-                    recordId: objectRecordId,
-                    maxWidth: 200,
-                    isLabelIdentifier: false,
-                    fieldDefinition: formatFieldMetadataItemAsColumnDefinition({
-                      field: fieldMetadataItem,
-                      position: index,
-                      objectMetadataItem,
-                      showLabel: true,
-                      labelWidth: 90,
-                    }),
-                    useUpdateRecord: useUpdateOneObjectRecordMutation,
-                    isDisplayModeFixHeight: true,
-                    onMouseEnter: () => handleMouseEnter(index),
-                    anchorId: `${getRecordFieldInputInstanceId({
-                      recordId: objectRecordId,
-                      fieldName: fieldMetadataItem.name,
-                      prefix: instanceId,
-                    })}`,
-                    isRecordFieldReadOnly: isRecordFieldReadOnly({
-                      isRecordReadOnly,
-                      objectPermissions:
-                        getObjectPermissionsFromMapByObjectMetadataId({
-                          objectPermissionsByObjectMetadataId,
-                          objectMetadataId: objectMetadataItem.id,
-                        }),
-                      fieldMetadataItem: {
-                        id: fieldMetadataItem.id,
-                        isUIReadOnly: fieldMetadataItem.isUIReadOnly ?? false,
-                      },
-                    }),
-                  }}
-                >
-                  <ActivityTargetsInlineCell
-                    componentInstanceId={getRecordFieldInputInstanceId({
-                      recordId: objectRecordId,
-                      fieldName: fieldMetadataItem.name,
-                      prefix: instanceId,
-                    })}
-                    activityObjectNameSingular={
-                      objectNameSingular as
-                        | CoreObjectNameSingular.Note
-                        | CoreObjectNameSingular.Task
-                    }
-                    activityRecordId={objectRecordId}
-                    showLabel={true}
-                    maxWidth={200}
-                  />
-                </FieldContext.Provider>
-              ),
-            )}
-            {inlineFieldMetadataItems?.map((fieldMetadataItem, index) => (
+    <FieldDescriptionTooltipProvider>
+      <RecordFieldListComponentInstanceContext.Provider
+        value={{
+          instanceId,
+        }}
+      >
+        <PropertyBox dataTestId="record-fields-list-container">
+          {fieldMetadataItems.map((fieldMetadataItem, index) => {
+            const fieldDefinition = formatFieldMetadataItemAsColumnDefinition({
+              field: fieldMetadataItem,
+              position: index,
+              objectMetadataItem,
+              showLabel: true,
+              labelWidth: 90,
+            });
+
+            const isFieldRestricted = restrictedFieldNames.includes(
+              fieldMetadataItem.name,
+            );
+
+            return (
               <FieldContext.Provider
                 key={objectRecordId + fieldMetadataItem.id}
                 value={{
                   recordId: objectRecordId,
                   maxWidth: 200,
                   isLabelIdentifier: false,
-                  fieldDefinition: formatFieldMetadataItemAsColumnDefinition({
-                    field: fieldMetadataItem,
-                    position: index,
-                    objectMetadataItem,
-                    showLabel: true,
-                    labelWidth: 90,
-                  }),
+                  fieldDefinition,
                   useUpdateRecord: useUpdateOneObjectRecordMutation,
                   isDisplayModeFixHeight: true,
-                  isRecordFieldReadOnly: isRecordFieldReadOnly({
-                    isRecordReadOnly,
-                    objectPermissions:
-                      getObjectPermissionsFromMapByObjectMetadataId({
-                        objectPermissionsByObjectMetadataId,
-                        objectMetadataId: objectMetadataItem.id,
-                      }),
-                    fieldMetadataItem: {
-                      id: fieldMetadataItem.id,
-                      isUIReadOnly: fieldMetadataItem.isUIReadOnly ?? false,
-                    },
-                  }),
-                  onMouseEnter: () =>
-                    handleMouseEnter(
-                      index + (inlineRelationFieldMetadataItems?.length ?? 0),
-                    ),
+                  isForbidden: isFieldRestricted,
+                  isRecordFieldReadOnly:
+                    isFieldRestricted ||
+                    isRecordFieldReadOnly({
+                      isRecordReadOnly,
+                      objectMetadataId: objectMetadataItem.id,
+                      fieldMetadataItem,
+                      fieldDefinition,
+                      objectPermissionsByObjectMetadataId,
+                    }),
+                  onMouseEnter: () => handleMouseEnter(index),
                   anchorId: `${getRecordFieldInputInstanceId({
                     recordId: objectRecordId,
                     fieldName: fieldMetadataItem.name,
@@ -202,56 +127,18 @@ export const RecordFieldList = ({
                   />
                 </RecordFieldComponentInstanceContext.Provider>
               </FieldContext.Provider>
-            ))}
-          </>
-        )}
-      </PropertyBox>
-      {showDuplicatesSection && (
-        <RecordDetailDuplicatesSection
-          objectRecordId={objectRecordId}
-          objectNameSingular={objectNameSingular}
+            );
+          })}
+        </PropertyBox>
+        <RecordFieldListCellHoveredPortal
+          objectMetadataItem={objectMetadataItem}
+          recordId={objectRecordId}
         />
-      )}
-      {boxedRelationFieldMetadataItems?.map((fieldMetadataItem, index) => (
-        <FieldContext.Provider
-          key={objectRecordId + fieldMetadataItem.id}
-          value={{
-            recordId: objectRecordId,
-            isLabelIdentifier: false,
-            fieldDefinition: formatFieldMetadataItemAsColumnDefinition({
-              field: fieldMetadataItem,
-              position: index,
-              objectMetadataItem,
-            }),
-            useUpdateRecord: useUpdateOneObjectRecordMutation,
-            isDisplayModeFixHeight: true,
-            isRecordFieldReadOnly: isRecordFieldReadOnly({
-              isRecordReadOnly,
-              objectPermissions: getObjectPermissionsFromMapByObjectMetadataId({
-                objectPermissionsByObjectMetadataId,
-                objectMetadataId: objectMetadataItem.id,
-              }),
-              fieldMetadataItem: {
-                id: fieldMetadataItem.id,
-                isUIReadOnly: fieldMetadataItem.isUIReadOnly ?? false,
-              },
-            }),
-          }}
-        >
-          <RecordDetailRelationSection
-            loading={isPrefetchLoading || recordLoading}
-          />
-        </FieldContext.Provider>
-      ))}
-
-      <RecordFieldListCellHoveredPortal
-        objectMetadataItem={objectMetadataItem}
-        recordId={objectRecordId}
-      />
-      <RecordFieldListCellEditModePortal
-        objectMetadataItem={objectMetadataItem}
-        recordId={objectRecordId}
-      />
-    </RecordFieldListComponentInstanceContext.Provider>
+        <RecordFieldListCellEditModePortal
+          objectMetadataItem={objectMetadataItem}
+          recordId={objectRecordId}
+        />
+      </RecordFieldListComponentInstanceContext.Provider>
+    </FieldDescriptionTooltipProvider>
   );
 };

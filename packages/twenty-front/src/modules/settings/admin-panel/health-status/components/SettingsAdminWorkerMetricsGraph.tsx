@@ -1,36 +1,39 @@
-import { SettingsAdminTableCard } from '@/settings/admin-panel/components/SettingsAdminTableCard';
+import { ToastOnQueryErrorEffect } from '@/apollo/components/ToastOnQueryErrorEffect';
+import { useApolloAdminClient } from '@/settings/admin-panel/apollo/hooks/useApolloAdminClient';
 import { SettingsAdminWorkerMetricsTooltip } from '@/settings/admin-panel/health-status/components/SettingsAdminWorkerMetricsTooltip';
-import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
-import { useTheme } from '@emotion/react';
-import styled from '@emotion/styled';
-import { t } from '@lingui/core/macro';
+import { SettingsTableCard } from '@/settings/components/SettingsTableCard';
+import { useQuery } from '@apollo/client/react';
+import { styled } from '@linaria/react';
 import { ResponsiveLine } from '@nivo/line';
+import { capitalize, isDefined } from 'twenty-shared/utils';
+import { useTheme, themeCssVariables } from 'twenty-ui/theme';
 import {
+  GetQueueMetricsDocument,
   QueueMetricsTimeRange,
-  useGetQueueMetricsQuery,
-} from '~/generated-metadata/graphql';
+} from '~/generated-admin/graphql';
+import { useLingui } from '@lingui/react/macro';
 
 const StyledGraphContainer = styled.div`
-  background-color: ${({ theme }) => theme.background.secondary};
-  border-radius: ${({ theme }) => theme.border.radius.md};
+  background-color: ${themeCssVariables.background.secondary};
+  border: 1px solid ${themeCssVariables.border.color.medium};
+  border-radius: ${themeCssVariables.border.radius.md};
   height: 240px;
-  border: 1px solid ${({ theme }) => theme.border.color.medium};
-  margin-bottom: ${({ theme }) => theme.spacing(4)};
-  padding-top: ${({ theme }) => theme.spacing(2.5)};
+  margin-bottom: ${themeCssVariables.spacing[4]};
+  padding-top: 10px;
   width: 100%;
 `;
 
 const StyledNoDataMessage = styled.div`
   align-items: center;
-  color: ${({ theme }) => theme.font.color.light};
+  color: ${themeCssVariables.font.color.light};
   display: flex;
   height: 100%;
   justify-content: center;
 `;
 
-const StyledSettingsAdminTableCard = styled(SettingsAdminTableCard)`
-  padding-left: ${({ theme }) => theme.spacing(2)};
-  padding-right: ${({ theme }) => theme.spacing(2)};
+const StyledSettingsTableCard = styled(SettingsTableCard)`
+  padding-left: ${themeCssVariables.spacing[2]};
+  padding-right: ${themeCssVariables.spacing[2]};
 `;
 
 type SettingsAdminWorkerMetricsGraphProps = {
@@ -43,20 +46,17 @@ export const SettingsAdminWorkerMetricsGraph = ({
   queueName,
   timeRange,
 }: SettingsAdminWorkerMetricsGraphProps) => {
+  const { t } = useLingui();
+  const apolloAdminClient = useApolloAdminClient();
   const theme = useTheme();
-  const { enqueueErrorSnackBar } = useSnackBar();
 
-  const { loading, data } = useGetQueueMetricsQuery({
+  const { loading, data, error } = useQuery(GetQueueMetricsDocument, {
+    client: apolloAdminClient,
     variables: {
       queueName,
       timeRange,
     },
     fetchPolicy: 'no-cache',
-    onError: (error) => {
-      enqueueErrorSnackBar({
-        message: `Error fetching worker metrics: ${error.message}`,
-      });
-    },
   });
 
   const metricsData = data?.getQueueMetrics?.data || [];
@@ -70,7 +70,9 @@ export const SettingsAdminWorkerMetricsGraph = ({
   };
 
   const getMaxYValue = () => {
-    if (!hasData) return 2;
+    if (!hasData) {
+      return 2;
+    }
 
     let maxValue = 0;
     metricsData.forEach((series) => {
@@ -103,6 +105,8 @@ export const SettingsAdminWorkerMetricsGraph = ({
 
   return (
     <>
+      <ToastOnQueryErrorEffect error={error} />
+
       <StyledGraphContainer>
         {loading ? (
           <StyledNoDataMessage>{t`Loading metrics data...`}</StyledNoDataMessage>
@@ -197,13 +201,12 @@ export const SettingsAdminWorkerMetricsGraph = ({
           <StyledNoDataMessage>{t`No metrics data available`}</StyledNoDataMessage>
         )}
       </StyledGraphContainer>
-      {metricsDetails && (
-        <StyledSettingsAdminTableCard
-          rounded
+      {isDefined(metricsDetails) && (
+        <StyledSettingsTableCard
           items={Object.entries(metricsDetails)
             .filter(([key]) => key !== '__typename')
             .map(([key, value]) => ({
-              label: key.charAt(0).toUpperCase() + key.slice(1),
+              label: capitalize(key),
               value:
                 typeof value === 'number'
                   ? value

@@ -1,141 +1,92 @@
 import { useApplyObjectFilterDropdownFilterValue } from '@/object-record/object-filter-dropdown/hooks/useApplyObjectFilterDropdownFilterValue';
-import { fieldMetadataItemUsedInDropdownComponentSelector } from '@/object-record/object-filter-dropdown/states/fieldMetadataItemUsedInDropdownComponentSelector';
 import { objectFilterDropdownCurrentRecordFilterComponentState } from '@/object-record/object-filter-dropdown/states/objectFilterDropdownCurrentRecordFilterComponentState';
-import { turnCurrencyIntoSelectableItem } from '@/object-record/object-filter-dropdown/utils/turnCurrencyIntoSelectableItem';
-import { type SelectableItem } from '@/object-record/select/types/SelectableItem';
-import { CURRENCIES } from '@/settings/data-model/constants/Currencies';
-import { DropdownContent } from '@/ui/layout/dropdown/components/DropdownContent';
-import { DropdownMenuItemsContainer } from '@/ui/layout/dropdown/components/DropdownMenuItemsContainer';
-import { DropdownMenuSearchInput } from '@/ui/layout/dropdown/components/DropdownMenuSearchInput';
-import { DropdownMenuSeparator } from '@/ui/layout/dropdown/components/DropdownMenuSeparator';
-import { GenericDropdownContentWidth } from '@/ui/layout/dropdown/constants/GenericDropdownContentWidth';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
+import { getCurrencyFilterDisplayValue } from '@/object-record/object-filter-dropdown/utils/getCurrencyFilterDisplayValue';
+import { useCurrencies } from '@/ui/input/components/internal/hooks/useCurrencies';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
 import { useLingui } from '@lingui/react/macro';
 import { isNonEmptyString } from '@sniptt/guards';
-import { type ChangeEvent, useState } from 'react';
-import { isDefined } from 'twenty-shared/utils';
-import { MenuItem, MenuItemMultiSelectAvatar } from 'twenty-ui/navigation';
+import { useState } from 'react';
+import { isNonEmptyArray, parseJson } from 'twenty-shared/utils';
+import { Dropdown } from 'twenty-ui/components/navigation';
+import { normalizeSearchText } from 'twenty-ui/utilities';
+import { z } from 'zod';
 
 export const EMPTY_FILTER_VALUE = '[]';
-export const MAX_ITEMS_TO_DISPLAY = 3;
 
 export const ObjectFilterDropdownCurrencySelect = () => {
+  const { t } = useLingui();
   const [searchText, setSearchText] = useState('');
 
-  const objectFilterDropdownCurrentRecordFilter = useRecoilComponentValue(
+  const objectFilterDropdownCurrentRecordFilter = useAtomComponentStateValue(
     objectFilterDropdownCurrentRecordFilterComponentState,
   );
 
   const { applyObjectFilterDropdownFilterValue } =
     useApplyObjectFilterDropdownFilterValue();
 
-  const fieldMetadataItemUsedInFilterDropdown = useRecoilComponentValue(
-    fieldMetadataItemUsedInDropdownComponentSelector,
-  );
+  const currencies = useCurrencies();
 
-  const currenciesAsSelectableItems = CURRENCIES.map(
-    turnCurrencyIntoSelectableItem,
-  );
-
-  const selectedCurrencies = isNonEmptyString(
+  const selectedCurrencyCodes = isNonEmptyString(
     objectFilterDropdownCurrentRecordFilter?.value,
   )
-    ? (JSON.parse(objectFilterDropdownCurrentRecordFilter.value) as string[]) // TODO: replace by a safe parse
+    ? (z
+        .array(z.string())
+        .safeParse(parseJson(objectFilterDropdownCurrentRecordFilter.value))
+        .data ?? [])
     : [];
 
-  const filteredSelectableItems = currenciesAsSelectableItems.filter(
-    (selectableItem) =>
-      selectableItem.name.toLowerCase().includes(searchText.toLowerCase()) &&
-      !selectedCurrencies.includes(selectableItem.id),
+  const normalizedSearchText = normalizeSearchText(searchText);
+
+  const matchingCurrencies = currencies.filter(({ label }) =>
+    normalizeSearchText(label).includes(normalizedSearchText),
   );
 
-  const filteredSelectedItems = currenciesAsSelectableItems.filter(
-    (selectableItem) =>
-      selectableItem.name.toLowerCase().includes(searchText.toLowerCase()) &&
-      selectedCurrencies.includes(selectableItem.id),
-  );
+  const handleSelectedCurrencyCodesChange = (newCurrencyCodes: string[]) => {
+    const newSelectedCurrencies = currencies.filter(({ value }) =>
+      newCurrencyCodes.includes(value),
+    );
 
-  const { t } = useLingui();
-
-  const handleMultipleItemSelectChange = (
-    itemToSelect: SelectableItem,
-    newSelectedValue: boolean,
-  ) => {
-    const newSelectedItemIds = newSelectedValue
-      ? [...selectedCurrencies, itemToSelect.id]
-      : selectedCurrencies.filter((id) => id !== itemToSelect.id);
-
-    if (!isDefined(fieldMetadataItemUsedInFilterDropdown)) {
-      throw new Error(
-        'Field metadata item used in filter dropdown should be defined',
-      );
-    }
-
-    const selectedItemNames = currenciesAsSelectableItems
-      .filter((option) => newSelectedItemIds.includes(option.id))
-      .map((option) => option.name);
-
-    const currenciesLabel = t`currencies`;
-
-    const filterDisplayValue =
-      selectedItemNames.length > MAX_ITEMS_TO_DISPLAY
-        ? `${selectedItemNames.length} ${currenciesLabel}`
-        : selectedItemNames.join(', ');
-
-    const newFilterValue =
-      newSelectedItemIds.length > 0
-        ? JSON.stringify(newSelectedItemIds)
-        : EMPTY_FILTER_VALUE;
-
-    applyObjectFilterDropdownFilterValue(newFilterValue, filterDisplayValue);
+    applyObjectFilterDropdownFilterValue(
+      isNonEmptyArray(newSelectedCurrencies)
+        ? JSON.stringify(newSelectedCurrencies.map(({ value }) => value))
+        : EMPTY_FILTER_VALUE,
+      getCurrencyFilterDisplayValue(
+        newSelectedCurrencies.map(({ label }) => label),
+      ),
+    );
   };
 
-  const showNoResult =
-    filteredSelectableItems.length === 0 &&
-    filteredSelectedItems.length === 0 &&
-    searchText !== '';
-
   return (
-    <DropdownContent widthInPixels={GenericDropdownContentWidth.ExtraLarge}>
-      <DropdownMenuSearchInput
+    <>
+      <Dropdown.Search
         autoFocus
-        type="text"
         value={searchText}
+        onValueChange={setSearchText}
         placeholder={t`Search currency`}
-        onChange={(event: ChangeEvent<HTMLInputElement>) => {
-          setSearchText(event.target.value);
-        }}
+        aria-label={t`Search currency`}
       />
-      <DropdownMenuSeparator />
-      <DropdownMenuItemsContainer hasMaxHeight>
-        {filteredSelectedItems?.map((item) => {
-          return (
-            <MenuItemMultiSelectAvatar
-              key={item.id}
-              selected={true}
-              onSelectChange={(newCheckedValue) => {
-                handleMultipleItemSelectChange(item, newCheckedValue);
-              }}
-              text={item.name}
-              avatar={item.AvatarIcon && <item.AvatarIcon size="16" />}
-            />
-          );
-        })}
-        {filteredSelectableItems?.map((item) => {
-          return (
-            <MenuItemMultiSelectAvatar
-              key={item.id}
-              selected={false}
-              onSelectChange={(newCheckedValue) => {
-                handleMultipleItemSelectChange(item, newCheckedValue);
-              }}
-              text={item.name}
-              avatar={item.AvatarIcon && <item.AvatarIcon size="16" />}
-            />
-          );
-        })}
-        {showNoResult && <MenuItem text={t`No results`} />}
-      </DropdownMenuItemsContainer>
-    </DropdownContent>
+      <Dropdown.Separator />
+      <Dropdown.Section scrollable>
+        <Dropdown.SelectionGroup
+          multiple
+          aria-label={t`Currencies`}
+          value={selectedCurrencyCodes}
+          onValueChange={handleSelectedCurrencyCodesChange}
+        >
+          {matchingCurrencies.map(({ value, label, Icon }) => (
+            <Dropdown.OptionItem
+              key={value}
+              value={value}
+              startIcon={<Icon size={16} />}
+            >
+              {label}
+            </Dropdown.OptionItem>
+          ))}
+        </Dropdown.SelectionGroup>
+        {!isNonEmptyArray(matchingCurrencies) && (
+          <Dropdown.Empty>{t`No results`}</Dropdown.Empty>
+        )}
+      </Dropdown.Section>
+    </>
   );
 };

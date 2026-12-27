@@ -1,43 +1,41 @@
 import { FieldContext } from '@/object-record/record-field/ui/contexts/FieldContext';
 import { useFullNameFieldDisplay } from '@/object-record/record-field/ui/meta-types/hooks/useFullNameFieldDisplay';
 import { useRecordTitleCell } from '@/object-record/record-title-cell/hooks/useRecordTitleCell';
-import { getRecordFieldInputInstanceId } from '@/object-record/utils/getRecordFieldInputId';
 import { usePushFocusItemToFocusStack } from '@/ui/utilities/focus/hooks/usePushFocusItemToFocusStack';
 import { FocusComponentType } from '@/ui/utilities/focus/types/FocusComponentType';
-import { withTheme, type Theme } from '@emotion/react';
-import styled from '@emotion/styled';
+import { styled } from '@linaria/react';
 import { isNonEmptyString } from '@sniptt/guards';
 import { useContext } from 'react';
-import { OverflowingTextWithTooltip } from 'twenty-ui/display';
+import { OverflowingTextWithTooltip } from 'twenty-ui/primitives/typography';
+import { themeCssVariables } from 'twenty-ui/theme';
+import { useLingui } from '@lingui/react/macro';
+import { RecordTitleCellComponentInstanceContext } from '@/object-record/record-title-cell/states/contexts/RecordTitleCellComponentInstanceContext';
+import { useAvailableComponentInstanceIdOrThrow } from '@/ui/utilities/state/component-state/hooks/useAvailableComponentInstanceIdOrThrow';
 
 const StyledDiv = styled.div`
   align-items: center;
   background: inherit;
   border: none;
-  border-radius: ${({ theme }) => theme.border.radius.sm};
-  color: ${({ theme }) => theme.font.color.primary};
-  cursor: pointer;
-  overflow: hidden;
-  height: 28px;
-  padding: ${({ theme }) => theme.spacing(0, 1.25)};
+  border-radius: ${themeCssVariables.border.radius.md};
   box-sizing: border-box;
+  color: ${themeCssVariables.font.color.primary};
+  cursor: pointer;
   display: flex;
-  align-items: center;
+  height: 24px;
   justify-content: center;
-  :hover {
-    background: ${({ theme }) => theme.background.transparent.light};
+  overflow: hidden;
+  padding: ${themeCssVariables.spacing[0]} 5px;
+  &:hover {
+    background: ${themeCssVariables.background.transparent.light};
   }
 `;
 
-const StyledEmptyText = withTheme(styled.div<{ theme: Theme }>`
-  color: ${({ theme }) => theme.font.color.tertiary};
-`);
+const StyledEmptyText = styled.div`
+  color: ${themeCssVariables.font.color.tertiary};
+`;
 
-export const RecordTitleFullNameFieldDisplay = ({
-  containerType,
-}: {
-  containerType: string;
-}) => {
+export const RecordTitleFullNameFieldDisplay = () => {
+  const { t } = useLingui();
   const { recordId, fieldDefinition } = useContext(FieldContext);
 
   const { openRecordTitleCell } = useRecordTitleCell();
@@ -51,11 +49,9 @@ export const RecordTitleFullNameFieldDisplay = ({
 
   const { pushFocusItemToFocusStack } = usePushFocusItemToFocusStack();
 
-  const recordTitleCellId = getRecordFieldInputInstanceId({
-    recordId,
-    fieldName: fieldDefinition.metadata.fieldName,
-    prefix: containerType,
-  });
+  const recordTitleCellId = useAvailableComponentInstanceIdOrThrow(
+    RecordTitleCellComponentInstanceContext,
+  );
 
   return (
     <StyledDiv
@@ -73,17 +69,13 @@ export const RecordTitleFullNameFieldDisplay = ({
 
         openRecordTitleCell({
           recordId,
-          fieldName: fieldDefinition.metadata.fieldName,
-          instanceId: getRecordFieldInputInstanceId({
-            recordId,
-            fieldName: fieldDefinition.metadata.fieldName,
-            prefix: containerType,
-          }),
+          fieldMetadataItemId: fieldDefinition.fieldMetadataId,
+          instanceId: recordTitleCellId,
         });
       }}
     >
       {!content ? (
-        <StyledEmptyText>Untitled</StyledEmptyText>
+        <StyledEmptyText>{t`Untitled`}</StyledEmptyText>
       ) : (
         <OverflowingTextWithTooltip
           text={isNonEmptyString(content) ? content : fieldDefinition.label}

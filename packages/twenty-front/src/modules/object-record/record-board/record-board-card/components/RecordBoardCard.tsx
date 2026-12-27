@@ -1,11 +1,8 @@
-import { recordIndexActionMenuDropdownPositionComponentState } from '@/action-menu/states/recordIndexActionMenuDropdownPositionComponentState';
-import { getActionMenuDropdownIdFromActionMenuId } from '@/action-menu/utils/getActionMenuDropdownIdFromActionMenuId';
-import { getActionMenuIdFromRecordIndexId } from '@/action-menu/utils/getActionMenuIdFromRecordIndexId';
 import { RecordBoardCardContext } from '@/object-record/record-board/record-board-card/contexts/RecordBoardCardContext';
 import { isRecordBoardCardActiveComponentFamilyState } from '@/object-record/record-board/states/isRecordBoardCardActiveComponentFamilyState';
 import { isRecordBoardCardFocusedComponentFamilyState } from '@/object-record/record-board/states/isRecordBoardCardFocusedComponentFamilyState';
-import { isRecordBoardCardSelectedComponentFamilyState } from '@/object-record/record-board/states/isRecordBoardCardSelectedComponentFamilyState';
-import { useRecordDragState } from '@/object-record/record-drag/shared/hooks/useRecordDragState';
+import { useOpenRecordContextMenu } from '@/object-record/record-selection/hooks/useOpenRecordContextMenu';
+import { isRecordSelectedComponentFamilyState } from '@/object-record/record-selection/states/isRecordSelectedComponentFamilyState';
 
 import { useActiveRecordBoardCard } from '@/object-record/record-board/hooks/useActiveRecordBoardCard';
 import { useFocusedRecordBoardCard } from '@/object-record/record-board/hooks/useFocusedRecordBoardCard';
@@ -18,85 +15,60 @@ import { RecordBoardCardComponentInstanceContext } from '@/object-record/record-
 import { recordBoardCardIsExpandedComponentState } from '@/object-record/record-board/record-board-card/states/recordBoardCardIsExpandedComponentState';
 import { RecordBoardComponentInstanceContext } from '@/object-record/record-board/states/contexts/RecordBoardComponentInstanceContext';
 import { RecordCard } from '@/object-record/record-card/components/RecordCard';
+import { RecordDragMultiDragStack } from '@/object-record/record-drag/components/RecordDragMultiDragStack';
+import { isRecordIdSecondaryDragMultipleComponentFamilyState } from '@/object-record/record-drag/states/isRecordIdSecondaryDragMultipleComponentFamilyState';
 import { useOpenRecordFromIndexView } from '@/object-record/record-index/hooks/useOpenRecordFromIndexView';
-import { useOpenDropdown } from '@/ui/layout/dropdown/hooks/useOpenDropdown';
-import { useScrollWrapperHTMLElement } from '@/ui/utilities/scroll/hooks/useScrollWrapperHTMLElement';
 import { useAvailableComponentInstanceIdOrThrow } from '@/ui/utilities/state/component-state/hooks/useAvailableComponentInstanceIdOrThrow';
-import { useRecoilComponentFamilyState } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentFamilyState';
-import { useRecoilComponentFamilyValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentFamilyValue';
-import { useRecoilComponentState } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentState';
-import { useSetRecoilComponentState } from '@/ui/utilities/state/component-state/hooks/useSetRecoilComponentState';
+import { useAtomComponentFamilyStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentFamilyStateValue';
+import { useAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentState';
 import { useGetCurrentViewOnly } from '@/views/hooks/useGetCurrentViewOnly';
-import styled from '@emotion/styled';
+import { styled } from '@linaria/react';
 import { useContext } from 'react';
-import { InView, useInView } from 'react-intersection-observer';
-import { AnimatedEaseInOut } from 'twenty-ui/utilities';
+import { Collapsible } from 'twenty-ui/primitives/layout';
+import { themeCssVariables } from 'twenty-ui/theme';
 import { useDebouncedCallback } from 'use-debounce';
 
 const StyledCardContainer = styled.div<{ isPrimaryMultiDrag?: boolean }>`
   position: relative;
-  ${({ isPrimaryMultiDrag }) =>
-    isPrimaryMultiDrag &&
-    `
-    transform: scale(1.02);
-    z-index: 10;
-  `}
-`;
-
-const StyledRecordBoardCardStackCard = styled.div<{ offset: number }>`
-  position: absolute;
-  top: ${({ offset }) => (offset === 1 ? 2 : (offset - 1) * 4 + 2)}px;
-  left: 0;
-  right: 0;
-  height: 100%;
-  background-color: ${({ theme }) => theme.accent.tertiary};
-  border: 1px solid ${({ theme }) => theme.border.color.medium};
-  border-radius: ${({ theme }) => theme.border.radius.sm};
-  z-index: ${({ offset }) => -offset};
+  transform: ${({ isPrimaryMultiDrag }) =>
+    isPrimaryMultiDrag ? 'scale(1.02)' : 'none'};
+  z-index: ${({ isPrimaryMultiDrag }) => (isPrimaryMultiDrag ? '10' : 'auto')};
 `;
 
 const StyledBoardCardWrapper = styled.div`
-  padding-bottom: ${({ theme }) => theme.spacing(2)};
+  padding-bottom: ${themeCssVariables.spacing[2]};
   width: 100%;
 `;
 
 export const RecordBoardCard = () => {
-  const { recordId, rowIndex, columnIndex } = useContext(
-    RecordBoardCardContext,
-  );
+  const { recordId, rowIndex, columnIndex, isDragOverlay, isMultiDragOverlay } =
+    useContext(RecordBoardCardContext);
 
   const recordBoardId = useAvailableComponentInstanceIdOrThrow(
     RecordBoardComponentInstanceContext,
   );
 
-  const multiDragState = useRecordDragState('board', recordBoardId);
-
-  const isPrimaryMultiDrag =
-    multiDragState?.isDragging &&
-    recordId === multiDragState.primaryDraggedRecordId &&
-    multiDragState.originalSelection.length > 1;
-
-  const isSecondaryDragged =
-    multiDragState?.isDragging &&
-    multiDragState.originalSelection.includes(recordId) &&
-    recordId !== multiDragState.primaryDraggedRecordId;
+  const isRecordIdSecondaryDragMultiple = useAtomComponentFamilyStateValue(
+    isRecordIdSecondaryDragMultipleComponentFamilyState,
+    { recordId },
+  );
 
   const { currentView } = useGetCurrentViewOnly();
 
   const isCompactModeActive = currentView?.isCompact ?? false;
 
-  const [isCardExpanded, setIsCardExpanded] = useRecoilComponentState(
-    recordBoardCardIsExpandedComponentState,
-    `record-board-card-${recordId}`,
-  );
-
-  const [isCurrentCardSelected, setIsCurrentCardSelected] =
-    useRecoilComponentFamilyState(
-      isRecordBoardCardSelectedComponentFamilyState,
-      recordId,
+  const [recordBoardCardIsExpanded, setRecordBoardCardIsExpanded] =
+    useAtomComponentState(
+      recordBoardCardIsExpandedComponentState,
+      `record-board-card-${recordId}`,
     );
 
-  const isCurrentCardFocused = useRecoilComponentFamilyValue(
+  const isRecordSelected = useAtomComponentFamilyStateValue(
+    isRecordSelectedComponentFamilyState,
+    recordId,
+  );
+
+  const isRecordBoardCardFocused = useAtomComponentFamilyStateValue(
     isRecordBoardCardFocusedComponentFamilyState,
     {
       rowIndex,
@@ -104,7 +76,7 @@ export const RecordBoardCard = () => {
     },
   );
 
-  const isCurrentCardActive = useRecoilComponentFamilyValue(
+  const isRecordBoardCardActive = useAtomComponentFamilyStateValue(
     isRecordBoardCardActiveComponentFamilyState,
     {
       rowIndex,
@@ -112,37 +84,11 @@ export const RecordBoardCard = () => {
     },
   );
 
-  const actionMenuId = getActionMenuIdFromRecordIndexId(recordBoardId);
-
-  const actionMenuDropdownId =
-    getActionMenuDropdownIdFromActionMenuId(actionMenuId);
-
-  const setActionMenuDropdownPosition = useSetRecoilComponentState(
-    recordIndexActionMenuDropdownPositionComponentState,
-    actionMenuDropdownId,
-  );
-
-  const { openDropdown } = useOpenDropdown();
+  const { openRecordContextMenu } = useOpenRecordContextMenu();
 
   const { openRecordFromIndexView } = useOpenRecordFromIndexView();
   const { activateBoardCard } = useActiveRecordBoardCard(recordBoardId);
   const { unfocusBoardCard } = useFocusedRecordBoardCard(recordBoardId);
-
-  const handleContextMenuOpen = (event: React.MouseEvent) => {
-    event.preventDefault();
-    setIsCurrentCardSelected(true);
-    setActionMenuDropdownPosition({
-      x: event.clientX,
-      y: event.clientY,
-    });
-    openDropdown({
-      dropdownComponentInstanceIdFromProps: actionMenuDropdownId,
-      globalHotkeysConfig: {
-        enableGlobalHotkeysWithModifiers: true,
-        enableGlobalHotkeysConflictingWithKeyboard: false,
-      },
-    });
-  };
 
   const handleCardClick = () => {
     activateBoardCard({ rowIndex, columnIndex });
@@ -151,17 +97,10 @@ export const RecordBoardCard = () => {
   };
 
   const onMouseLeaveBoard = useDebouncedCallback(() => {
-    if (isCompactModeActive && isCardExpanded) {
-      setIsCardExpanded(false);
+    if (isCompactModeActive && recordBoardCardIsExpanded) {
+      setRecordBoardCardIsExpanded(false);
     }
   }, 800);
-
-  const { scrollWrapperHTMLElement } = useScrollWrapperHTMLElement();
-
-  const { ref: cardRef } = useInView({
-    root: scrollWrapperHTMLElement,
-    rootMargin: '1000px',
-  });
 
   return (
     <RecordBoardCardComponentInstanceContext.Provider
@@ -171,45 +110,34 @@ export const RecordBoardCard = () => {
     >
       <StyledBoardCardWrapper
         data-click-outside-id={RECORD_BOARD_CARD_CLICK_OUTSIDE_ID}
-        onContextMenu={handleContextMenuOpen}
+        onContextMenu={(event) => openRecordContextMenu({ event, recordId })}
       >
-        <InView>
-          <StyledCardContainer isPrimaryMultiDrag={isPrimaryMultiDrag}>
-            {isPrimaryMultiDrag &&
-              Array.from({
-                length: Math.min(
-                  5,
-                  multiDragState.originalSelection.length - 1,
-                ),
-              }).map((_, index) => (
-                <StyledRecordBoardCardStackCard
-                  key={index}
-                  offset={index + 1}
-                />
-              ))}
-
-            <RecordCard
-              ref={cardRef}
-              data-selected={isCurrentCardSelected}
-              data-focused={isCurrentCardFocused}
-              data-active={isCurrentCardActive}
-              onMouseLeave={onMouseLeaveBoard}
-              onClick={handleCardClick}
-              isPrimaryMultiDrag={isPrimaryMultiDrag}
-              isSecondaryDragged={isSecondaryDragged}
+        <StyledCardContainer isPrimaryMultiDrag={isMultiDragOverlay}>
+          {isMultiDragOverlay && <RecordDragMultiDragStack />}
+          <RecordCard
+            data-selected={isRecordSelected}
+            data-focused={isRecordBoardCardFocused}
+            data-active={isRecordBoardCardActive}
+            onMouseLeave={onMouseLeaveBoard}
+            onClick={handleCardClick}
+            isDragging={!isDragOverlay && isRecordIdSecondaryDragMultiple}
+          >
+            <RecordBoardCardHeader />
+            <Collapsible.Root
+              open={recordBoardCardIsExpanded || !isCompactModeActive}
             >
-              <RecordBoardCardHeader />
-              <AnimatedEaseInOut
-                isOpen={isCardExpanded || !isCompactModeActive}
-                initial={false}
-              >
+              <Collapsible.Panel>
                 <RecordBoardCardBody />
-              </AnimatedEaseInOut>
-            </RecordCard>
-          </StyledCardContainer>
-          <RecordBoardCardCellHoveredPortal />
-          <RecordBoardCardCellEditModePortal />
-        </InView>
+              </Collapsible.Panel>
+            </Collapsible.Root>
+          </RecordCard>
+        </StyledCardContainer>
+        {!isDragOverlay && (
+          <>
+            <RecordBoardCardCellHoveredPortal />
+            <RecordBoardCardCellEditModePortal />
+          </>
+        )}
       </StyledBoardCardWrapper>
     </RecordBoardCardComponentInstanceContext.Provider>
   );

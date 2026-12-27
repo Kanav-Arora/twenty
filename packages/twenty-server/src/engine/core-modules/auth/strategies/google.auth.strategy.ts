@@ -2,14 +2,21 @@ import { Injectable } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 
 import { type Request } from 'express';
-import { Strategy, type VerifyCallback } from 'passport-google-oauth20';
+import {
+  type AuthenticateOptionsGoogle,
+  Strategy,
+  type Profile as GoogleProfile,
+  type VerifyCallback,
+} from 'passport-google-oauth20';
 import { type APP_LOCALES } from 'twenty-shared/translations';
+import { parseJson } from 'twenty-shared/utils';
 
 import {
   AuthException,
   AuthExceptionCode,
 } from 'src/engine/core-modules/auth/auth.exception';
-import { type SocialSSOSignInUpActionType } from 'src/engine/core-modules/auth/types/signInUp.type';
+import { type SocialSsoSignInUpActionType } from 'src/engine/core-modules/auth/types/sign-in-up.type';
+import { type SocialSsoState } from 'src/engine/core-modules/auth/types/social-sso-state.type';
 import { TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
 
 export type GoogleRequest = Omit<
@@ -23,10 +30,10 @@ export type GoogleRequest = Omit<
     picture: string | null;
     locale?: keyof typeof APP_LOCALES | null;
     workspaceInviteHash?: string;
-    workspacePersonalInviteToken?: string;
-    action: SocialSSOSignInUpActionType;
+    action: SocialSsoSignInUpActionType;
     workspaceId?: string;
     billingCheckoutSessionState?: string;
+    returnToPath?: string;
   };
 };
 
@@ -42,16 +49,16 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
     });
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticate(req: Request, options: any) {
+  authenticate(req: Request, options: AuthenticateOptionsGoogle) {
     options = {
       ...options,
       state: JSON.stringify({
         workspaceInviteHash: req.query.workspaceInviteHash,
         workspaceId: req.params.workspaceId,
         billingCheckoutSessionState: req.query.billingCheckoutSessionState,
-        workspacePersonalInviteToken: req.query.workspacePersonalInviteToken,
         action: req.query.action,
+        locale: req.query.locale,
+        returnToPath: req.query.returnToPath,
       }),
     };
 
@@ -62,19 +69,13 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
     request: GoogleRequest,
     _accessToken: string,
     _refreshToken: string,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    profile: any,
+    profile: GoogleProfile,
     done: VerifyCallback,
   ): Promise<void> {
     const { name, emails, photos } = profile;
-    const state =
-      typeof request.query.state === 'string'
-        ? JSON.parse(request.query.state)
-        : undefined;
+    const state = parseJson<SocialSsoState>(request.query.state as string);
 
-    const firstVerifiedEmail = emails.find(
-      (email: { verified: boolean }) => email?.verified === true,
-    )?.value;
+    const firstVerifiedEmail = emails?.find((email) => email?.verified)?.value;
 
     if (!firstVerifiedEmail) {
       throw new AuthException(
@@ -85,15 +86,15 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
 
     const user: GoogleRequest['user'] = {
       email: firstVerifiedEmail,
-      firstName: name.givenName,
-      lastName: name.familyName,
-      picture: photos?.[0]?.value,
-      workspaceInviteHash: state.workspaceInviteHash,
-      workspacePersonalInviteToken: state.workspacePersonalInviteToken,
-      workspaceId: state.workspaceId,
-      billingCheckoutSessionState: state.billingCheckoutSessionState,
-      action: state.action,
-      locale: state.locale,
+      firstName: name?.givenName,
+      lastName: name?.familyName,
+      picture: photos?.[0]?.value ?? null,
+      workspaceInviteHash: state?.workspaceInviteHash,
+      workspaceId: state?.workspaceId,
+      billingCheckoutSessionState: state?.billingCheckoutSessionState,
+      action: state?.action ?? 'list-available-workspaces',
+      locale: state?.locale,
+      returnToPath: state?.returnToPath,
     };
 
     done(null, user);

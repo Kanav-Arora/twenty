@@ -1,6 +1,6 @@
 import { type WorkflowStep } from '@/workflow/types/Workflow';
 import { TRIGGER_STEP_ID } from 'twenty-shared/workflow';
-import { findStepPosition } from '../findStepPosition';
+import { findStepPosition } from '@/workflow/utils/findStepPosition';
 
 describe('findStepPosition', () => {
   const mockSteps: WorkflowStep[] = [
@@ -12,7 +12,7 @@ describe('findStepPosition', () => {
       settings: {
         errorHandlingOptions: {
           continueOnFailure: { value: false },
-          retryOnFailure: { value: false },
+          retryOnFailure: { value: 0 },
         },
         input: {
           objectName: 'Company',
@@ -29,7 +29,7 @@ describe('findStepPosition', () => {
       settings: {
         errorHandlingOptions: {
           continueOnFailure: { value: false },
-          retryOnFailure: { value: false },
+          retryOnFailure: { value: 0 },
         },
         input: {
           objectName: 'Company',
@@ -48,7 +48,7 @@ describe('findStepPosition', () => {
       settings: {
         errorHandlingOptions: {
           continueOnFailure: { value: false },
-          retryOnFailure: { value: false },
+          retryOnFailure: { value: 0 },
         },
         input: {
           objectName: 'Company',

@@ -1,25 +1,22 @@
-import { Modal } from '@/ui/layout/modal/components/Modal';
-import styled from '@emotion/styled';
-import { isDefined } from 'twenty-shared/utils';
-import { ChooseYourPlanContent } from '~/pages/onboarding/internal/ChooseYourPlanContent';
-import { useRecoilValue } from 'recoil';
 import { billingState } from '@/client-config/states/billingState';
-import { usePlans } from '@/billing/hooks/usePlans';
-
-const StyledChooseYourPlanPlaceholder = styled.div`
-  height: 566px;
-`;
+import { OnboardingStepPageLoader } from '@/onboarding/components/OnboardingStepPageLoader';
+import { ChooseYourPlanErrorState } from '@/onboarding/components/upgrade-free-trial/ChooseYourPlanErrorState';
+import { usePlans } from '@/settings/billing/hooks/usePlans';
+import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
+import { isDefined } from 'twenty-shared/utils';
+import { UpgradeFreeTrial } from '~/pages/onboarding/UpgradeFreeTrial';
 
 export const ChooseYourPlan = () => {
-  const { isPlansLoaded } = usePlans();
-  const billing = useRecoilValue(billingState);
-  return (
-    <Modal.Content isVerticalCentered>
-      {isDefined(billing) && isPlansLoaded ? (
-        <ChooseYourPlanContent billing={billing} />
-      ) : (
-        <StyledChooseYourPlanPlaceholder />
-      )}
-    </Modal.Content>
-  );
+  const { isPlansLoaded, error, refetch } = usePlans();
+  const billing = useAtomStateValue(billingState);
+
+  if (isDefined(billing) && isPlansLoaded) {
+    return <UpgradeFreeTrial billing={billing} />;
+  }
+
+  if (isDefined(error)) {
+    return <ChooseYourPlanErrorState onRetry={() => void refetch()} />;
+  }
+
+  return <OnboardingStepPageLoader />;
 };

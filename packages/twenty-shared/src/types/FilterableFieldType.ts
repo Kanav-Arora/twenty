@@ -20,8 +20,10 @@ export const FILTERABLE_FIELD_TYPES = [
   'ACTOR',
   'ARRAY',
   'RAW_JSON',
+  'FILES',
   'BOOLEAN',
   'UUID',
+  'AVATAR',
 ] as const;
 
 type FilterableFieldTypeBaseLiteral = (typeof FILTERABLE_FIELD_TYPES)[number];

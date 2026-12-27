@@ -1,8 +1,6 @@
+import { WorkflowActionType } from 'twenty-shared/workflow';
 import { computeWorkflowVersionStepChanges } from 'src/modules/workflow/workflow-builder/utils/compute-workflow-version-step-updates.util';
-import {
-  type WorkflowAction,
-  WorkflowActionType,
-} from 'src/modules/workflow/workflow-executor/workflow-actions/types/workflow-action.type';
+import { type WorkflowAction } from 'src/modules/workflow/workflow-executor/workflow-actions/types/workflow-action.type';
 import {
   type WorkflowTrigger,
   WorkflowTriggerType,
@@ -27,7 +25,7 @@ describe('computeWorkflowVersionStepChanges', () => {
         input: [],
         errorHandlingOptions: {
           continueOnFailure: { value: false },
-          retryOnFailure: { value: false },
+          retryOnFailure: { value: 0 },
         },
         outputSchema: {},
       },
@@ -41,13 +39,17 @@ describe('computeWorkflowVersionStepChanges', () => {
       settings: {
         input: {
           connectedAccountId: '',
-          email: '',
+          recipients: {
+            to: '',
+            cc: '',
+            bcc: '',
+          },
           subject: '',
           body: '',
         },
         errorHandlingOptions: {
           continueOnFailure: { value: false },
-          retryOnFailure: { value: false },
+          retryOnFailure: { value: 0 },
         },
         outputSchema: {},
       },
@@ -74,9 +76,8 @@ describe('computeWorkflowVersionStepChanges', () => {
       { path: ['trigger', 'nextStepIds', 1], type: 'CREATE', value: 'step-3' },
     ]);
     expect(result.stepsDiff).toMatchObject([]);
-    expect(result.stepsDiff.length).toBe(0); // No steps changed
+    expect(result.stepsDiff.length).toBe(0);
 
-    // Verify the trigger diff contains the nextStepIds change
     const nextStepIdsDiff = result.triggerDiff.find((diff) =>
       diff.path.includes('nextStepIds'),
     );
@@ -98,13 +99,12 @@ describe('computeWorkflowVersionStepChanges', () => {
         type: WorkflowActionType.CODE,
         settings: {
           input: {
-            serverlessFunctionId: '',
-            serverlessFunctionVersion: '',
-            serverlessFunctionInput: {},
+            logicFunctionId: '',
+            logicFunctionInput: {},
           },
           errorHandlingOptions: {
             continueOnFailure: { value: false },
-            retryOnFailure: { value: false },
+            retryOnFailure: { value: 0 },
           },
           outputSchema: {},
         },
@@ -123,9 +123,8 @@ describe('computeWorkflowVersionStepChanges', () => {
     expect(result.stepsDiff).toBeDefined();
     expect(result.stepsDiff.length).toBeGreaterThan(0);
     expect(result.triggerDiff).toBeDefined();
-    expect(result.triggerDiff.length).toBe(0); // No trigger changed
+    expect(result.triggerDiff.length).toBe(0);
 
-    // Verify the steps diff contains the new step
     const createDiff = result.stepsDiff.find((diff) => diff.type === 'CREATE');
 
     expect(createDiff).toBeDefined();
@@ -161,7 +160,6 @@ describe('computeWorkflowVersionStepChanges', () => {
     expect(result.stepsDiff).toBeDefined();
     expect(result.stepsDiff.length).toBeGreaterThan(0);
 
-    // Verify change diffs are present
     const triggerChangeDiff = result.triggerDiff.find(
       (diff) => diff.type === 'CHANGE',
     );
@@ -179,7 +177,6 @@ describe('computeWorkflowVersionStepChanges', () => {
     const result = computeWorkflowVersionStepChanges({
       existingTrigger: mockTrigger,
       existingSteps: mockSteps,
-      // updatedTrigger and updatedSteps are undefined
     });
 
     expect(result.triggerDiff).toBeDefined();

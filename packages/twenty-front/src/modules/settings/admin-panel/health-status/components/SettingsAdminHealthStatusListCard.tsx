@@ -1,5 +1,4 @@
 import { SettingsListCard } from '@/settings/components/SettingsListCard';
-import { useTheme } from '@emotion/react';
 import { SettingsPath } from 'twenty-shared/types';
 import { getSettingsPath } from 'twenty-shared/utils';
 import {
@@ -9,11 +8,12 @@ import {
   IconServer2,
   IconTool,
   IconUserCircle,
-} from 'twenty-ui/display';
+} from 'twenty-ui/icon';
+import { useTheme } from 'twenty-ui/theme';
 import {
   HealthIndicatorId,
   type SystemHealthService,
-} from '~/generated-metadata/graphql';
+} from '~/generated-admin/graphql';
 
 import { SettingsAdminHealthStatusRightContainer } from './SettingsAdminHealthStatusRightContainer';
 
@@ -37,7 +37,6 @@ export const SettingsAdminHealthStatusListCard = ({
   return (
     <SettingsListCard
       items={services}
-      rounded={true}
       RowIconFn={(row) => HealthStatusIcons[row.id]}
       RowIconColor={theme.font.color.tertiary}
       getItemLabel={(service) => service.label}

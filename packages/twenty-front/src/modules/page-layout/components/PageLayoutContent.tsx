@@ -1,64 +1,80 @@
 import { PageLayoutGridLayout } from '@/page-layout/components/PageLayoutGridLayout';
-import { PageLayoutVerticalListEditor } from '@/page-layout/components/PageLayoutVerticalListEditor';
-import { PageLayoutVerticalListViewer } from '@/page-layout/components/PageLayoutVerticalListViewer';
-import { useCurrentPageLayout } from '@/page-layout/hooks/useCurrentPageLayout';
-import { useReorderPageLayoutWidgets } from '@/page-layout/hooks/useReorderPageLayoutWidgets';
-import { isPageLayoutInEditModeComponentState } from '@/page-layout/states/isPageLayoutInEditModeComponentState';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
-import { useIsFeatureEnabled } from '@/workspace/hooks/useIsFeatureEnabled';
-import styled from '@emotion/styled';
+import { PageLayoutVerticalList } from '@/page-layout/components/PageLayoutVerticalList';
+import { usePageLayoutContentContext } from '@/page-layout/contexts/PageLayoutContentContext';
+import { useCurrentPageLayoutOrThrow } from '@/page-layout/hooks/useCurrentPageLayoutOrThrow';
+import { useIsPageLayoutInEditMode } from '@/page-layout/hooks/useIsPageLayoutInEditMode';
+import { usePageLayoutTabWithVisibleWidgetsOrThrow } from '@/page-layout/hooks/usePageLayoutTabWithVisibleWidgetsOrThrow';
+import { RecordPageAddWidgetSection } from '@/page-layout/widgets/components/RecordPageAddWidgetSection';
+import { RecordPageWidgetInsertionSeparator } from '@/page-layout/widgets/components/RecordPageWidgetInsertionSeparator';
+import { StandaloneWidgetPlaceholder } from '@/page-layout/widgets/components/StandaloneWidgetPlaceholder';
+import { isViewportFillingWidget } from '@/page-layout/widgets/utils/isViewportFillingWidget';
+import { styled } from '@linaria/react';
 import { isDefined } from 'twenty-shared/utils';
-import { FeatureFlagKey } from '~/generated/graphql';
+import {
+  PageLayoutTabLayoutMode,
+  PageLayoutType,
+} from '~/generated-metadata/graphql';
 
-const StyledContainer = styled.div`
-  background: ${({ theme }) => theme.background.primary};
-  box-sizing: border-box;
-  flex: 1;
-  min-height: 100%;
-  position: relative;
-  padding: ${({ theme }) => theme.spacing(2)};
-  width: 100%;
+const StyledEmptyStandalonePageContainer = styled.div`
+  display: grid;
+  height: 100%;
 `;
 
-type PageLayoutContentProps = {
-  tabId: string;
-};
+export const PageLayoutContent = () => {
+  const isPageLayoutInEditMode = useIsPageLayoutInEditMode();
 
-export const PageLayoutContent = ({ tabId }: PageLayoutContentProps) => {
-  const isRecordPageEnabled = useIsFeatureEnabled(
-    FeatureFlagKey.IS_RECORD_PAGE_LAYOUT_ENABLED,
-  );
+  const { layoutMode, tabId } = usePageLayoutContentContext();
 
-  const isPageLayoutInEditMode = useRecoilComponentValue(
-    isPageLayoutInEditModeComponentState,
-  );
+  const activeTab = usePageLayoutTabWithVisibleWidgetsOrThrow(tabId);
+  const firstWidget = activeTab.widgets[0];
 
-  const { currentPageLayout } = useCurrentPageLayout();
-  const { reorderWidgets } = useReorderPageLayoutWidgets(tabId);
+  const { currentPageLayout } = useCurrentPageLayoutOrThrow();
 
-  const activeTab = currentPageLayout?.tabs.find((tab) => tab.id === tabId);
+  const isRecordPageLayout =
+    currentPageLayout.type === PageLayoutType.RECORD_PAGE;
 
-  if (!isDefined(currentPageLayout) || !isDefined(activeTab)) {
-    return null;
-  }
+  const isGridLayout = layoutMode === PageLayoutTabLayoutMode.GRID;
 
-  const isVerticalList =
-    isRecordPageEnabled && activeTab.layoutMode === 'vertical-list';
+  const isEmptyStandalonePage =
+    currentPageLayout.type === PageLayoutType.STANDALONE_PAGE &&
+    activeTab.widgets.length === 0;
 
-  if (isVerticalList) {
+  if (isEmptyStandalonePage) {
     return (
-      <StyledContainer>
-        {isPageLayoutInEditMode ? (
-          <PageLayoutVerticalListEditor
-            widgets={activeTab.widgets}
-            onReorder={reorderWidgets}
-          />
-        ) : (
-          <PageLayoutVerticalListViewer widgets={activeTab.widgets} />
-        )}
-      </StyledContainer>
+      <StyledEmptyStandalonePageContainer>
+        <StandaloneWidgetPlaceholder />
+      </StyledEmptyStandalonePageContainer>
     );
   }
 
-  return <PageLayoutGridLayout tabId={tabId} />;
+  if (isGridLayout) {
+    return <PageLayoutGridLayout tabId={tabId} />;
+  }
+
+  return (
+    <PageLayoutVerticalList
+      isInEditMode={isPageLayoutInEditMode && isRecordPageLayout}
+      widgets={activeTab.widgets}
+      leadingElement={
+        isRecordPageLayout &&
+        isDefined(firstWidget) &&
+        isViewportFillingWidget(firstWidget) ? (
+          <RecordPageAddWidgetSection
+            insertionContext={{
+              targetWidgetId: firstWidget.id,
+              direction: 'above',
+            }}
+          />
+        ) : undefined
+      }
+      trailingElement={
+        isRecordPageLayout ? <RecordPageAddWidgetSection /> : undefined
+      }
+      renderWidgetSeparator={
+        isRecordPageLayout
+          ? (widget) => <RecordPageWidgetInsertionSeparator widget={widget} />
+          : undefined
+      }
+    />
+  );
 };

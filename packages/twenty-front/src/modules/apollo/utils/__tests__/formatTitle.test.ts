@@ -1,6 +1,6 @@
-import { OperationType } from '@/apollo/types/operation-type';
+import { OperationType } from '@/apollo/types/OperationType';
 
-import formatTitle from '../formatTitle';
+import formatTitle from '@/apollo/utils/formatTitle';
 
 describe('formatTitle', () => {
   it('should correctly format the title', () => {

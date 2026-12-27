@@ -1,21 +1,17 @@
-import { type Theme } from '@emotion/react';
 import { type WorkflowTriggerType } from '@/workflow/types/Workflow';
+import { themeCssVariables } from 'twenty-ui/theme';
 
-export const getTriggerIconColor = ({
-  theme,
-  triggerType,
-}: {
-  theme: Theme;
-  triggerType: WorkflowTriggerType;
-}) => {
+export const getTriggerIconColor = (
+  triggerType: WorkflowTriggerType,
+): string => {
   switch (triggerType) {
     case 'DATABASE_EVENT':
-      return theme.color.blue;
+      return themeCssVariables.color.blue9;
     case 'CRON':
     case 'MANUAL':
     case 'WEBHOOK':
-      return theme.color.purple;
+      return themeCssVariables.color.purple9;
     default:
-      return theme.color.purple;
+      return themeCssVariables.color.purple9;
   }
 };

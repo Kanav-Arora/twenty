@@ -1,28 +1,25 @@
-import { TEST_NOT_EXISTING_VIEW_ID } from 'test/integration/constants/test-view-ids.constants';
+import { createOneSelectFieldMetadataForIntegrationTests } from 'test/integration/metadata/suites/field-metadata/utils/create-one-select-field-metadata-for-integration-tests.util';
 import { createOneObjectMetadata } from 'test/integration/metadata/suites/object-metadata/utils/create-one-object-metadata.util';
 import { deleteOneObjectMetadata } from 'test/integration/metadata/suites/object-metadata/utils/delete-one-object-metadata.util';
 import { updateOneObjectMetadata } from 'test/integration/metadata/suites/object-metadata/utils/update-one-object-metadata.util';
-import { makeRestAPIRequest } from 'test/integration/rest/utils/make-rest-api-request.util';
+import { destroyOneView } from 'test/integration/metadata/suites/view/utils/destroy-one-view.util';
+import { makeRestApiRequest } from 'test/integration/rest/utils/make-rest-api-request.util';
 import {
+  assertMetadataRestListResponse,
   assertRestApiErrorNotFoundResponse,
   assertRestApiSuccessfulResponse,
 } from 'test/integration/rest/utils/rest-test-assertions.util';
-import {
-  createTestViewWithRestApi,
-  deleteTestViewWithRestApi,
-} from 'test/integration/rest/utils/view-rest-api.util';
+import { createTestViewWithRestApi } from 'test/integration/rest/utils/view-rest-api.util';
 import { generateRecordName } from 'test/integration/utils/generate-record-name';
-import {
-  assertViewStructure,
-  cleanupViewRecords,
-} from 'test/integration/utils/view-test.util';
+import { assertViewStructure } from 'test/integration/utils/view-test.util';
+import { ViewOpenRecordIn, ViewType } from 'twenty-shared/types';
 
-import { ViewKey } from 'src/engine/metadata-modules/view/enums/view-key.enum';
-import { ViewOpenRecordIn } from 'src/engine/metadata-modules/view/enums/view-open-record-in';
-import { ViewType } from 'src/engine/metadata-modules/view/enums/view-type.enum';
+import { type ViewDTO } from 'src/engine/metadata-modules/view/dtos/view.dto';
 
 describe('View REST API', () => {
   let testObjectMetadataId: string;
+  let testSelectFieldMetadataId: string;
+  let testViewId: string | undefined;
 
   beforeAll(async () => {
     const {
@@ -31,15 +28,24 @@ describe('View REST API', () => {
       },
     } = await createOneObjectMetadata({
       input: {
-        nameSingular: 'myTestObject',
-        namePlural: 'myTestObjects',
-        labelSingular: 'My Test Object',
-        labelPlural: 'My Test Objects',
-        icon: 'Icon123',
+        nameSingular: 'testViewObject',
+        namePlural: 'testViewObjects',
+        labelSingular: 'Test View Object',
+        labelPlural: 'Test View Objects',
+        icon: 'IconView',
       },
     });
 
     testObjectMetadataId = objectMetadataId;
+
+    const { selectFieldMetadataId } =
+      await createOneSelectFieldMetadataForIntegrationTests({
+        input: {
+          objectMetadataId,
+        },
+      });
+
+    testSelectFieldMetadataId = selectFieldMetadataId;
   });
 
   afterAll(async () => {
@@ -57,38 +63,40 @@ describe('View REST API', () => {
     });
   });
 
-  beforeEach(async () => {
-    await cleanupViewRecords();
-  });
+  afterEach(async () => {
+    if (!testViewId) {
+      return;
+    }
 
-  afterAll(async () => {
-    await cleanupViewRecords();
+    await destroyOneView({
+      viewId: testViewId,
+      expectToFail: false,
+    });
+    testViewId = undefined;
   });
 
   describe('GET /metadata/views', () => {
     it('should return all views for workspace', async () => {
-      const response = await makeRestAPIRequest({
+      const response = await makeRestApiRequest({
         method: 'get',
         path: '/metadata/views',
         bearer: APPLE_JANE_ADMIN_ACCESS_TOKEN,
       });
 
-      assertRestApiSuccessfulResponse(response);
-      expect(Array.isArray(response.body)).toBe(true);
+      assertMetadataRestListResponse<ViewDTO>(response);
     });
 
     it('should return views filtered by objectMetadataId', async () => {
-      const response = await makeRestAPIRequest({
+      const response = await makeRestApiRequest({
         method: 'get',
         path: `/metadata/views?objectMetadataId=${testObjectMetadataId}`,
         bearer: APPLE_JANE_ADMIN_ACCESS_TOKEN,
       });
 
-      assertRestApiSuccessfulResponse(response);
-      expect(Array.isArray(response.body)).toBe(true);
+      const views = assertMetadataRestListResponse<ViewDTO>(response);
 
-      if (response.body.length > 0) {
-        assertViewStructure(response.body[0]);
+      if (views.length > 0) {
+        assertViewStructure(views[0]);
       }
     });
   });
@@ -100,19 +108,21 @@ describe('View REST API', () => {
         name: viewName,
         icon: 'IconTable',
         type: ViewType.TABLE,
-        key: ViewKey.INDEX,
+        key: null,
         position: 0,
         isCompact: false,
         openRecordIn: ViewOpenRecordIn.SIDE_PANEL,
         objectMetadataId: testObjectMetadataId,
       });
 
+      testViewId = view.id;
+
       assertViewStructure(view, {
         name: viewName,
         objectMetadataId: testObjectMetadataId,
         icon: 'IconTable',
         type: ViewType.TABLE,
-        key: ViewKey.INDEX,
+        key: null,
         position: 0,
         isCompact: false,
         openRecordIn: ViewOpenRecordIn.SIDE_PANEL,
@@ -130,7 +140,10 @@ describe('View REST API', () => {
         isCompact: true,
         openRecordIn: ViewOpenRecordIn.SIDE_PANEL,
         objectMetadataId: testObjectMetadataId,
+        mainGroupByFieldMetadataId: testSelectFieldMetadataId,
       });
+
+      testViewId = kanbanView.id;
 
       assertViewStructure(kanbanView, {
         name: viewName,
@@ -139,8 +152,6 @@ describe('View REST API', () => {
         openRecordIn: ViewOpenRecordIn.SIDE_PANEL,
         objectMetadataId: testObjectMetadataId,
       });
-
-      await deleteTestViewWithRestApi(kanbanView.id);
     });
   });
 
@@ -151,14 +162,16 @@ describe('View REST API', () => {
         name: viewName,
         icon: 'IconTable',
         type: ViewType.TABLE,
-        key: ViewKey.INDEX,
+        key: null,
         position: 0,
         isCompact: false,
         openRecordIn: ViewOpenRecordIn.SIDE_PANEL,
         objectMetadataId: testObjectMetadataId,
       });
 
-      const response = await makeRestAPIRequest({
+      testViewId = view.id;
+
+      const response = await makeRestApiRequest({
         method: 'get',
         path: `/metadata/views/${view.id}`,
         bearer: APPLE_JANE_ADMIN_ACCESS_TOKEN,
@@ -173,9 +186,9 @@ describe('View REST API', () => {
     });
 
     it('should return empty object for non-existent view', async () => {
-      const response = await makeRestAPIRequest({
+      const response = await makeRestApiRequest({
         method: 'get',
-        path: `/metadata/views/${TEST_NOT_EXISTING_VIEW_ID}`,
+        path: `/metadata/views/20202020-b7a4-4f8e-9c1d-2e3f4a5b6c7d`,
         bearer: APPLE_JANE_ADMIN_ACCESS_TOKEN,
       });
 
@@ -190,12 +203,14 @@ describe('View REST API', () => {
         name: viewName,
         icon: 'IconTable',
         type: ViewType.TABLE,
-        key: ViewKey.INDEX,
+        key: null,
         position: 0,
         isCompact: false,
         openRecordIn: ViewOpenRecordIn.SIDE_PANEL,
         objectMetadataId: testObjectMetadataId,
       });
+
+      testViewId = view.id;
 
       const updatedName = generateRecordName('Updated View');
       const updateData = {
@@ -203,9 +218,10 @@ describe('View REST API', () => {
         type: ViewType.KANBAN,
         isCompact: true,
         openRecordIn: ViewOpenRecordIn.SIDE_PANEL,
+        mainGroupByFieldMetadataId: testSelectFieldMetadataId,
       };
 
-      const response = await makeRestAPIRequest({
+      const response = await makeRestApiRequest({
         method: 'patch',
         path: `/metadata/views/${view.id}`,
         body: updateData,
@@ -229,9 +245,9 @@ describe('View REST API', () => {
         type: ViewType.KANBAN,
       };
 
-      const response = await makeRestAPIRequest({
+      const response = await makeRestApiRequest({
         method: 'patch',
-        path: `/metadata/views/${TEST_NOT_EXISTING_VIEW_ID}`,
+        path: `/metadata/views/20202020-b7a4-4f8e-9c1d-2e3f4a5b6c7d`,
         body: updateData,
         bearer: APPLE_JANE_ADMIN_ACCESS_TOKEN,
       });
@@ -247,14 +263,16 @@ describe('View REST API', () => {
         name: viewName,
         icon: 'IconTable',
         type: ViewType.TABLE,
-        key: ViewKey.INDEX,
+        key: null,
         position: 0,
         isCompact: false,
         openRecordIn: ViewOpenRecordIn.SIDE_PANEL,
         objectMetadataId: testObjectMetadataId,
       });
 
-      const deleteResponse = await makeRestAPIRequest({
+      testViewId = view.id;
+
+      const deleteResponse = await makeRestApiRequest({
         method: 'delete',
         path: `/metadata/views/${view.id}`,
         bearer: APPLE_JANE_ADMIN_ACCESS_TOKEN,
@@ -262,8 +280,9 @@ describe('View REST API', () => {
 
       assertRestApiSuccessfulResponse(deleteResponse);
       expect(deleteResponse.body.success).toBe(true);
+      testViewId = undefined;
 
-      const getResponse = await makeRestAPIRequest({
+      const getResponse = await makeRestApiRequest({
         method: 'get',
         path: `/metadata/views/${view.id}`,
         bearer: APPLE_JANE_ADMIN_ACCESS_TOKEN,
@@ -273,9 +292,9 @@ describe('View REST API', () => {
     });
 
     it('should return 404 error when deleting non-existent view', async () => {
-      const response = await makeRestAPIRequest({
+      const response = await makeRestApiRequest({
         method: 'delete',
-        path: `/metadata/views/${TEST_NOT_EXISTING_VIEW_ID}`,
+        path: `/metadata/views/20202020-b7a4-4f8e-9c1d-2e3f4a5b6c7d`,
         bearer: APPLE_JANE_ADMIN_ACCESS_TOKEN,
       });
 

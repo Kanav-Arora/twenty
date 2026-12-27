@@ -1,35 +1,35 @@
-import { FormFieldInputContainer } from '@/object-record/record-field/ui/form-types/components/FormFieldInputContainer';
+import { FormFieldInputContainer } from '@/ui/input/components/FormFieldInputContainer';
+import { hasFullFormFieldBorder } from '@/ui/input/utils/hasFullFormFieldBorder';
 import { FormFieldInputInnerContainer } from '@/object-record/record-field/ui/form-types/components/FormFieldInputInnerContainer';
 import { FormFieldInputRowContainer } from '@/object-record/record-field/ui/form-types/components/FormFieldInputRowContainer';
 import { FormFieldPlaceholder } from '@/object-record/record-field/ui/form-types/components/FormFieldPlaceholder';
 import { VariableChipStandalone } from '@/object-record/record-field/ui/form-types/components/VariableChipStandalone';
-import { type VariablePickerComponent } from '@/object-record/record-field/ui/form-types/types/VariablePickerComponent';
+import { type VariablePickerComponent } from '@/ui/input/types/VariablePickerComponent';
 import { ArrayFieldMenuItem } from '@/object-record/record-field/ui/meta-types/input/components/ArrayFieldMenuItem';
-import { MultiItemBaseInput } from '@/object-record/record-field/ui/meta-types/input/components/MultiItemBaseInput';
+import { MultiItemFieldInputRow } from '@/object-record/record-field/ui/meta-types/input/components/MultiItemFieldInputRow';
+import { MultiItemFieldTextInput } from '@/object-record/record-field/ui/meta-types/input/components/MultiItemFieldTextInput';
 import { type FieldArrayValue } from '@/object-record/record-field/ui/types/FieldMetadata';
 import { ArrayDisplay } from '@/ui/field/display/components/ArrayDisplay';
-import { TextInput } from '@/ui/field/input/components/TextInput';
-import { InputLabel } from '@/ui/input/components/InputLabel';
-import { Dropdown } from '@/ui/layout/dropdown/components/Dropdown';
+import { StyledTextInput } from '@/ui/field/input/components/TextInput';
+import { Field } from 'twenty-ui/primitives/input';
 import { DropdownContent } from '@/ui/layout/dropdown/components/DropdownContent';
-import { DropdownMenuItemsContainer } from '@/ui/layout/dropdown/components/DropdownMenuItemsContainer';
-import { DropdownMenuSeparator } from '@/ui/layout/dropdown/components/DropdownMenuSeparator';
+import { DropdownRoot } from '@/ui/layout/dropdown/components/DropdownRoot';
 import { useCloseDropdown } from '@/ui/layout/dropdown/hooks/useCloseDropdown';
 import { useOpenDropdown } from '@/ui/layout/dropdown/hooks/useOpenDropdown';
-import { isDropdownOpenComponentState } from '@/ui/layout/dropdown/states/isDropdownOpenComponentState';
 import { usePushFocusItemToFocusStack } from '@/ui/utilities/focus/hooks/usePushFocusItemToFocusStack';
 import { useRemoveFocusItemFromFocusStackById } from '@/ui/utilities/focus/hooks/useRemoveFocusItemFromFocusStackById';
 import { FocusComponentType } from '@/ui/utilities/focus/types/FocusComponentType';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
-import { isStandaloneVariableString } from '@/workflow/utils/isStandaloneVariableString';
-import { useTheme } from '@emotion/react';
-import styled from '@emotion/styled';
+import { isStandaloneVariableString } from 'twenty-shared/workflow';
+import { styled } from '@linaria/react';
 import { useLingui } from '@lingui/react/macro';
-import { isNonEmptyArray } from '@sniptt/guards';
-import { useId, useRef, useState } from 'react';
+import { isNonEmptyArray, isNonEmptyString } from '@sniptt/guards';
+import { type FocusEvent, type KeyboardEvent, useId, useState } from 'react';
+import { Key } from 'ts-key-enum';
 import { isDefined } from 'twenty-shared/utils';
-import { IconPlus } from 'twenty-ui/display';
-import { MenuItem } from 'twenty-ui/navigation';
+import { doNotTranslate } from 'twenty-shared/i18n';
+import { IconPlus } from 'twenty-ui/icon';
+import { Dropdown } from 'twenty-ui/components/navigation';
+import { useTheme, themeCssVariables } from 'twenty-ui/theme';
 import { toSpliced } from '~/utils/array/toSpliced';
 
 type FormArrayFieldInputProps = {
@@ -40,6 +40,7 @@ type FormArrayFieldInputProps = {
   readonly?: boolean;
   placeholder?: string;
   testId?: string;
+  maxItemCount?: number;
 };
 
 const StyledDisplayModeReadonlyContainer = styled.div`
@@ -48,32 +49,36 @@ const StyledDisplayModeReadonlyContainer = styled.div`
   border: none;
   display: flex;
   font-family: inherit;
-  padding-inline: ${({ theme }) => theme.spacing(2)};
+  padding-inline: ${themeCssVariables.spacing[2]};
   width: 100%;
 `;
 
-const StyledDisplayModeContainer = styled(StyledDisplayModeReadonlyContainer)`
-  height: 30px;
-  cursor: pointer;
+const StyledDisplayModeContainer = styled.div<{ hasOutline: boolean }>`
+  align-items: center;
+  background: transparent;
+  border: none;
   box-sizing: border-box;
+  cursor: pointer;
+  display: flex;
+  font-family: inherit;
+  height: 30px;
+  outline: ${({ hasOutline }) => (hasOutline ? 'revert' : 'none')};
+  padding-inline: ${themeCssVariables.spacing[2]};
+  width: 100%;
 
   &:hover,
-  &[data-open='true'] {
-    background-color: ${({ theme }) => theme.background.transparent.lighter};
+  &[data-popup-open] {
+    background-color: ${themeCssVariables.background.transparent.lighter};
   }
 `;
 
-const StyledInput = styled(TextInput)`
-  padding: ${({ theme }) => `${theme.spacing(1)} ${theme.spacing(2)}`};
+const StyledInputContainer = styled.div`
+  padding: ${themeCssVariables.spacing[1]} ${themeCssVariables.spacing[2]};
 `;
 
-const StyledPlaceholder = styled(FormFieldPlaceholder)`
+const StyledPlaceholderContainer = styled.div`
   width: 100%;
 `;
-
-const parseSpacingValueAsNumber = (value: string) => {
-  return Number(value.replace('px', ''));
-};
 
 export const FormArrayFieldInput = ({
   label,
@@ -83,10 +88,10 @@ export const FormArrayFieldInput = ({
   readonly,
   placeholder,
   testId,
+  maxItemCount,
 }: FormArrayFieldInputProps) => {
   const { t } = useLingui();
   const theme = useTheme();
-
   const instanceId = useId();
 
   const { pushFocusItemToFocusStack } = usePushFocusItemToFocusStack();
@@ -125,16 +130,19 @@ export const FormArrayFieldInput = ({
   const [itemToEditIndex, setItemToEditIndex] = useState(-1);
   const isAddingNewItem = itemToEditIndex === -1;
 
-  const containerRef = useRef<HTMLDivElement>(null);
-
   const dropdownId = `dropdown-${instanceId}`;
-  const isDropdownOpen = useRecoilComponentValue(
-    isDropdownOpenComponentState,
-    dropdownId,
-  );
+
+  const hasRightElement = isDefined(VariablePicker) && !readonly;
+
+  const accessibleLabel = isNonEmptyString(label) ? label : t`Items`;
 
   const preventContainerFocusStackUpdate =
     draftValue.type === 'static' && draftValue.value.length >= 1;
+
+  const isLimitReached =
+    isDefined(maxItemCount) &&
+    draftValue.type === 'static' &&
+    draftValue.value.length >= maxItemCount;
 
   const formFieldInputInstanceId = `form-array-field-container-${instanceId}`;
   const newItemInputInstanceId = `array-field-input-new-item-${instanceId}`;
@@ -143,15 +151,51 @@ export const FormArrayFieldInput = ({
     setNewItemDraftValue(value);
   };
 
-  const handleFirstItemInputEnter = () => {
+  const commitFirstItemDraft = () => {
+    if (
+      isLimitReached ||
+      draftValue.type !== 'static' ||
+      !isNonEmptyString(newItemDraftValue.trim())
+    ) {
+      return false;
+    }
+
+    const updatedItems = [...draftValue.value, newItemDraftValue.trim()];
+
     setDraftValue({
       type: 'static',
-      value: [...draftValue.value, newItemDraftValue],
+      value: updatedItems,
     });
 
-    onChange([...draftValue.value, newItemDraftValue]);
+    onChange(updatedItems);
 
     setNewItemDraftValue('');
+
+    return true;
+  };
+
+  const handleRowBlur = (event: FocusEvent<HTMLDivElement>) => {
+    const isFocusMovingOutsideRow =
+      event.relatedTarget instanceof Node &&
+      !event.currentTarget.contains(event.relatedTarget);
+
+    if (isFocusMovingOutsideRow) {
+      commitFirstItemDraft();
+    }
+  };
+
+  const handleFirstItemInputKeyDown = (
+    event: KeyboardEvent<HTMLInputElement>,
+  ) => {
+    if (event.key !== Key.Enter || event.nativeEvent.isComposing) {
+      return;
+    }
+
+    event.stopPropagation();
+
+    if (!commitFirstItemDraft()) {
+      return;
+    }
 
     openDropdown({
       dropdownComponentInstanceIdFromProps: dropdownId,
@@ -170,7 +214,9 @@ export const FormArrayFieldInput = ({
 
   const handleDeleteItem = (index: number) => {
     if (draftValue.type !== 'static') {
-      throw new Error('Cannot delete item when value is a variable.');
+      throw new Error(
+        doNotTranslate('Cannot delete item when value is a variable.'),
+      );
     }
 
     const updatedItems = toSpliced(draftValue.value, index, 1);
@@ -200,7 +246,18 @@ export const FormArrayFieldInput = ({
     });
   };
 
-  const handleNewItemInputBlur = () => {
+  const handleNewItemInputBlur = (event: FocusEvent<HTMLInputElement>) => {
+    const isFocusMovingToAnotherElement = event.relatedTarget instanceof Node;
+
+    if (
+      isAddingNewItem &&
+      isFocusMovingToAnotherElement &&
+      isNonEmptyString(inputValue.trim())
+    ) {
+      handleNewItemInputSubmit();
+      return;
+    }
+
     removeFocusItemFromFocusStackById({
       focusId: newItemInputInstanceId,
     });
@@ -223,7 +280,9 @@ export const FormArrayFieldInput = ({
 
   const handleNewItemInputSubmit = () => {
     if (draftValue.type !== 'static') {
-      throw new Error('Cannot submit input when value is a variable.');
+      throw new Error(
+        doNotTranslate('Cannot submit input when value is a variable.'),
+      );
     }
 
     const sanitizedInput = inputValue.trim();
@@ -264,6 +323,10 @@ export const FormArrayFieldInput = ({
   };
 
   const handleAddItemButtonClick = () => {
+    if (isLimitReached) {
+      return;
+    }
+
     setItemToEditIndex(-1);
     setIsInputDisplayed(true);
   };
@@ -290,13 +353,14 @@ export const FormArrayFieldInput = ({
 
   return (
     <FormFieldInputContainer data-testid={testId}>
-      {label ? <InputLabel>{label}</InputLabel> : null}
+      {label ? <Field.Label>{label}</Field.Label> : null}
 
-      <FormFieldInputRowContainer>
+      <FormFieldInputRowContainer onBlur={handleRowBlur}>
         <FormFieldInputInnerContainer
           formFieldInputInstanceId={formFieldInputInstanceId}
           preventFocusStackUpdate={preventContainerFocusStackUpdate}
-          hasRightElement={isDefined(VariablePicker) && !readonly}
+          hasRightElement={hasRightElement}
+          shouldHighlightOnTriggerFocus
         >
           {draftValue.type === 'static' ? (
             readonly ? (
@@ -304,56 +368,68 @@ export const FormArrayFieldInput = ({
                 {draftValue.value.length > 0 ? (
                   <ArrayDisplay value={draftValue.value} />
                 ) : (
-                  <StyledPlaceholder />
+                  <StyledPlaceholderContainer>
+                    <FormFieldPlaceholder />
+                  </StyledPlaceholderContainer>
                 )}
               </StyledDisplayModeReadonlyContainer>
             ) : draftValue.value.length === 0 ? (
-              <StyledInput
-                instanceId={formFieldInputInstanceId}
-                placeholder={t`Enter an item`}
-                value={newItemDraftValue}
-                copyButton={false}
-                onChange={handleFirstItemInputChange}
-                onEnter={handleFirstItemInputEnter}
-                shouldTrim={false}
-              />
+              <StyledInputContainer>
+                <StyledTextInput
+                  autoComplete="off"
+                  placeholder={t`Enter an item`}
+                  value={newItemDraftValue}
+                  onChange={(event) =>
+                    handleFirstItemInputChange(event.target.value)
+                  }
+                  onKeyDown={handleFirstItemInputKeyDown}
+                />
+              </StyledInputContainer>
             ) : (
-              <Dropdown
-                dropdownId={dropdownId}
-                dropdownPlacement="bottom-start"
-                dropdownOffset={{
-                  y: parseSpacingValueAsNumber(theme.spacing(1)),
-                }}
-                clickableComponent={
-                  <StyledDisplayModeContainer data-open={isDropdownOpen}>
-                    <ArrayDisplay value={draftValue.value} />
-                  </StyledDisplayModeContainer>
-                }
-                clickableComponentWidth="100%"
-                dropdownComponents={
-                  <DropdownContent ref={containerRef}>
-                    <DropdownMenuItemsContainer hasMaxHeight>
-                      {draftValue.type === 'static' &&
-                        draftValue.value.map((value, index) => (
-                          <ArrayFieldMenuItem
-                            key={index}
-                            dropdownId={`array-field-input-${instanceId}-${index}`}
-                            value={value}
-                            onEdit={() => {
-                              handleEditItem(index);
-                            }}
-                            onDelete={() => {
-                              handleDeleteItem(index);
-                            }}
-                          />
-                        ))}
-                    </DropdownMenuItemsContainer>
+              <DropdownRoot dropdownId={dropdownId} type="panel">
+                <Dropdown.Trigger
+                  render={
+                    <StyledDisplayModeContainer
+                      hasOutline={
+                        !hasFullFormFieldBorder({
+                          hasRightElement,
+                        })
+                      }
+                    />
+                  }
+                  nativeButton={false}
+                  aria-label={accessibleLabel}
+                >
+                  <ArrayDisplay value={draftValue.value} />
+                </Dropdown.Trigger>
+                <DropdownContent
+                  side="bottom"
+                  align="start"
+                  sideOffset={parseInt(theme.spacing[1], 10)}
+                  aria-label={accessibleLabel}
+                >
+                  <Dropdown.Section scrollable>
+                    {draftValue.type === 'static' &&
+                      draftValue.value.map((value, index) => (
+                        <ArrayFieldMenuItem
+                          key={index}
+                          dropdownId={`array-field-input-${instanceId}-${index}`}
+                          value={value}
+                          onEdit={() => {
+                            handleEditItem(index);
+                          }}
+                          onDelete={() => {
+                            handleDeleteItem(index);
+                          }}
+                        />
+                      ))}
+                  </Dropdown.Section>
 
-                    <DropdownMenuSeparator />
+                  <Dropdown.Separator />
 
-                    {isInputDisplayed ? (
-                      <MultiItemBaseInput
-                        instanceId={newItemInputInstanceId}
+                  {isInputDisplayed ? (
+                    <MultiItemFieldInputRow hasPadding>
+                      <MultiItemFieldTextInput
                         autoFocus
                         placeholder={placeholder}
                         value={inputValue}
@@ -362,20 +438,19 @@ export const FormArrayFieldInput = ({
                         onEscape={handleNewItemInputEscape}
                         onChange={handleNewItemInputChange}
                         onEnter={handleNewItemInputSubmit}
-                        hasItem
                       />
-                    ) : (
-                      <DropdownMenuItemsContainer>
-                        <MenuItem
-                          onClick={handleAddItemButtonClick}
-                          LeftIcon={IconPlus}
-                          text={t`Add item`}
-                        />
-                      </DropdownMenuItemsContainer>
-                    )}
-                  </DropdownContent>
-                }
-              />
+                    </MultiItemFieldInputRow>
+                  ) : !isLimitReached ? (
+                    <Dropdown.Section>
+                      <Dropdown.ActionItem
+                        onClick={handleAddItemButtonClick}
+                        startIcon={<IconPlus />}
+                        closeOnClick={false}
+                      >{t`Add item`}</Dropdown.ActionItem>
+                    </Dropdown.Section>
+                  ) : null}
+                </DropdownContent>
+              </DropdownRoot>
             )
           ) : (
             <VariableChipStandalone

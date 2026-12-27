@@ -1,3 +1,4 @@
+import { useRecordRestrictedFieldNames } from '@/object-record/record-store/hooks/useRecordRestrictedFieldNames';
 import { useContextStoreObjectMetadataItemOrThrow } from '@/context-store/hooks/useContextStoreObjectMetadataItemOrThrow';
 import { getBasePathToShowPage } from '@/object-metadata/utils/getBasePathToShowPage';
 import { useIsRecordReadOnly } from '@/object-record/read-only/hooks/useIsRecordReadOnly';
@@ -7,8 +8,9 @@ import { RecordTableCellContext } from '@/object-record/record-table/contexts/Re
 import { RecordTableRowContextProvider } from '@/object-record/record-table/contexts/RecordTableRowContext';
 import { RecordTableCellFieldContextWrapper } from '@/object-record/record-table/record-table-cell/components/RecordTableCellFieldContextWrapper';
 import { type TableCellPosition } from '@/object-record/record-table/types/TableCellPosition';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
+import { useAtomComponentSelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentSelectorValue';
 import { isDefined } from 'twenty-shared/utils';
+import { OverflowingTextTooltipModeProvider } from 'twenty-ui/primitives/typography';
 
 export const RecordTableCellPortalContexts = ({
   position,
@@ -17,17 +19,19 @@ export const RecordTableCellPortalContexts = ({
   position: TableCellPosition;
   children: React.ReactNode;
 }) => {
-  const allRecordIds = useRecoilComponentValue(
+  const allRecordIds = useAtomComponentSelectorValue(
     recordIndexAllRecordIdsComponentSelector,
   );
 
   const { objectMetadataItem } = useContextStoreObjectMetadataItemOrThrow();
 
-  const visibleRecordFields = useRecoilComponentValue(
+  const visibleRecordFields = useAtomComponentSelectorValue(
     visibleRecordFieldsComponentSelector,
   );
 
   const recordId = allRecordIds.at(position.row);
+
+  const restrictedFieldNames = useRecordRestrictedFieldNames(recordId ?? '');
 
   const isRecordReadOnly = useIsRecordReadOnly({
     recordId: recordId ?? '',
@@ -48,8 +52,8 @@ export const RecordTableCellPortalContexts = ({
     <RecordTableRowContextProvider
       value={{
         recordId,
-        rowIndex: position.row,
         isSelected: false,
+        restrictedFieldNames,
         pathToShowPage:
           getBasePathToShowPage({
             objectNameSingular: objectMetadataItem.nameSingular,
@@ -61,11 +65,13 @@ export const RecordTableCellPortalContexts = ({
       <RecordTableCellContext.Provider
         value={{
           recordField,
-          cellPosition: position,
+          columnIndex: position.column,
         }}
       >
         <RecordTableCellFieldContextWrapper recordField={recordField}>
-          {children}
+          <OverflowingTextTooltipModeProvider mode="measure-on-open">
+            {children}
+          </OverflowingTextTooltipModeProvider>
         </RecordTableCellFieldContextWrapper>
       </RecordTableCellContext.Provider>
     </RecordTableRowContextProvider>

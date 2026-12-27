@@ -1,7 +1,7 @@
 import { useEdgeState } from '@/workflow/workflow-diagram/workflow-edges/hooks/useEdgeState';
 import { type WorkflowDiagramEdgeComponentProps } from '@/workflow/workflow-diagram/workflow-edges/types/WorkflowDiagramEdgeComponentProps';
-import { useTheme } from '@emotion/react';
 import { BaseEdge } from '@xyflow/react';
+import { useTheme } from 'twenty-ui/theme';
 
 type WorkflowDiagramBaseEdgeProps = Pick<
   WorkflowDiagramEdgeComponentProps,
@@ -25,7 +25,6 @@ export const WorkflowDiagramBaseEdge = ({
   path,
 }: WorkflowDiagramBaseEdgeProps) => {
   const theme = useTheme();
-
   const { isEdgeSelected, isEdgeHovered } = useEdgeState();
 
   const selected = isEdgeSelected({
@@ -43,7 +42,7 @@ export const WorkflowDiagramBaseEdge = ({
   });
 
   const stroke = selected
-    ? theme.color.blue
+    ? theme.accent.accent9
     : isHovered
       ? theme.font.color.light
       : theme.border.color.strong;

@@ -1,5 +1,6 @@
-import styled from '@emotion/styled';
+import { styled } from '@linaria/react';
 import { type ReactNode } from 'react';
+import { themeCssVariables } from 'twenty-ui/theme';
 
 type TopBarProps = {
   className?: string;
@@ -10,36 +11,39 @@ type TopBarProps = {
 };
 
 const StyledContainer = styled.div`
-  border-bottom: ${({ theme }) => `1px solid ${theme.border.color.light}`};
+  border-bottom: 1px solid ${themeCssVariables.border.color.light};
   display: flex;
-  margin-left: ${({ theme }) => theme.spacing(3)};
-
   flex-direction: column;
+
+  margin-left: ${themeCssVariables.spacing[2]};
 `;
 
 const StyledTopBar = styled.div`
   align-items: center;
 
   box-sizing: border-box;
-  color: ${({ theme }) => theme.font.color.secondary};
+  color: ${themeCssVariables.font.color.secondary};
   display: flex;
   flex-direction: row;
-  font-weight: ${({ theme }) => theme.font.weight.medium};
+  font-weight: ${themeCssVariables.font.weight.medium};
   height: 39px;
   justify-content: space-between;
-  padding-right: ${({ theme }) => theme.spacing(2)};
+  margin-left: ${themeCssVariables.spacing[1]};
+  padding-right: ${themeCssVariables.spacing[2]};
 
   z-index: 7;
 `;
 
 const StyledLeftSection = styled.div`
   display: flex;
+  flex: 1;
+  min-width: 0;
 `;
 
 const StyledRightSection = styled.div`
   display: flex;
-  font-weight: ${({ theme }) => theme.font.weight.regular};
-  gap: ${({ theme }) => theme.betweenSiblingsGap};
+  font-weight: ${themeCssVariables.font.weight.regular};
+  gap: ${themeCssVariables.betweenSiblingsGap};
 `;
 
 export const TopBar = ({

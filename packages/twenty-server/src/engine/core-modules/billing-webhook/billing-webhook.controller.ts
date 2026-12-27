@@ -5,24 +5,25 @@ import {
   Headers,
   Logger,
   Post,
-  RawBodyRequest,
+  type RawBodyRequest,
   Req,
   Res,
   UseFilters,
   UseGuards,
 } from '@nestjs/common';
 
-import { Response } from 'express';
+import { isNonEmptyString } from '@sniptt/guards';
+import { type Response } from 'express';
 import Stripe from 'stripe';
+import { ApiPath } from 'twenty-shared/types';
 
-import { BillingWebhookAlertService } from 'src/engine/core-modules/billing-webhook/services/billing-webhook-alert.service';
 import { BillingWebhookCustomerService } from 'src/engine/core-modules/billing-webhook/services/billing-webhook-customer.service';
 import { BillingWebhookEntitlementService } from 'src/engine/core-modules/billing-webhook/services/billing-webhook-entitlement.service';
 import { BillingWebhookInvoiceService } from 'src/engine/core-modules/billing-webhook/services/billing-webhook-invoice.service';
 import { BillingWebhookPriceService } from 'src/engine/core-modules/billing-webhook/services/billing-webhook-price.service';
 import { BillingWebhookProductService } from 'src/engine/core-modules/billing-webhook/services/billing-webhook-product.service';
-import { BillingWebhookSubscriptionService } from 'src/engine/core-modules/billing-webhook/services/billing-webhook-subscription.service';
 import { BillingWebhookSubscriptionScheduleService } from 'src/engine/core-modules/billing-webhook/services/billing-webhook-subscription-schedule.service';
+import { BillingWebhookSubscriptionService } from 'src/engine/core-modules/billing-webhook/services/billing-webhook-subscription.service';
 import {
   BillingException,
   BillingExceptionCode,
@@ -31,6 +32,7 @@ import { BillingWebhookEvent } from 'src/engine/core-modules/billing/enums/billi
 import { BillingRestApiExceptionFilter } from 'src/engine/core-modules/billing/filters/billing-api-exception.filter';
 import { BillingSubscriptionService } from 'src/engine/core-modules/billing/services/billing-subscription.service';
 import { StripeWebhookService } from 'src/engine/core-modules/billing/stripe/services/stripe-webhook.service';
+import { NoPermissionGuard } from 'src/engine/guards/no-permission.guard';
 import { PublicEndpointGuard } from 'src/engine/guards/public-endpoint.guard';
 
 @Controller()
@@ -45,14 +47,13 @@ export class BillingWebhookController {
     private readonly billingSubscriptionService: BillingSubscriptionService,
     private readonly billingWebhookProductService: BillingWebhookProductService,
     private readonly billingWebhookPriceService: BillingWebhookPriceService,
-    private readonly billingWebhookAlertService: BillingWebhookAlertService,
     private readonly billingWebhookInvoiceService: BillingWebhookInvoiceService,
     private readonly billingWebhookCustomerService: BillingWebhookCustomerService,
     private readonly billingWebhookSubscriptionScheduleService: BillingWebhookSubscriptionScheduleService,
   ) {}
 
-  @Post(['webhooks/stripe'])
-  @UseGuards(PublicEndpointGuard)
+  @Post(`${ApiPath.Webhooks}/stripe`)
+  @UseGuards(PublicEndpointGuard, NoPermissionGuard)
   async handleWebhooks(
     @Headers('stripe-signature') signature: string,
     @Req() req: RawBodyRequest<Request>,
@@ -117,19 +118,18 @@ export class BillingWebhookController {
           event.data,
         );
 
-      case BillingWebhookEvent.ALERT_TRIGGERED:
-        return await this.billingWebhookAlertService.processStripeEvent(
-          event.data,
-        );
-
       case BillingWebhookEvent.INVOICE_FINALIZED:
+      case BillingWebhookEvent.INVOICE_PAID:
         return await this.billingWebhookInvoiceService.processStripeEvent(
-          event.data,
+          event,
         );
 
       case BillingWebhookEvent.CUSTOMER_CREATED:
+      case BillingWebhookEvent.CUSTOMER_UPDATED:
+      case BillingWebhookEvent.PAYMENT_METHOD_ATTACHED:
+      case BillingWebhookEvent.PAYMENT_METHOD_DETACHED:
         return await this.billingWebhookCustomerService.processStripeEvent(
-          event.data,
+          event,
         );
 
       case BillingWebhookEvent.CUSTOMER_SUBSCRIPTION_CREATED:
@@ -137,7 +137,7 @@ export class BillingWebhookController {
       case BillingWebhookEvent.CUSTOMER_SUBSCRIPTION_DELETED: {
         const workspaceId = event.data.object.metadata?.workspaceId;
 
-        if (!workspaceId) {
+        if (!isNonEmptyString(workspaceId)) {
           throw new BillingException(
             'Workspace ID is required for subscription events',
             BillingExceptionCode.BILLING_SUBSCRIPTION_EVENT_WORKSPACE_NOT_FOUND,
@@ -149,6 +149,7 @@ export class BillingWebhookController {
           event,
         );
       }
+
       default:
         return {};
     }

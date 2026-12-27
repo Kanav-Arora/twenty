@@ -1,33 +1,21 @@
+import { ACTOR_SOURCE_FILTER_OPTIONS } from '@/object-record/object-filter-dropdown/constants/ActorSourceFilterOptions';
 import { useApplyObjectFilterDropdownFilterValue } from '@/object-record/object-filter-dropdown/hooks/useApplyObjectFilterDropdownFilterValue';
-import { fieldMetadataItemUsedInDropdownComponentSelector } from '@/object-record/object-filter-dropdown/states/fieldMetadataItemUsedInDropdownComponentSelector';
 import { objectFilterDropdownCurrentRecordFilterComponentState } from '@/object-record/object-filter-dropdown/states/objectFilterDropdownCurrentRecordFilterComponentState';
-import { objectFilterDropdownSearchInputComponentState } from '@/object-record/object-filter-dropdown/states/objectFilterDropdownSearchInputComponentState';
-import { getActorSourceMultiSelectOptions } from '@/object-record/object-filter-dropdown/utils/getActorSourceMultiSelectOptions';
-import { MultipleSelectDropdown } from '@/object-record/select/components/MultipleSelectDropdown';
-import { type SelectableItem } from '@/object-record/select/types/SelectableItem';
-import { DropdownContent } from '@/ui/layout/dropdown/components/DropdownContent';
-import { GenericDropdownContentWidth } from '@/ui/layout/dropdown/constants/GenericDropdownContentWidth';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
+import { getActorSourceFilterDisplayValue } from '@/object-record/object-filter-dropdown/utils/getActorSourceFilterDisplayValue';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
+import { useLingui } from '@lingui/react/macro';
 import { isNonEmptyString } from '@sniptt/guards';
-import { isDefined } from 'twenty-shared/utils';
+import { isNonEmptyArray, parseJson } from 'twenty-shared/utils';
+import { Dropdown } from 'twenty-ui/components/navigation';
+import { Avatar } from 'twenty-ui/primitives/data-display';
+import { z } from 'zod';
 
 export const EMPTY_FILTER_VALUE = '[]';
-export const MAX_ITEMS_TO_DISPLAY = 3;
 
-export const ObjectFilterDropdownSourceSelect = ({
-  dropdownId,
-}: {
-  dropdownId: string;
-}) => {
-  const objectFilterDropdownSearchInput = useRecoilComponentValue(
-    objectFilterDropdownSearchInputComponentState,
-  );
+export const ObjectFilterDropdownSourceSelect = () => {
+  const { t } = useLingui();
 
-  const fieldMetadataItemUsedInFilterDropdown = useRecoilComponentValue(
-    fieldMetadataItemUsedInDropdownComponentSelector,
-  );
-
-  const objectFilterDropdownCurrentRecordFilter = useRecoilComponentValue(
+  const objectFilterDropdownCurrentRecordFilter = useAtomComponentStateValue(
     objectFilterDropdownCurrentRecordFilterComponentState,
   );
 
@@ -37,61 +25,49 @@ export const ObjectFilterDropdownSourceSelect = ({
   const selectedSources = isNonEmptyString(
     objectFilterDropdownCurrentRecordFilter?.value,
   )
-    ? (JSON.parse(objectFilterDropdownCurrentRecordFilter.value) as string[]) // TODO: replace by a safe parse
+    ? (z
+        .array(z.string())
+        .safeParse(parseJson(objectFilterDropdownCurrentRecordFilter.value))
+        .data ?? [])
     : [];
 
-  const sourceTypes = getActorSourceMultiSelectOptions(selectedSources);
+  const handleSelectedSourcesChange = (newSelectedSources: string[]) => {
+    const selectedSourceNames = ACTOR_SOURCE_FILTER_OPTIONS.filter((option) =>
+      newSelectedSources.includes(option.id),
+    ).map((option) => option.name);
 
-  const filteredSelectedItems = sourceTypes.filter((option) =>
-    selectedSources.includes(option.id),
-  );
-
-  const handleMultipleItemSelectChange = (
-    itemToSelect: SelectableItem,
-    newSelectedValue: boolean,
-  ) => {
-    const newSelectedItemIds = newSelectedValue
-      ? [...selectedSources, itemToSelect.id]
-      : selectedSources.filter((id) => id !== itemToSelect.id);
-
-    if (!isDefined(fieldMetadataItemUsedInFilterDropdown)) {
-      throw new Error(
-        'Field metadata item used in filter dropdown should be defined',
-      );
-    }
-
-    const selectedItemNames = sourceTypes
-      .filter((option) => newSelectedItemIds.includes(option.id))
-      .map((option) => option.name);
-
-    const filterDisplayValue =
-      selectedItemNames.length > MAX_ITEMS_TO_DISPLAY
-        ? `${selectedItemNames.length} source types`
-        : selectedItemNames.join(', ');
-
-    const newFilterValue =
-      newSelectedItemIds.length > 0
-        ? JSON.stringify(newSelectedItemIds)
-        : EMPTY_FILTER_VALUE;
-
-    applyObjectFilterDropdownFilterValue(newFilterValue, filterDisplayValue);
+    applyObjectFilterDropdownFilterValue(
+      isNonEmptyArray(newSelectedSources)
+        ? JSON.stringify(newSelectedSources)
+        : EMPTY_FILTER_VALUE,
+      getActorSourceFilterDisplayValue(selectedSourceNames),
+    );
   };
 
   return (
-    <DropdownContent widthInPixels={GenericDropdownContentWidth.ExtraLarge}>
-      <MultipleSelectDropdown
-        selectableListId="object-filter-source-select-id"
-        focusId={dropdownId}
-        itemsToSelect={sourceTypes.filter(
-          (item) =>
-            !filteredSelectedItems.some((selected) => selected.id === item.id),
-        )}
-        filteredSelectedItems={filteredSelectedItems}
-        selectedItems={filteredSelectedItems}
-        onChange={handleMultipleItemSelectChange}
-        searchFilter={objectFilterDropdownSearchInput}
-        loadingItems={false}
-      />
-    </DropdownContent>
+    <Dropdown.Section scrollable>
+      <Dropdown.SelectionGroup
+        multiple
+        aria-label={t`Sources`}
+        value={selectedSources}
+        onValueChange={handleSelectedSourcesChange}
+      >
+        {ACTOR_SOURCE_FILTER_OPTIONS.map((option) => {
+          const label = t(option.label);
+
+          return (
+            <Dropdown.OptionItem
+              key={option.id}
+              value={option.id}
+              startIcon={
+                <Avatar colorSeed={option.id} name={label} size="md" />
+              }
+            >
+              {label}
+            </Dropdown.OptionItem>
+          );
+        })}
+      </Dropdown.SelectionGroup>
+    </Dropdown.Section>
   );
 };

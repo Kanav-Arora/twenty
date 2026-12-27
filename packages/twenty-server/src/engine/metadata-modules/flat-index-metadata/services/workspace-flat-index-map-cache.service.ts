@@ -1,58 +1,72 @@
 import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
 
-import { Repository } from 'typeorm';
+import { isDefined } from 'twenty-shared/utils';
 
-import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
-import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
-import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
-import { EMPTY_FLAT_ENTITY_MAPS } from 'src/engine/metadata-modules/flat-entity/constant/empty-flat-entity-maps.constant';
-import { FlatEntityMaps } from 'src/engine/metadata-modules/flat-entity/types/flat-entity-maps.type';
-import { addFlatEntityToFlatEntityMapsOrThrow } from 'src/engine/metadata-modules/flat-entity/utils/add-flat-entity-to-flat-entity-maps-or-throw.util';
-import { FlatIndexMetadata } from 'src/engine/metadata-modules/flat-index-metadata/types/flat-index-metadata.type';
+import { MetadataFlatEntityMapsCacheProvider } from 'src/engine/workspace-cache/interfaces/metadata-flat-entity-maps-cache-provider.service';
+
+import { createEmptyFlatEntityMaps } from 'src/engine/metadata-modules/flat-entity/constant/create-empty-flat-entity-maps.constant';
+import { type FlatIndexMetadataMaps } from 'src/engine/metadata-modules/flat-index-metadata/types/flat-index-metadata-maps.type';
 import { fromIndexMetadataEntityToFlatIndexMetadata } from 'src/engine/metadata-modules/flat-index-metadata/utils/from-index-metadata-entity-to-flat-index-metadata.util';
-import { IndexMetadataEntity } from 'src/engine/metadata-modules/index-metadata/index-metadata.entity';
-import { WorkspaceFlatMapCache } from 'src/engine/workspace-flat-map-cache/decorators/workspace-flat-map-cache.decorator';
-import { WorkspaceFlatMapCacheService } from 'src/engine/workspace-flat-map-cache/services/workspace-flat-map-cache.service';
+import { WorkspaceCache } from 'src/engine/workspace-cache/decorators/workspace-cache.decorator';
+import { type WorkspaceCacheProviderContext } from 'src/engine/workspace-cache/types/workspace-cache-provider-context.type';
+import { createIdToUniversalIdentifierMap } from 'src/engine/workspace-cache/utils/create-id-to-universal-identifier-map.util';
+import { addFlatEntityToFlatEntityMapsThroughMutationOrThrow } from 'src/engine/workspace-manager/workspace-migration/utils/add-flat-entity-to-flat-entity-maps-through-mutation-or-throw.util';
+
+const FLAT_INDEX_ROWS_REQUIREMENT = {
+  index: true,
+  indexFieldMetadata: { columns: true, groupBy: ['indexMetadataId'] },
+  application: ['id', 'universalIdentifier', 'deletedAt'],
+  objectMetadata: ['id', 'universalIdentifier'],
+  fieldMetadata: ['id', 'universalIdentifier'],
+} as const;
 
 @Injectable()
-@WorkspaceFlatMapCache('flatIndexMaps')
-export class WorkspaceFlatIndexMapCacheService extends WorkspaceFlatMapCacheService<
-  FlatEntityMaps<FlatIndexMetadata>
-> {
-  constructor(
-    @InjectCacheStorage(CacheStorageNamespace.EngineWorkspace)
-    cacheStorageService: CacheStorageService,
-    @InjectRepository(IndexMetadataEntity)
-    private readonly indexMetadataRepository: Repository<IndexMetadataEntity>,
-  ) {
-    super(cacheStorageService);
-  }
+@WorkspaceCache('flatIndexMaps', { packingPonderation: 8 })
+export class WorkspaceFlatIndexMapCacheService extends MetadataFlatEntityMapsCacheProvider<'index'> {
+  override readonly rowsRequirement = FLAT_INDEX_ROWS_REQUIREMENT;
 
-  protected async computeFlatMap({
-    workspaceId,
-  }: {
-    workspaceId: string;
-  }): Promise<FlatEntityMaps<FlatIndexMetadata>> {
-    const indexes = await this.indexMetadataRepository.find({
-      where: {
-        workspaceId,
-      },
-      withDeleted: true,
-      select: {
-        // Note: We need all IndexFieldMetadataEntity in order to build a FlatIndex
-        indexFieldMetadatas: true,
-      },
-      relations: ['indexFieldMetadatas'],
-    });
+  computeForCache({
+    rows,
+  }: WorkspaceCacheProviderContext<
+    typeof FLAT_INDEX_ROWS_REQUIREMENT
+  >): FlatIndexMetadataMaps {
+    const {
+      index: indexes,
+      indexFieldMetadata: indexFieldMetadatas,
+      application: applications,
+      objectMetadata: objectMetadatas,
+      fieldMetadata: fieldMetadatas,
+    } = rows;
 
-    return indexes.reduce((flatIndexMaps, indexEntity) => {
-      const flatIndex = fromIndexMetadataEntityToFlatIndexMetadata(indexEntity);
+    const applicationIdToUniversalIdentifierMap =
+      createIdToUniversalIdentifierMap(
+        applications.filter((application) => !isDefined(application.deletedAt)),
+      );
+    const objectMetadataIdToUniversalIdentifierMap =
+      createIdToUniversalIdentifierMap(objectMetadatas);
+    const fieldMetadataIdToUniversalIdentifierMap =
+      createIdToUniversalIdentifierMap(fieldMetadatas);
 
-      return addFlatEntityToFlatEntityMapsOrThrow({
-        flatEntity: flatIndex,
-        flatEntityMaps: flatIndexMaps,
+    const flatIndexMaps = createEmptyFlatEntityMaps();
+
+    for (const indexEntity of indexes) {
+      const flatIndex = fromIndexMetadataEntityToFlatIndexMetadata({
+        entity: {
+          ...indexEntity,
+          indexFieldMetadatas:
+            indexFieldMetadatas.byIndexMetadataId.get(indexEntity.id) ?? [],
+        },
+        applicationIdToUniversalIdentifierMap,
+        objectMetadataIdToUniversalIdentifierMap,
+        fieldMetadataIdToUniversalIdentifierMap,
       });
-    }, EMPTY_FLAT_ENTITY_MAPS);
+
+      addFlatEntityToFlatEntityMapsThroughMutationOrThrow({
+        flatEntity: flatIndex,
+        flatEntityMapsToMutate: flatIndexMaps,
+      });
+    }
+
+    return flatIndexMaps;
   }
 }

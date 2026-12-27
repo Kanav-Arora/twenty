@@ -1,33 +1,21 @@
-import { GraphType } from '~/generated-metadata/graphql';
+import { type WidgetSizeConfig } from '@/page-layout/types/WidgetSizeConfig';
+import { WidgetType } from '~/generated-metadata/graphql';
 
-type WidgetSizeConfig = {
-  default: { w: number; h: number };
-  minimum: { w: number; h: number };
-};
-
-export const WIDGET_SIZES: Record<GraphType, WidgetSizeConfig> = {
-  [GraphType.NUMBER]: {
-    default: { w: 3, h: 2 },
+export const WIDGET_SIZES: Partial<Record<WidgetType, WidgetSizeConfig>> = {
+  [WidgetType.IFRAME]: {
+    default: { w: 6, h: 6 },
+    minimum: { w: 4, h: 5 },
+  },
+  [WidgetType.STANDALONE_RICH_TEXT]: {
+    default: { w: 4, h: 4 },
     minimum: { w: 2, h: 2 },
   },
-  [GraphType.GAUGE]: {
-    default: { w: 3, h: 4 },
-    minimum: { w: 3, h: 4 },
+  [WidgetType.FRONT_COMPONENT]: {
+    default: { w: 8, h: 8 },
+    minimum: { w: 4, h: 4 },
   },
-  [GraphType.PIE]: {
-    default: { w: 4, h: 4 },
-    minimum: { w: 3, h: 4 },
-  },
-  [GraphType.VERTICAL_BAR]: {
+  [WidgetType.RECORD_TABLE]: {
     default: { w: 6, h: 6 },
-    minimum: { w: 5, h: 5 },
-  },
-  [GraphType.HORIZONTAL_BAR]: {
-    default: { w: 6, h: 6 },
-    minimum: { w: 5, h: 5 },
-  },
-  [GraphType.LINE]: {
-    default: { w: 6, h: 10 },
-    minimum: { w: 5, h: 5 },
+    minimum: { w: 4, h: 3 },
   },
 };

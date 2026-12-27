@@ -1,60 +1,41 @@
 import { useDateTimeFormat } from '@/localization/hooks/useDateTimeFormat';
-import { InputHint } from '@/ui/input/components/InputHint';
-import { InputLabel } from '@/ui/input/components/InputLabel';
+import { InputHint } from '@/ui/input/components/internal/InputHint/InputHint';
+import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 import type { WorkflowCronTrigger } from '@/workflow/types/Workflow';
-import { describeCronExpression } from '@/workflow/workflow-trigger/utils/cron-to-human/describeCronExpression';
-import styled from '@emotion/styled';
-import { t } from '@lingui/core/macro';
+import { calculateNextExecutionsForMinuteInterval } from '~/utils/cron-to-human/utils/calculateNextExecutionsForMinuteInterval';
+import { convertScheduleToCronExpression } from '@/workflow/workflow-trigger/utils/convertScheduleToCronExpression';
+import { normalizeCronExpression } from '~/utils/cron-to-human/utils/normalizeCronExpression';
+import { getTriggerScheduleDescription } from '@/workflow/workflow-trigger/utils/getTriggerScheduleDescription';
+import { styled } from '@linaria/react';
 import { CronExpressionParser } from 'cron-parser';
-import { type Locale } from 'date-fns';
-import { useRecoilValue } from 'recoil';
-import { dateLocaleState } from '~/localization/states/dateLocaleState';
-import { formatDateTimeString } from '~/utils/string/formatDateTimeString';
+import { themeCssVariables } from 'twenty-ui/theme';
+import { dateLocaleState } from '@/localization/states/dateLocaleState';
+import { formatDateTimeString } from '@/object-record/record-field/ui/utils/formatDateTimeString';
+import { doNotTranslate } from 'twenty-shared/i18n';
+import { useLingui } from '@lingui/react/macro';
 
-const convertScheduleToCronExpression = (
-  trigger: WorkflowCronTrigger,
-): string | null => {
-  switch (trigger.settings.type) {
-    case 'CUSTOM':
-      return trigger.settings.pattern;
-    case 'DAYS':
-      return `${trigger.settings.schedule.minute} ${trigger.settings.schedule.hour} */${trigger.settings.schedule.day} * *`;
-    case 'HOURS':
-      return `${trigger.settings.schedule.minute} */${trigger.settings.schedule.hour} * * *`;
-    case 'MINUTES':
-      return `*/${trigger.settings.schedule.minute} * * * *`;
-    default:
-      return null;
-  }
-};
-
-const getTriggerScheduleDescription = (
-  trigger: WorkflowCronTrigger,
-  localeCatalog?: Locale,
-): string | null => {
-  const cronExpression = convertScheduleToCronExpression(trigger);
-
-  if (!cronExpression) {
-    return null;
-  }
-
+const getNextExecutions = (
+  cronExpression: string,
+  trigger?: WorkflowCronTrigger,
+): Date[] => {
   try {
-    return describeCronExpression(
-      cronExpression,
-      { use24HourTimeFormat: true },
-      localeCatalog,
-    );
-  } catch (error) {
-    const errorMessage =
-      error instanceof Error ? error.message : t`Invalid cron expression`;
-    return errorMessage;
-  }
-};
+    const normalized = normalizeCronExpression(cronExpression);
 
-const getNextExecutions = (cronExpression: string): Date[] => {
-  try {
-    const interval = CronExpressionParser.parse(cronExpression, {
-      tz: 'UTC',
+    /* For MINUTES type with interval > 30, calculate manually
+     because cron's N pattern resets at hour boundaries and doesn't
+     represent true continuous intervals for values > 30
+     */
+    if (
+      trigger?.settings.type === 'MINUTES' &&
+      trigger.settings.schedule.minute > 30
+    ) {
+      return calculateNextExecutionsForMinuteInterval(
+        trigger.settings.schedule.minute,
+      );
+    }
+
+    const interval = CronExpressionParser.parse(normalized, {
+      tz: doNotTranslate('UTC'),
     });
     return interval.take(3).map((date) => date.toDate());
   } catch {
@@ -65,45 +46,57 @@ const getNextExecutions = (cronExpression: string): Date[] => {
 const StyledContainer = styled.div`
   display: flex;
   flex-direction: column;
-  gap: ${({ theme }) => theme.spacing(3)};
-  margin-top: ${({ theme }) => theme.spacing(2)};
+  gap: ${themeCssVariables.spacing[3]};
+  margin-top: ${themeCssVariables.spacing[2]};
 `;
 
 const StyledSection = styled.div`
+  background-color: ${themeCssVariables.background.transparent.lighter};
+  border: 1px solid ${themeCssVariables.border.color.medium};
+  border-radius: ${themeCssVariables.border.radius.sm};
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: ${({ theme }) => theme.spacing(1)};
+  gap: ${themeCssVariables.spacing[1]};
+  padding: ${themeCssVariables.spacing[3]} ${themeCssVariables.spacing[4]};
 `;
 
 const StyledScheduleDescription = styled.div`
-  color: ${({ theme }) => theme.font.color.primary};
-  font-size: ${({ theme }) => theme.font.size.sm};
-  font-weight: ${({ theme }) => theme.font.weight.medium};
+  color: ${themeCssVariables.font.color.secondary};
+  font-size: ${themeCssVariables.font.size.sm};
+  font-weight: ${themeCssVariables.font.weight.medium};
 `;
 
-const StyledScheduleSubtext = styled.div`
-  color: ${({ theme }) => theme.font.color.tertiary};
-  font-size: ${({ theme }) => theme.font.size.xs};
+const StyledScheduleTitle = styled.div`
+  color: ${themeCssVariables.font.color.primary};
+  font-size: ${themeCssVariables.font.size.sm};
+  font-weight: ${themeCssVariables.font.weight.medium};
+  margin-bottom: ${themeCssVariables.spacing[1]};
 `;
 
 const StyledExecutionItem = styled.div`
-  color: ${({ theme }) => theme.font.color.secondary};
-  font-family: monospace;
-  font-size: ${({ theme }) => theme.font.size.xs};
-  margin-bottom: ${({ theme }) => theme.spacing(0.5)};
+  color: ${themeCssVariables.font.color.secondary};
+  font-size: ${themeCssVariables.font.size.sm};
+  font-weight: ${themeCssVariables.font.weight.medium};
+  margin-top: ${themeCssVariables.spacing[0.5]};
 `;
 
 type CronExpressionHelperProps = {
   trigger: WorkflowCronTrigger;
   isVisible?: boolean;
+  isScheduleVisible?: boolean;
+  isUpcomingExecutionVisible?: boolean;
 };
 
 export const CronExpressionHelper = ({
   trigger,
   isVisible = true,
+  isScheduleVisible = true,
+  isUpcomingExecutionVisible = true,
 }: CronExpressionHelperProps) => {
+  const { t } = useLingui();
   const { timeZone, dateFormat, timeFormat } = useDateTimeFormat();
-  const dateLocale = useRecoilValue(dateLocaleState);
+  const dateLocale = useAtomStateValue(dateLocaleState);
 
   if (!isVisible) {
     return null;
@@ -123,7 +116,8 @@ export const CronExpressionHelper = ({
   let errorMessage = '';
 
   try {
-    CronExpressionParser.parse(cronExpression);
+    const normalized = normalizeCronExpression(cronExpression);
+    CronExpressionParser.parse(normalized);
   } catch (error) {
     isValid = false;
     errorMessage = error instanceof Error ? error.message : t`Unknown error`;
@@ -139,23 +133,21 @@ export const CronExpressionHelper = ({
     );
   }
 
-  const nextExecutions = getNextExecutions(cronExpression);
+  const nextExecutions = getNextExecutions(cronExpression, trigger);
 
   return (
     <StyledContainer>
-      <StyledSection>
-        <InputLabel>{t`Schedule`}</InputLabel>
-        <StyledScheduleDescription>
-          {customDescription}
-        </StyledScheduleDescription>
-        <StyledScheduleSubtext>
-          {t`Schedule runs in UTC timezone.`}
-        </StyledScheduleSubtext>
-      </StyledSection>
-
-      {nextExecutions.length > 0 && (
+      {isScheduleVisible && (
         <StyledSection>
-          <InputLabel>{t`Upcoming execution times (${timeZone})`}</InputLabel>
+          <StyledScheduleTitle>{t`Schedule`}</StyledScheduleTitle>
+          <StyledScheduleDescription>
+            {customDescription}
+          </StyledScheduleDescription>
+        </StyledSection>
+      )}
+      {nextExecutions.length > 0 && isUpcomingExecutionVisible && (
+        <StyledSection>
+          <StyledScheduleTitle>{t`Upcoming execution time (${timeZone})`}</StyledScheduleTitle>
           {nextExecutions.slice(0, 3).map((execution, index) => (
             <StyledExecutionItem key={index}>
               {formatDateTimeString({

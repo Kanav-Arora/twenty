@@ -1,8 +1,6 @@
-import { useTheme } from '@emotion/react';
-
+import { useTheme } from 'twenty-ui/theme';
 export const WorkflowDiagramConnector = () => {
   const theme = useTheme();
-
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"

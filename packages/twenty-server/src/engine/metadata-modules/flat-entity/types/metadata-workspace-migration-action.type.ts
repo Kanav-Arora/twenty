@@ -1,31 +1,25 @@
-import { type AllFlatEntityTypesByMetadataName } from 'src/engine/metadata-modules/flat-entity/types/all-flat-entity-types-by-metadata-name';
-import { type AllMetadataName } from 'src/engine/metadata-modules/flat-entity/types/all-metadata-name.type';
+import { type AllMetadataName } from 'twenty-shared/metadata';
 
-export type MetadataWorkspaceMigrationActionsRecord<T extends AllMetadataName> =
-  {
-    [K in 'created' | 'updated' | 'deleted']: MetadataWorkspaceMigrationAction<
-      T,
-      K
-    >[];
-  };
+import { type AllFlatEntityTypesByMetadataName } from 'src/engine/metadata-modules/flat-entity/types/all-flat-entity-types-by-metadata-name.type';
+import { type WORKSPACE_MIGRATION_ACTION_TYPE } from 'src/engine/workspace-manager/workspace-migration/workspace-migration-builder/constants/workspace-migration-action-type.constant';
 
-export type MetadataWorkspaceMigrationAction<
+export type WorkspaceMigrationActionType =
+  keyof typeof WORKSPACE_MIGRATION_ACTION_TYPE;
+
+export type MetadataUniversalWorkspaceMigrationActionsRecord<
   T extends AllMetadataName,
-  TOperation extends 'created' | 'deleted' | 'updated' =
-    | 'created'
-    | 'deleted'
-    | 'updated',
-> = AllFlatEntityTypesByMetadataName[T]['actions'][TOperation] extends infer Action
-  ? Action extends Array<unknown>
-    ? Action[number]
-    : Action
-  : never;
+> = {
+  [
+    K in WorkspaceMigrationActionType
+  ]: MetadataUniversalWorkspaceMigrationAction<T, K>[];
+};
 
-export type FromWorkspaceMigrationActionToMetadataName<TAction> = {
-  [K in AllMetadataName]: TAction extends AllFlatEntityTypesByMetadataName[K]['actions'][
-    | 'created'
-    | 'deleted'
-    | 'updated']
-    ? K
-    : never;
-}[AllMetadataName];
+export type MetadataUniversalWorkspaceMigrationAction<
+  TMetadataName extends AllMetadataName,
+  TActionType extends WorkspaceMigrationActionType,
+> = AllFlatEntityTypesByMetadataName[TMetadataName]['universalActions'][TActionType];
+
+export type MetadataFlatWorkspaceMigrationAction<
+  TMetadataName extends AllMetadataName,
+  TActionType extends WorkspaceMigrationActionType,
+> = AllFlatEntityTypesByMetadataName[TMetadataName]['flatActions'][TActionType];

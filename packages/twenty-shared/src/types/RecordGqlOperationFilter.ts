@@ -4,7 +4,11 @@ export type IsFilter = 'NULL' | 'NOT_NULL';
 
 export type UUIDFilter = {
   eq?: UUIDFilterValue;
+  gt?: UUIDFilterValue;
+  gte?: UUIDFilterValue;
   in?: UUIDFilterValue[];
+  lt?: UUIDFilterValue;
+  lte?: UUIDFilterValue;
   neq?: UUIDFilterValue;
   is?: IsFilter;
 };
@@ -21,7 +25,11 @@ export type BooleanFilter = {
 
 export type StringFilter = {
   eq?: string;
+  gt?: string;
+  gte?: string;
   in?: string[];
+  lt?: string;
+  lte?: string;
   neq?: string;
   startsWith?: string;
   like?: string;
@@ -35,6 +43,10 @@ export type RatingFilter = {
   eq?: string;
   in?: string[];
   is?: IsFilter;
+  gt?: string;
+  gte?: string;
+  lt?: string;
+  lte?: string;
 };
 
 export type FloatFilter = {
@@ -48,11 +60,6 @@ export type FloatFilter = {
   is?: IsFilter;
 };
 
-/**
- * Always use a DateFilter in the variables of a query, and never directly in the query.
- *
- * Because pg_graphql only works with ISO strings if it is passed to variables.
- */
 export type DateFilter = {
   eq?: string;
   gt?: string;
@@ -64,12 +71,35 @@ export type DateFilter = {
   is?: IsFilter;
 };
 
+export type DateTimeFilter = {
+  eq?: string;
+  gt?: string;
+  gte?: string;
+  in?: string[];
+  lt?: string;
+  lte?: string;
+  neq?: string;
+  is?: IsFilter;
+};
+
+export type FieldReferenceFilterOperator =
+  | 'gtField'
+  | 'gteField'
+  | 'ltField'
+  | 'lteField';
+
+// "field" on the same record, or "relation.field" through the relation back to
+// the record a relation filter starts from
+export type FieldReferenceFilter = {
+  [Operator in FieldReferenceFilterOperator]?: string;
+};
+
 export type CurrencyFilter = {
   amountMicros?: FloatFilter;
   currencyCode?: SelectFilter;
 };
 
-export type URLFilter = {
+export type UrlFilter = {
   url?: StringFilter;
   label?: StringFilter;
 };
@@ -77,6 +107,14 @@ export type URLFilter = {
 export type FullNameFilter = {
   firstName?: StringFilter;
   lastName?: StringFilter;
+};
+
+export type AvatarFilter = {
+  iconName?: StringFilter;
+  iconColor?: StringFilter;
+  emoji?: StringFilter;
+  backgroundColor?: StringFilter;
+  files?: RawJsonFilter;
 };
 
 export type AddressFilter = {
@@ -97,16 +135,19 @@ export type LinksFilter = {
 export type ActorFilter = {
   name?: StringFilter;
   source?: SelectFilter;
+  workspaceMemberId?: UUIDFilter;
 };
 
 export type EmailsFilter = {
   primaryEmail?: StringFilter;
   additionalEmails?: RawJsonFilter;
+  categories?: RawJsonFilter;
 };
 
 export type PhonesFilter = {
   primaryPhoneNumber?: StringFilter;
   primaryPhoneCallingCode?: StringFilter;
+  primaryPhoneCategory?: StringFilter;
   additionalPhones?: RawJsonFilter;
 };
 
@@ -114,6 +155,11 @@ export type SelectFilter = {
   is?: IsFilter;
   in?: string[];
   eq?: string;
+  neq?: string;
+  gt?: string;
+  gte?: string;
+  lt?: string;
+  lte?: string;
 };
 
 export type MultiSelectFilter = {
@@ -130,16 +176,23 @@ export type ArrayFilter = {
 
 export type RawJsonFilter = {
   like?: string;
+  ilike?: string;
   is?: IsFilter;
 };
 
-export type RichTextV2LeafFilter = {
+export type FilesFilter = {
+  like?: string;
+  ilike?: string;
+  is?: IsFilter;
+};
+
+export type RichTextLeafFilter = {
   ilike?: string;
 };
 
-export type RichTextV2Filter = {
-  blocknote?: RichTextV2LeafFilter;
-  markdown?: RichTextV2LeafFilter;
+export type RichTextFilter = {
+  blocknote?: RichTextLeafFilter;
+  markdown?: RichTextLeafFilter;
 };
 
 export type TSVectorFilter = {
@@ -151,17 +204,22 @@ export type LeafFilter =
   | StringFilter
   | FloatFilter
   | DateFilter
+  | DateTimeFilter
+  | FieldReferenceFilter
   | CurrencyFilter
-  | URLFilter
+  | UrlFilter
   | FullNameFilter
+  | AvatarFilter
   | BooleanFilter
   | AddressFilter
   | LinksFilter
   | ActorFilter
+  | EmailsFilter
   | PhonesFilter
   | ArrayFilter
   | RawJsonFilter
-  | RichTextV2Filter
+  | FilesFilter
+  | RichTextFilter
   | TSVectorFilter
   | undefined;
 
@@ -181,8 +239,13 @@ export type LeafObjectRecordFilter = {
   [fieldName: string]: LeafFilter;
 };
 
+export type RelationObjectRecordFilter = {
+  [fieldName: string]: LeafFilter | RecordGqlOperationFilter;
+};
+
 export type RecordGqlOperationFilter =
   | LeafObjectRecordFilter
+  | RelationObjectRecordFilter
   | AndObjectRecordFilter
   | OrObjectRecordFilter
   | NotObjectRecordFilter;

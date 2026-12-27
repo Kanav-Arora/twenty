@@ -1,26 +1,11 @@
-import { SIDE_PANEL_FOCUS_ID } from '@/command-menu/constants/SidePanelFocusId';
+import { SIDE_PANEL_FOCUS_ID } from '@/side-panel/constants/SidePanelFocusId';
 import { useMergeRecordsActions } from '@/object-record/record-merge/hooks/useMergeRecordsActions';
+import { SidePanelFooter } from '@/ui/layout/side-panel/components/SidePanelFooter';
 import { useHotkeysOnFocusedElement } from '@/ui/utilities/hotkey/hooks/useHotkeysOnFocusedElement';
-import styled from '@emotion/styled';
 import { Key } from 'ts-key-enum';
-import { IconArrowMerge } from 'twenty-ui/display';
-import { Button } from 'twenty-ui/input';
-
-const StyledFooterContainer = styled.div`
-  align-items: flex-end;
-  background: ${({ theme }) => theme.background.primary};
-  border-top: 1px solid ${({ theme }) => theme.border.color.light};
-  display: flex;
-  gap: ${({ theme }) => theme.spacing(2)};
-  justify-content: flex-end;
-  padding: ${({ theme }) => theme.spacing(3)};
-`;
-
-const StyledFooterActions = styled.div`
-  display: flex;
-  align-items: flex-end;
-  gap: ${({ theme }) => theme.spacing(2)};
-`;
+import { IconArrowMerge } from 'twenty-ui/icon';
+import { Button } from 'twenty-ui/primitives/input';
+import { useLingui } from '@lingui/react/macro';
 
 type MergeRecordsFooterProps = {
   objectNameSingular: string;
@@ -29,6 +14,7 @@ type MergeRecordsFooterProps = {
 export const MergeRecordsFooter = ({
   objectNameSingular,
 }: MergeRecordsFooterProps) => {
+  const { t } = useLingui();
   const { handleMergeRecords, isMerging } = useMergeRecordsActions({
     objectNameSingular,
   });
@@ -45,19 +31,21 @@ export const MergeRecordsFooter = ({
   });
 
   return (
-    <StyledFooterContainer>
-      <StyledFooterActions>
+    <SidePanelFooter
+      actions={[
         <Button
-          title={isMerging ? 'Merging...' : 'Merge'}
-          variant="primary"
-          accent="blue"
-          size="medium"
-          Icon={IconArrowMerge}
-          hotkeys={isMerging ? undefined : ['⌘', '⏎']}
+          key="merge"
+          size="md"
+          startIcon={<IconArrowMerge />}
+          shortcut={isMerging ? undefined : ['Mod', 'Enter']}
           onClick={handleMergeRecords}
           disabled={isMerging}
-        />
-      </StyledFooterActions>
-    </StyledFooterContainer>
+          variant="solid"
+          color="accent"
+        >
+          {isMerging ? t`Merging...` : t`Merge`}
+        </Button>,
+      ]}
+    />
   );
 };

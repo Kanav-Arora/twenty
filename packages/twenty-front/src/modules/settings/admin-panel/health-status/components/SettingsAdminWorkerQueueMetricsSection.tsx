@@ -1,18 +1,20 @@
-import { ChartSkeletonLoader } from '@/page-layout/widgets/graph/components/ChartSkeletonLoader';
+import { NavigationButton } from '@/ui/input/components/NavigationButton';
+
+import { WidgetSkeletonLoader } from '@/page-layout/widgets/components/WidgetSkeletonLoader';
 import { WORKER_QUEUE_METRICS_SELECT_OPTIONS } from '@/settings/admin-panel/health-status/constants/WorkerQueueMetricsSelectOptions';
 import { Select } from '@/ui/input/components/Select';
-import styled from '@emotion/styled';
-import { t } from '@lingui/core/macro';
+import { styled } from '@linaria/react';
 import { lazy, Suspense, useState } from 'react';
 import { SettingsPath } from 'twenty-shared/types';
 import { getSettingsPath } from 'twenty-shared/utils';
-import { H2Title, IconList } from 'twenty-ui/display';
-import { Button } from 'twenty-ui/input';
-import { Section } from 'twenty-ui/layout';
+import { Section } from 'twenty-ui/components/layout';
+import { IconList } from 'twenty-ui/icon';
+import { themeCssVariables } from 'twenty-ui/theme';
 import {
   type AdminPanelWorkerQueueHealth,
   QueueMetricsTimeRange,
-} from '~/generated-metadata/graphql';
+} from '~/generated-admin/graphql';
+import { useLingui } from '@lingui/react/macro';
 
 const SettingsAdminWorkerMetricsGraph = lazy(() =>
   import('./SettingsAdminWorkerMetricsGraph').then((module) => ({
@@ -33,35 +35,38 @@ const StyledControlsContainer = styled.div`
 const StyledRightControls = styled.div`
   align-items: center;
   display: flex;
-  gap: ${({ theme }) => theme.spacing(2)};
+  gap: ${themeCssVariables.spacing[2]};
 `;
 
 const StyledContainer = styled.div`
   display: flex;
   flex-direction: column;
-  margin-bottom: ${({ theme }) => theme.spacing(8)};
+  margin-bottom: ${themeCssVariables.spacing[8]};
 `;
 
 export const SettingsAdminWorkerQueueMetricsSection = ({
   queue,
 }: SettingsAdminWorkerQueueMetricsSectionProps) => {
+  const { t } = useLingui();
   const [timeRange, setTimeRange] = useState(QueueMetricsTimeRange.OneHour);
 
   return (
     <StyledContainer>
-      <Section>
+      <Section.Root>
         <StyledControlsContainer>
-          <H2Title title={queue.queueName} description={t`Queue performance`} />
+          <Section.Header
+            title={queue.queueName}
+            description={t`Queue performance`}
+          />
           <StyledRightControls>
-            <Button
-              Icon={IconList}
-              title={t`View Jobs`}
-              size="small"
-              variant="secondary"
+            <NavigationButton
+              startIcon={<IconList />}
+              size="sm"
               to={getSettingsPath(SettingsPath.AdminPanelQueueDetail, {
                 queueName: queue.queueName,
               })}
-            />
+              variant="outline"
+            >{t`View Jobs`}</NavigationButton>
             <Select
               dropdownId={`timerange-${queue.queueName}`}
               value={timeRange}
@@ -75,8 +80,8 @@ export const SettingsAdminWorkerQueueMetricsSection = ({
             />
           </StyledRightControls>
         </StyledControlsContainer>
-      </Section>
-      <Suspense fallback={<ChartSkeletonLoader />}>
+      </Section.Root>
+      <Suspense fallback={<WidgetSkeletonLoader />}>
         <SettingsAdminWorkerMetricsGraph
           queueName={queue.queueName}
           timeRange={timeRange}

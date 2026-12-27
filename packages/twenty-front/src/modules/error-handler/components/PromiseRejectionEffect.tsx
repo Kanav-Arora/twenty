@@ -1,8 +1,28 @@
 import { useCallback, useEffect } from 'react';
 
-import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
-import isEmpty from 'lodash.isempty';
+import { checkIfItsAViteStaleChunkLazyLoadingError } from '@/error-handler/utils/checkIfItsAViteStaleChunkLazyLoadingError';
+import { getToastOptionsFromError } from '@/error-handler/utils/getToastOptionsFromError';
+import { isMonacoCancellationError } from '@/error-handler/utils/isMonacoCancellationError';
+import {
+  CombinedGraphQLErrors,
+  CombinedProtocolErrors,
+  LinkError,
+  LocalStateError,
+  ServerError,
+  ServerParseError,
+  UnconventionalError,
+} from '@apollo/client/errors';
 import { isDefined, type CustomError } from 'twenty-shared/utils';
+import { useToast } from 'twenty-ui/components/feedback';
+
+const isApolloError = (error: unknown): boolean =>
+  CombinedGraphQLErrors.is(error) ||
+  CombinedProtocolErrors.is(error) ||
+  LinkError.is(error) ||
+  LocalStateError.is(error) ||
+  ServerError.is(error) ||
+  ServerParseError.is(error) ||
+  UnconventionalError.is(error);
 
 const hasErrorCode = (
   error: CustomError | any,
@@ -11,24 +31,33 @@ const hasErrorCode = (
 };
 
 export const PromiseRejectionEffect = () => {
-  const { enqueueErrorSnackBar } = useSnackBar();
+  const { enqueueToast } = useToast();
 
   const handlePromiseRejection = useCallback(
     async (event: PromiseRejectionEvent) => {
       const error = event.reason;
-      if (error.name === 'ApolloError' && !isEmpty(error.graphQLErrors)) {
-        enqueueErrorSnackBar({
-          apolloError: error,
-        });
+
+      if (error instanceof Error && isMonacoCancellationError(error)) {
+        return;
+      }
+
+      if (isApolloError(error)) {
+        enqueueToast(getToastOptionsFromError({ error }));
         return; // already handled by apolloLink
       }
 
       const isAbortError =
-        error.networkError?.name === 'AbortError' ||
-        error.name === 'AbortError';
+        error?.networkError?.name === 'AbortError' ||
+        error?.name === 'AbortError' ||
+        (error instanceof TypeError &&
+          error.message.toLowerCase() === 'cancelled');
 
-      if (!isAbortError) {
-        enqueueErrorSnackBar({});
+      const isViteStaleChunkLazyLoadingError =
+        error instanceof Error &&
+        checkIfItsAViteStaleChunkLazyLoadingError(error);
+
+      if (!isAbortError && !isViteStaleChunkLazyLoadingError) {
+        enqueueToast(getToastOptionsFromError({ error }));
       }
 
       try {
@@ -42,11 +71,11 @@ export const PromiseRejectionEffect = () => {
           return scope;
         });
       } catch (sentryError) {
-        // eslint-disable-next-line no-console
+        // oxlint-disable-next-line no-console
         console.error('Failed to capture exception with Sentry:', sentryError);
       }
     },
-    [enqueueErrorSnackBar],
+    [enqueueToast],
   );
 
   useEffect(() => {

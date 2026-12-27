@@ -60,7 +60,8 @@ export const SpreadsheetImport = (props: SpreadsheetImportProps) => {
         {
           title: t`Exit`,
           onClick: mergedProps.onClose,
-          accent: 'danger',
+          color: 'danger',
+          variant: 'solid',
           role: 'confirm',
         },
       ],
@@ -70,7 +71,7 @@ export const SpreadsheetImport = (props: SpreadsheetImportProps) => {
   return (
     <ReactSpreadsheetImportContextProvider values={mergedProps}>
       <SpreadSheetImportModalWrapper
-        modalId={SPREADSHEET_IMPORT_MODAL_ID}
+        modalInstanceId={SPREADSHEET_IMPORT_MODAL_ID}
         onClose={confirmOnClose}
       >
         <SpreadsheetImportStepperContainer />

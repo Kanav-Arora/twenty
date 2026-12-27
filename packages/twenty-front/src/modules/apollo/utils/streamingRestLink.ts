@@ -2,11 +2,12 @@ import {
   ApolloLink,
   Observable,
   type Operation,
-  type ServerError,
-} from '@apollo/client/core';
-import { type FetchResult } from '@apollo/client/link/core';
+  type FetchResult,
+} from '@apollo/client';
+import { ServerError } from '@apollo/client/errors';
 import { type ArgumentNode, type DirectiveNode } from 'graphql';
 import { isDefined } from 'twenty-shared/utils';
+import { doNotTranslate } from 'twenty-shared/i18n';
 
 type StreamingRestLinkOptions = {
   uri: string;
@@ -25,11 +26,13 @@ type StreamDirective = {
 export class StreamingRestLink extends ApolloLink {
   private readonly baseUri: string;
   private readonly defaultHeaders: Record<string, string>;
+  private readonly credentials?: RequestCredentials;
 
   constructor(options: StreamingRestLinkOptions) {
     super();
     this.baseUri = options.uri;
     this.defaultHeaders = options.headers || {};
+    this.credentials = options.credentials;
   }
 
   public request(
@@ -62,17 +65,17 @@ export class StreamingRestLink extends ApolloLink {
       fetch(url, requestConfig)
         .then(async (response) => {
           if (!response.ok) {
-            const networkError = new Error(
-              `HTTP error! status: ${response.status}`,
-            ) as ServerError;
-
-            networkError.statusCode = response.status;
-
-            throw networkError;
+            throw new ServerError(
+              doNotTranslate(`HTTP error! status: ${response.status}`),
+              {
+                response,
+                bodyText: '',
+              },
+            );
           }
 
           if (!response.body) {
-            throw new Error('Response body is null');
+            throw new Error(doNotTranslate('Response body is null'));
           }
 
           const reader = response.body.getReader();
@@ -107,13 +110,13 @@ export class StreamingRestLink extends ApolloLink {
     try {
       const definition = operation.query.definitions[0];
 
-      if (!definition || definition.kind !== 'OperationDefinition') {
+      if (!isDefined(definition) || definition.kind !== 'OperationDefinition') {
         return null;
       }
 
       if (
-        !definition.selectionSet ||
-        !definition.selectionSet.selections ||
+        !isDefined(definition.selectionSet) ||
+        !isDefined(definition.selectionSet.selections) ||
         definition.selectionSet.selections.length === 0
       ) {
         return null;
@@ -121,7 +124,7 @@ export class StreamingRestLink extends ApolloLink {
 
       const selection = definition.selectionSet.selections[0];
 
-      if (!selection || !isDefined(selection.directives)) {
+      if (!isDefined(selection) || !isDefined(selection.directives)) {
         return null;
       }
 
@@ -187,7 +190,7 @@ export class StreamingRestLink extends ApolloLink {
       return `${this.baseUri}${path}`;
     }
 
-    throw new Error('No valid URL found');
+    throw new Error(doNotTranslate('No valid URL found'));
   }
 
   private buildRequestConfig({
@@ -221,6 +224,7 @@ export class StreamingRestLink extends ApolloLink {
       },
       body,
       signal,
+      ...(isDefined(this.credentials) ? { credentials: this.credentials } : {}),
     };
   }
 }

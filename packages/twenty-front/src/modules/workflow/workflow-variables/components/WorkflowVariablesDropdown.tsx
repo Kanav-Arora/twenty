@@ -1,70 +1,67 @@
-import { Dropdown } from '@/ui/layout/dropdown/components/Dropdown';
-import { StyledDropdownButtonContainer } from '@/ui/layout/dropdown/components/StyledDropdownButtonContainer';
-import { useCloseDropdown } from '@/ui/layout/dropdown/hooks/useCloseDropdown';
-import { isDropdownOpenComponentState } from '@/ui/layout/dropdown/states/isDropdownOpenComponentState';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
-import { type InputSchemaPropertyType } from '@/workflow/types/InputSchema';
+import { useObjectMetadataItems } from '@/object-metadata/hooks/useObjectMetadataItems';
+import { DropdownContent } from '@/ui/layout/dropdown/components/DropdownContent';
+import { DropdownRoot } from '@/ui/layout/dropdown/components/DropdownRoot';
+import { GenericDropdownContentWidth } from '@/ui/layout/dropdown/constants/GenericDropdownContentWidth';
+import { TooltipDelay } from '@/ui/layout/tooltip/constants/TooltipDelay';
 import { WorkflowVariablesDropdownStepItems } from '@/workflow/workflow-variables/components/WorkflowVariablesDropdownStepItems';
 import { WorkflowVariablesDropdownSteps } from '@/workflow/workflow-variables/components/WorkflowVariablesDropdownSteps';
 import { SEARCH_VARIABLES_DROPDOWN_ID } from '@/workflow/workflow-variables/constants/SearchVariablesDropdownId';
+import { type InputSchemaPropertyType } from 'twenty-shared/workflow';
 
 import { useAvailableVariablesInWorkflowStep } from '@/workflow/workflow-variables/hooks/useAvailableVariablesInWorkflowStep';
 import { type StepOutputSchemaV2 } from '@/workflow/workflow-variables/types/StepOutputSchemaV2';
-import { useTheme } from '@emotion/react';
-import styled from '@emotion/styled';
+import { type WorkflowVariableStepSelection } from '@/workflow/workflow-variables/types/WorkflowVariableSelection';
 import { useState } from 'react';
-import { isDefined } from 'twenty-shared/utils';
-import { IconVariablePlus } from 'twenty-ui/display';
+import { isDefined, isNonEmptyArray } from 'twenty-shared/utils';
+import { Dropdown } from 'twenty-ui/components/navigation';
+import { IconVariablePlus } from 'twenty-ui/icon';
+import { Tooltip } from 'twenty-ui/primitives/surfaces';
+import { useTheme } from 'twenty-ui/theme';
+import { VariablePickerTrigger } from '@/ui/input/components/VariablePickerTrigger';
+import { useLingui } from '@lingui/react/macro';
 
-const StyledDropdownVariableButtonContainer = styled(
-  StyledDropdownButtonContainer,
-)<{ transparentBackground?: boolean; disabled?: boolean }>`
-  background-color: ${({ theme, transparentBackground }) =>
-    transparentBackground
-      ? 'transparent'
-      : theme.background.transparent.lighter};
-
-  color: ${({ theme }) => theme.font.color.tertiary};
-  padding: ${({ theme }) => theme.spacing(2)};
-  :hover {
-    cursor: ${({ disabled }) => (disabled ? 'not-allowed' : 'pointer')};
-  }
-`;
-
-export const WorkflowVariablesDropdown = ({
-  instanceId,
-  onVariableSelect,
-  disabled,
-  shouldDisplayRecordFields,
-  shouldDisplayRecordObjects,
-  fieldTypesToExclude,
-  multiline,
-  clickableComponent,
-}: {
+type WorkflowVariablesDropdownProps = {
+  disabled?: boolean;
+  fieldTypesToExclude?: InputSchemaPropertyType[];
   instanceId: string;
   onVariableSelect: (variableName: string) => void;
   shouldDisplayRecordFields: boolean;
   shouldDisplayRecordObjects: boolean;
-  fieldTypesToExclude?: InputSchemaPropertyType[];
-  disabled?: boolean;
-  multiline?: boolean;
-  clickableComponent?: React.ReactNode;
-}) => {
-  const theme = useTheme();
+  shouldDisplayRecordLists?: boolean;
+  objectNameSingularsToSelect?: string[];
+};
 
+export const WorkflowVariablesDropdown = ({
+  disabled,
+  fieldTypesToExclude,
+  instanceId,
+  onVariableSelect,
+  shouldDisplayRecordFields,
+  shouldDisplayRecordObjects,
+  shouldDisplayRecordLists = false,
+  objectNameSingularsToSelect,
+}: WorkflowVariablesDropdownProps) => {
+  const { t } = useLingui();
+  const theme = useTheme();
   const dropdownId = `${SEARCH_VARIABLES_DROPDOWN_ID}-${instanceId}`;
-  const isDropdownOpen = useRecoilComponentValue(
-    isDropdownOpenComponentState,
-    dropdownId,
-  );
-  const { closeDropdown } = useCloseDropdown();
+  const { objectMetadataItems } = useObjectMetadataItems();
+  const recordListObjectMetadataIds = objectMetadataItems
+    .filter(
+      (objectMetadataItem) =>
+        shouldDisplayRecordLists &&
+        objectNameSingularsToSelect?.includes(objectMetadataItem.nameSingular),
+    )
+    .map((objectMetadataItem) => objectMetadataItem.id);
   const availableVariablesInWorkflowStep = useAvailableVariablesInWorkflowStep({
     shouldDisplayRecordFields,
     shouldDisplayRecordObjects,
     fieldTypesToExclude,
+    recordListObjectMetadataIds,
   });
 
-  const noAvailableVariables = availableVariablesInWorkflowStep.length === 0;
+  const noAvailableVariables = !isNonEmptyArray(
+    availableVariablesInWorkflowStep,
+  );
 
   const initialStep =
     availableVariablesInWorkflowStep.length === 1
@@ -74,73 +71,89 @@ export const WorkflowVariablesDropdown = ({
   const [selectedStep, setSelectedStep] = useState<
     StepOutputSchemaV2 | undefined
   >(initialStep);
+  const [selectedPath, setSelectedPath] = useState<string[]>([]);
 
-  const handleStepSelect = (stepId: string) => {
+  const handleStepSelect = ({
+    stepId,
+    path = [],
+  }: WorkflowVariableStepSelection) => {
+    setSelectedPath(path);
     setSelectedStep(
       availableVariablesInWorkflowStep.find((step) => step.id === stepId),
     );
-  };
-
-  const handleSubItemSelect = (subItem: string) => {
-    onVariableSelect(subItem);
-    setSelectedStep(initialStep);
-    closeDropdown(dropdownId);
   };
 
   const handleBack = () => {
     setSelectedStep(undefined);
   };
 
-  if (disabled === true || noAvailableVariables) {
+  if (disabled || noAvailableVariables) {
     return (
-      <StyledDropdownVariableButtonContainer
-        isUnfolded={isDropdownOpen}
-        disabled={true}
-        transparentBackground
+      <Tooltip
+        content={t`No variables are available yet. Variables come from the workflow trigger and previous steps.`}
+        side="top"
+        delay={TooltipDelay.mediumDelay}
+        sideOffset={5}
       >
-        <IconVariablePlus
-          size={theme.icon.size.sm}
-          color={theme.font.color.light}
-        />
-      </StyledDropdownVariableButtonContainer>
+        <VariablePickerTrigger
+          disabled={true}
+          data-variable-picker-disabled-anchor={dropdownId}
+        >
+          <IconVariablePlus
+            size={theme.icon.size.md}
+            color={theme.font.color.light}
+          />
+        </VariablePickerTrigger>
+      </Tooltip>
     );
   }
 
   return (
-    <Dropdown
+    <DropdownRoot
       dropdownId={dropdownId}
-      isDropdownInModal={true}
-      clickableComponent={
-        clickableComponent ?? (
-          <StyledDropdownVariableButtonContainer
-            isUnfolded={isDropdownOpen}
-            transparentBackground
-          >
-            <IconVariablePlus size={theme.icon.size.sm} />
-          </StyledDropdownVariableButtonContainer>
-        )
-      }
-      dropdownComponents={
-        !isDefined(selectedStep) ? (
+      type="picker"
+      onOpenChange={(open) => {
+        if (!open) {
+          return;
+        }
+
+        setSelectedStep(initialStep);
+        setSelectedPath([]);
+      }}
+    >
+      <Dropdown.Trigger
+        aria-label={t`Insert variable`}
+        nativeButton={false}
+        render={<VariablePickerTrigger />}
+      >
+        <IconVariablePlus size={theme.icon.size.md} />
+      </Dropdown.Trigger>
+      <DropdownContent
+        align="end"
+        sideOffset={4}
+        width={GenericDropdownContentWidth.ExtraLarge}
+      >
+        {!isDefined(selectedStep) ? (
           <WorkflowVariablesDropdownSteps
-            dropdownId={dropdownId}
             steps={availableVariablesInWorkflowStep}
             onSelect={handleStepSelect}
+            onVariableSelect={({ rawVariableName }) =>
+              onVariableSelect(rawVariableName)
+            }
+            shouldDisplayRecordObjects={shouldDisplayRecordObjects}
+            objectNameSingularsToSelect={objectNameSingularsToSelect}
           />
         ) : (
           <WorkflowVariablesDropdownStepItems
             step={selectedStep}
-            onSelect={handleSubItemSelect}
+            initialPath={selectedPath}
+            onSelect={onVariableSelect}
             onBack={handleBack}
             shouldDisplayRecordObjects={shouldDisplayRecordObjects}
+            objectNameSingularsToSelect={objectNameSingularsToSelect}
           />
-        )
-      }
-      dropdownPlacement="bottom-end"
-      dropdownOffset={{
-        x: parseInt(theme.spacing(0.5), 10),
-        y: parseInt(theme.spacing(multiline ? 11 : 1), 10),
-      }}
-    />
+        )}
+      </DropdownContent>
+    </DropdownRoot>
   );
 };

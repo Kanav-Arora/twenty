@@ -1,4 +1,10 @@
 import { type RecordField } from '@/object-record/record-field/types/RecordField';
+import { HorizontalScrollBoxShadowCSS } from '@/object-record/record-table/components/HorizontalScrollBoxShadowCSS';
+import { VerticalScrollBoxShadowCSS } from '@/object-record/record-table/components/VerticalScrollBoxShadowCSS';
+import { RECORD_TABLE_CELL_CONTENT_CLASS_NAME } from '@/object-record/record-table/constants/RecordTableCellContentClassName';
+import { RECORD_TABLE_CELL_DISPLAY_CLASS_NAME } from '@/object-record/record-table/constants/RecordTableCellDisplayClassName';
+import { RECORD_TABLE_CELL_PORTAL_CLASS_NAME } from '@/object-record/record-table/constants/RecordTableCellPortalClassName';
+import { RECORD_TABLE_LABEL_IDENTIFIER_COLUMN_PINNED_WIDTH_ON_MOBILE } from '@/object-record/record-table/constants/RecordTableLabelIdentifierColumnPinnedWidthOnMobile';
 import { RECORD_TABLE_COLUMN_ADD_COLUMN_BUTTON_WIDTH } from '@/object-record/record-table/constants/RecordTableColumnAddColumnButtonWidth';
 import { RECORD_TABLE_COLUMN_ADD_COLUMN_BUTTON_WIDTH_CLASS_NAME } from '@/object-record/record-table/constants/RecordTableColumnAddColumnButtonWidthClassName';
 import { RECORD_TABLE_COLUMN_CHECKBOX_WIDTH } from '@/object-record/record-table/constants/RecordTableColumnCheckboxWidth';
@@ -9,242 +15,242 @@ import { RECORD_TABLE_COLUMN_LAST_EMPTY_COLUMN_WIDTH_CLASS_NAME } from '@/object
 import { RECORD_TABLE_COLUMN_LAST_EMPTY_COLUMN_WIDTH_VARIABLE_NAME } from '@/object-record/record-table/constants/RecordTableColumnLastEmptyColumnWidthVariableName';
 import { RECORD_TABLE_COLUMN_WITH_GROUP_LAST_EMPTY_COLUMN_WIDTH_CLASS_NAME } from '@/object-record/record-table/constants/RecordTableColumnWithGroupLastEmptyColumnWidthClassName';
 import { RECORD_TABLE_COLUMN_WITH_GROUP_LAST_EMPTY_COLUMN_WIDTH_VARIABLE_NAME } from '@/object-record/record-table/constants/RecordTableColumnWithGroupLastEmptyColumnWidthVariableName';
-import { RECORD_TABLE_HORIZONTAL_SCROLL_SHADOW_VISIBILITY_CSS_VARIABLE_NAME } from '@/object-record/record-table/constants/RecordTableHorizontalScrollShadowVisibilityCssVariableName';
-import { RECORD_TABLE_LABEL_IDENTIFIER_COLUMN_WIDTH_ON_MOBILE } from '@/object-record/record-table/constants/RecordTableLabelIdentifierColumnWidthOnMobile';
-import { RECORD_TABLE_VERTICAL_SCROLL_SHADOW_VISIBILITY_CSS_VARIABLE_NAME } from '@/object-record/record-table/constants/RecordTableVerticalScrollShadowVisibilityCssVariableName';
-
 import { TABLE_Z_INDEX } from '@/object-record/record-table/constants/TableZIndex';
 import { getRecordTableColumnFieldWidthClassName } from '@/object-record/record-table/utils/getRecordTableColumnFieldWidthClassName';
 import { getRecordTableColumnFieldWidthCSSVariableName } from '@/object-record/record-table/utils/getRecordTableColumnFieldWidthCSSVariableName';
-import { css, type Theme } from '@emotion/react';
-import styled from '@emotion/styled';
-import { MOBILE_VIEWPORT } from 'twenty-ui/theme';
+import { styled } from '@linaria/react';
+import { MOBILE_VIEWPORT, themeCssVariables } from 'twenty-ui/theme';
 
-export const VerticalScrollBoxShadowCSS = ({ theme }: { theme: Theme }) => css`
-  &::before {
-    bottom: -1px;
-    box-shadow:
-      0px 2px 4px 0px ${theme.boxShadow.color},
-      0px 0px 4px 0px ${theme.boxShadow.color};
-    clip-path: inset(0px 0px -4px 0px);
-    content: '';
-    height: 4px;
-    position: absolute;
-    visibility: var(
-      ${RECORD_TABLE_VERTICAL_SCROLL_SHADOW_VISIBILITY_CSS_VARIABLE_NAME},
-      hidden
-    );
-    width: 100%;
-  }
-`;
+export { HorizontalScrollBoxShadowCSS, VerticalScrollBoxShadowCSS };
 
-export const HorizontalScrollBoxShadowCSS = ({
-  theme,
+export const RECORD_TABLE_DRAG_DROP_WIDTH_CSS_VAR =
+  '--record-table-drag-drop-width';
+export const RECORD_TABLE_CHECKBOX_WIDTH_CSS_VAR =
+  '--record-table-checkbox-width';
+export const RECORD_TABLE_FIRST_COLUMN_LEFT_CSS_VAR =
+  '--record-table-first-column-left';
+
+export const getRecordTableColumnWidthInlineStyles = ({
+  visibleRecordFields,
+  isDragColumnHidden,
+  isCheckboxColumnHidden,
 }: {
-  theme: Theme;
-}) => css`
-  &::after {
-    content: '';
-    position: absolute;
-    top: -1px;
-    height: calc(100% + 2px);
-    width: 4px;
-    right: -1px;
-    box-shadow:
-      2px 0px 4px 0px ${theme.boxShadow.color},
-      0px 0px 4px 0px ${theme.boxShadow.color};
-    clip-path: inset(0px -4px 0px 0px);
-    visibility: var(
-      ${RECORD_TABLE_HORIZONTAL_SCROLL_SHADOW_VISIBILITY_CSS_VARIABLE_NAME},
-      hidden
-    );
+  visibleRecordFields: RecordField[];
+  isDragColumnHidden?: boolean;
+  isCheckboxColumnHidden?: boolean;
+}): Record<string, string> => {
+  const style: Record<string, string> = {};
+
+  for (let i = 0; i < visibleRecordFields.length; i++) {
+    style[`--record-table-column-field-${i}`] =
+      `${visibleRecordFields[i].size}px`;
   }
-`;
+
+  style[RECORD_TABLE_DRAG_DROP_WIDTH_CSS_VAR] = isDragColumnHidden
+    ? '0px'
+    : `${RECORD_TABLE_COLUMN_DRAG_AND_DROP_WIDTH}px`;
+
+  style[RECORD_TABLE_CHECKBOX_WIDTH_CSS_VAR] = isCheckboxColumnHidden
+    ? '0px'
+    : `${RECORD_TABLE_COLUMN_CHECKBOX_WIDTH}px`;
+
+  return style;
+};
 
 const StyledTable = styled.div<{
   isDragging?: boolean;
-  visibleRecordFields: RecordField[];
-  lastColumnWidth: number;
-  hasRecordGroups: boolean;
 }>`
   & > * {
-    pointer-events: ${({ isDragging }) =>
-      isDragging === true ? 'none' : 'auto'};
+    pointer-events: ${({ isDragging }) => (isDragging ? 'none' : 'auto')};
   }
 
   display: flex;
-  flex-wrap: wrap;
-  width: 100%;
-
+  flex-direction: column;
   position: relative;
 
+  width: 100%;
+
+  ${RECORD_TABLE_FIRST_COLUMN_LEFT_CSS_VAR}: calc(
+    var(${RECORD_TABLE_DRAG_DROP_WIDTH_CSS_VAR}) +
+      var(${RECORD_TABLE_CHECKBOX_WIDTH_CSS_VAR})
+  );
+
+  // On mobile the frozen column travels with the content so nothing reflows mid-gesture.
+  @media (max-width: ${MOBILE_VIEWPORT}px) {
+    ${RECORD_TABLE_FIRST_COLUMN_LEFT_CSS_VAR}: calc(
+      var(${RECORD_TABLE_DRAG_DROP_WIDTH_CSS_VAR}) +
+        var(${RECORD_TABLE_CHECKBOX_WIDTH_CSS_VAR}) -
+        (
+          var(${getRecordTableColumnFieldWidthCSSVariableName(0)}) -
+            ${RECORD_TABLE_LABEL_IDENTIFIER_COLUMN_PINNED_WIDTH_ON_MOBILE}px
+        )
+    );
+  }
+
+  // Reserve the floating mobile navigation bar's footprint so the last row stays reachable.
+  @media (max-width: ${MOBILE_VIEWPORT}px) {
+    padding-bottom: ${themeCssVariables.spacing[20]};
+  }
+
   div.header-cell {
+    z-index: ${TABLE_Z_INDEX.headerColumns.headerColumnsNormal};
+  }
+
+  div.header-cell.${RECORD_TABLE_COLUMN_DRAG_AND_DROP_WIDTH_CLASS_NAME} {
+    background-color: ${themeCssVariables.background.primary};
+    inset-inline-start: 0px;
+    position: sticky;
+    z-index: ${TABLE_Z_INDEX.headerColumns.headerColumnsSticky};
+  }
+
+  div.header-cell.${RECORD_TABLE_COLUMN_CHECKBOX_WIDTH_CLASS_NAME} {
+    background-color: ${themeCssVariables.background.primary};
+    inset-inline-start: var(${RECORD_TABLE_DRAG_DROP_WIDTH_CSS_VAR});
     position: sticky;
     top: 0;
-
-    ${VerticalScrollBoxShadowCSS}
+    z-index: ${TABLE_Z_INDEX.headerColumns.headerColumnsSticky};
   }
 
-  div.header-cell:nth-of-type(n + 5) {
-    z-index: ${({ hasRecordGroups }) =>
-      hasRecordGroups
-        ? TABLE_Z_INDEX.headerColumns.withGroups.headerColumnsNormal
-        : TABLE_Z_INDEX.headerColumns.withoutGroups.headerColumnsNormal};
-  }
-
-  div.header-cell:nth-of-type(1) {
-    left: 0px;
-
-    background-color: ${({ theme }) => theme.background.primary};
-
-    z-index: ${({ hasRecordGroups }) =>
-      hasRecordGroups
-        ? TABLE_Z_INDEX.headerColumns.withGroups.headerColumnsSticky
-        : TABLE_Z_INDEX.headerColumns.withoutGroups.headerColumnsSticky};
-  }
-
-  div.header-cell:nth-of-type(2) {
-    left: ${RECORD_TABLE_COLUMN_DRAG_AND_DROP_WIDTH}px;
-    top: 0;
-
-    background-color: ${({ theme }) => theme.background.primary};
-
-    z-index: ${({ hasRecordGroups }) =>
-      hasRecordGroups
-        ? TABLE_Z_INDEX.headerColumns.withGroups.headerColumnsSticky
-        : TABLE_Z_INDEX.headerColumns.withoutGroups.headerColumnsSticky};
-  }
-
-  div.header-cell:nth-of-type(3) {
-    left: ${RECORD_TABLE_COLUMN_DRAG_AND_DROP_WIDTH +
-    RECORD_TABLE_COLUMN_CHECKBOX_WIDTH}px;
-    right: 0;
-
-    background-color: ${({ theme }) => theme.background.primary};
-
-    z-index: ${({ hasRecordGroups }) =>
-      hasRecordGroups
-        ? TABLE_Z_INDEX.headerColumns.withGroups.headerColumnsSticky
-        : TABLE_Z_INDEX.headerColumns.withoutGroups.headerColumnsSticky};
+  div.header-cell.${getRecordTableColumnFieldWidthClassName(0)} {
+    background-color: ${themeCssVariables.background.primary};
+    inset-inline-start: var(${RECORD_TABLE_FIRST_COLUMN_LEFT_CSS_VAR});
+    position: sticky;
+    inset-inline-end: 0;
+    z-index: ${TABLE_Z_INDEX.headerColumns.headerColumnsSticky};
 
     ${HorizontalScrollBoxShadowCSS}
-
-    @media (max-width: ${MOBILE_VIEWPORT}px) {
-      width: ${RECORD_TABLE_LABEL_IDENTIFIER_COLUMN_WIDTH_ON_MOBILE}px;
-      max-width: ${RECORD_TABLE_LABEL_IDENTIFIER_COLUMN_WIDTH_ON_MOBILE}px;
-      min-width: ${RECORD_TABLE_LABEL_IDENTIFIER_COLUMN_WIDTH_ON_MOBILE}px;
-    }
   }
 
-  div.table-cell:nth-of-type(1) {
+  div.table-cell.${RECORD_TABLE_COLUMN_DRAG_AND_DROP_WIDTH_CLASS_NAME} {
+    inset-inline-start: 0px;
     position: sticky;
-    left: 0px;
-    z-index: ${({ hasRecordGroups }) =>
-      hasRecordGroups
-        ? TABLE_Z_INDEX.cell.withGroups.sticky
-        : TABLE_Z_INDEX.cell.withoutGroups.sticky};
+    z-index: ${TABLE_Z_INDEX.cell.sticky};
   }
 
-  div.table-cell:nth-of-type(2) {
+  div.table-cell.${RECORD_TABLE_COLUMN_CHECKBOX_WIDTH_CLASS_NAME} {
+    inset-inline-start: var(${RECORD_TABLE_DRAG_DROP_WIDTH_CSS_VAR});
     position: sticky;
-    left: ${RECORD_TABLE_COLUMN_DRAG_AND_DROP_WIDTH}px;
-    z-index: ${({ hasRecordGroups }) =>
-      hasRecordGroups
-        ? TABLE_Z_INDEX.cell.withGroups.sticky
-        : TABLE_Z_INDEX.cell.withoutGroups.sticky};
+    z-index: ${TABLE_Z_INDEX.cell.sticky};
   }
 
   div.table-cell-0-0 {
+    inset-inline-start: var(${RECORD_TABLE_FIRST_COLUMN_LEFT_CSS_VAR});
     position: sticky;
-    left: ${RECORD_TABLE_COLUMN_DRAG_AND_DROP_WIDTH +
-    RECORD_TABLE_COLUMN_CHECKBOX_WIDTH}px;
 
     ${HorizontalScrollBoxShadowCSS}
   }
 
-  div.table-cell:nth-of-type(3) {
+  div.table-cell.${getRecordTableColumnFieldWidthClassName(0)} {
+    inset-inline-start: var(${RECORD_TABLE_FIRST_COLUMN_LEFT_CSS_VAR});
     position: sticky;
-    left: ${RECORD_TABLE_COLUMN_DRAG_AND_DROP_WIDTH +
-    RECORD_TABLE_COLUMN_CHECKBOX_WIDTH}px;
-    z-index: ${({ hasRecordGroups }) =>
-      hasRecordGroups
-        ? TABLE_Z_INDEX.cell.withGroups.sticky
-        : TABLE_Z_INDEX.cell.withoutGroups.sticky};
+    z-index: ${TABLE_Z_INDEX.cell.sticky};
 
     ${HorizontalScrollBoxShadowCSS}
+  }
+
+  div.table-cell.${getRecordTableColumnFieldWidthClassName(0)}:has(
+  > .${RECORD_TABLE_CELL_CONTENT_CLASS_NAME}
+  > .${RECORD_TABLE_CELL_PORTAL_CLASS_NAME}
+  ) {
+    z-index: ${TABLE_Z_INDEX.cell.stickyWithPortal};
   }
 
   div.${RECORD_TABLE_COLUMN_DRAG_AND_DROP_WIDTH_CLASS_NAME} {
-    width: ${RECORD_TABLE_COLUMN_DRAG_AND_DROP_WIDTH}px;
-    min-width: ${RECORD_TABLE_COLUMN_DRAG_AND_DROP_WIDTH}px;
-    max-width: ${RECORD_TABLE_COLUMN_DRAG_AND_DROP_WIDTH}px;
+    max-width: var(${RECORD_TABLE_DRAG_DROP_WIDTH_CSS_VAR});
+    min-width: var(${RECORD_TABLE_DRAG_DROP_WIDTH_CSS_VAR});
+    width: var(${RECORD_TABLE_DRAG_DROP_WIDTH_CSS_VAR});
   }
 
   div.${RECORD_TABLE_COLUMN_CHECKBOX_WIDTH_CLASS_NAME} {
-    width: ${RECORD_TABLE_COLUMN_CHECKBOX_WIDTH}px;
-    min-width: ${RECORD_TABLE_COLUMN_CHECKBOX_WIDTH}px;
-    max-width: ${RECORD_TABLE_COLUMN_CHECKBOX_WIDTH}px;
+    max-width: var(${RECORD_TABLE_CHECKBOX_WIDTH_CSS_VAR});
+    min-width: var(${RECORD_TABLE_CHECKBOX_WIDTH_CSS_VAR});
+    width: var(${RECORD_TABLE_CHECKBOX_WIDTH_CSS_VAR});
   }
 
   div.${RECORD_TABLE_COLUMN_ADD_COLUMN_BUTTON_WIDTH_CLASS_NAME} {
-    width: ${RECORD_TABLE_COLUMN_ADD_COLUMN_BUTTON_WIDTH}px;
-    min-width: ${RECORD_TABLE_COLUMN_ADD_COLUMN_BUTTON_WIDTH}px;
     max-width: ${RECORD_TABLE_COLUMN_ADD_COLUMN_BUTTON_WIDTH}px;
+    min-width: ${RECORD_TABLE_COLUMN_ADD_COLUMN_BUTTON_WIDTH}px;
+    width: ${RECORD_TABLE_COLUMN_ADD_COLUMN_BUTTON_WIDTH}px;
   }
 
-  ${({ visibleRecordFields, lastColumnWidth }) => {
-    let returnedCSS = '';
-
-    for (let i = 0; i < visibleRecordFields.length; i++) {
-      returnedCSS += `--record-table-column-field-${i}: ${visibleRecordFields[i].size}px; \n`;
-    }
-
-    for (let i = 0; i < visibleRecordFields.length; i++) {
-      returnedCSS += `div.${getRecordTableColumnFieldWidthClassName(i)} { 
-        width: var(${getRecordTableColumnFieldWidthCSSVariableName(i)}); 
-        min-width: var(${getRecordTableColumnFieldWidthCSSVariableName(i)}); 
-        max-width: var(${getRecordTableColumnFieldWidthCSSVariableName(i)}); 
-      } \n`;
-
-      const isLabelIdentifierColumn = i === 0;
-
-      if (isLabelIdentifierColumn) {
-        returnedCSS += `div.${getRecordTableColumnFieldWidthClassName(i)} { 
-          @media (max-width: ${MOBILE_VIEWPORT}px) {
-            width: ${RECORD_TABLE_LABEL_IDENTIFIER_COLUMN_WIDTH_ON_MOBILE}px;
-            max-width: ${RECORD_TABLE_LABEL_IDENTIFIER_COLUMN_WIDTH_ON_MOBILE}px;
-            min-width: ${RECORD_TABLE_LABEL_IDENTIFIER_COLUMN_WIDTH_ON_MOBILE}px;
-          }
-        } \n`;
-      }
-    }
-
-    returnedCSS += `${RECORD_TABLE_COLUMN_LAST_EMPTY_COLUMN_WIDTH_VARIABLE_NAME}: ${lastColumnWidth}px;`;
-    returnedCSS += `${RECORD_TABLE_COLUMN_WITH_GROUP_LAST_EMPTY_COLUMN_WIDTH_VARIABLE_NAME}: ${lastColumnWidth}px;`;
-
-    return returnedCSS;
-  }};
-
   div.${RECORD_TABLE_COLUMN_LAST_EMPTY_COLUMN_WIDTH_CLASS_NAME} {
-    width: var(${RECORD_TABLE_COLUMN_LAST_EMPTY_COLUMN_WIDTH_VARIABLE_NAME});
-    min-width: var(
-      ${RECORD_TABLE_COLUMN_LAST_EMPTY_COLUMN_WIDTH_VARIABLE_NAME}
-    );
     max-width: var(
       ${RECORD_TABLE_COLUMN_LAST_EMPTY_COLUMN_WIDTH_VARIABLE_NAME}
     );
+    min-width: var(
+      ${RECORD_TABLE_COLUMN_LAST_EMPTY_COLUMN_WIDTH_VARIABLE_NAME}
+    );
+    width: var(${RECORD_TABLE_COLUMN_LAST_EMPTY_COLUMN_WIDTH_VARIABLE_NAME});
   }
 
   div.${RECORD_TABLE_COLUMN_WITH_GROUP_LAST_EMPTY_COLUMN_WIDTH_CLASS_NAME} {
-    width: var(
+    max-width: var(
       ${RECORD_TABLE_COLUMN_WITH_GROUP_LAST_EMPTY_COLUMN_WIDTH_VARIABLE_NAME}
     );
     min-width: var(
       ${RECORD_TABLE_COLUMN_WITH_GROUP_LAST_EMPTY_COLUMN_WIDTH_VARIABLE_NAME}
     );
-    max-width: var(
+    width: var(
       ${RECORD_TABLE_COLUMN_WITH_GROUP_LAST_EMPTY_COLUMN_WIDTH_VARIABLE_NAME}
     );
+  }
+
+  @media (max-width: ${MOBILE_VIEWPORT}px) {
+    // clip, not hidden: hidden makes the cell a scroll container the sticky anchor would stick to.
+    // The clip margin keeps the scroll shadow, which paints outside the box.
+    div.header-cell.${getRecordTableColumnFieldWidthClassName(0)},
+    div.table-cell.${getRecordTableColumnFieldWidthClassName(0)},
+    div.footer-cell.${getRecordTableColumnFieldWidthClassName(0)},
+    div.table-cell-0-0 {
+      overflow: clip;
+      overflow-clip-margin: 4px;
+    }
+
+    // Pins the content at the table's start edge so the name holds still and truncates at its end.
+    // Must stay zero-width, or sticky's containing-block constraint drags it along with the cell.
+    div.table-cell.${getRecordTableColumnFieldWidthClassName(0)}
+    > .${RECORD_TABLE_CELL_CONTENT_CLASS_NAME},
+    div.table-cell-0-0
+    > .${RECORD_TABLE_CELL_CONTENT_CLASS_NAME} {
+      inset-inline-start: calc(
+        var(${RECORD_TABLE_DRAG_DROP_WIDTH_CSS_VAR}) +
+          var(${RECORD_TABLE_CHECKBOX_WIDTH_CSS_VAR})
+      );
+      overflow: visible;
+      position: sticky;
+      width: 0;
+    }
+
+    // Absolute so the chip gets its full width without widening the anchor.
+    div.table-cell.${getRecordTableColumnFieldWidthClassName(0)}
+    > .${RECORD_TABLE_CELL_CONTENT_CLASS_NAME}
+    > .${RECORD_TABLE_CELL_DISPLAY_CLASS_NAME},
+    div.table-cell-0-0
+    > .${RECORD_TABLE_CELL_CONTENT_CLASS_NAME}
+    > .${RECORD_TABLE_CELL_DISPLAY_CLASS_NAME} {
+      height: 100%;
+      inset-inline-start: 0;
+      position: absolute;
+      top: 0;
+      width: calc(
+        var(${getRecordTableColumnFieldWidthCSSVariableName(0)}) -
+          var(${RECORD_TABLE_DRAG_DROP_WIDTH_CSS_VAR}) -
+          var(${RECORD_TABLE_CHECKBOX_WIDTH_CSS_VAR})
+      );
+    }
+
+    // Shrink-wrapped: at full column width sticky's containing-block constraint would drag these off with the cell.
+    div.header-cell.${getRecordTableColumnFieldWidthClassName(0)}
+    .${RECORD_TABLE_CELL_CONTENT_CLASS_NAME},
+    div.footer-cell.${getRecordTableColumnFieldWidthClassName(0)}
+    .${RECORD_TABLE_CELL_CONTENT_CLASS_NAME} {
+      inset-inline-start: calc(
+        var(${RECORD_TABLE_DRAG_DROP_WIDTH_CSS_VAR}) +
+          var(${RECORD_TABLE_CHECKBOX_WIDTH_CSS_VAR})
+      );
+      position: sticky;
+      width: max-content;
+    }
   }
 `;
 

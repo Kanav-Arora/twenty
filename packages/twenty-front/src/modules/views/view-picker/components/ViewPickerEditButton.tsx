@@ -1,81 +1,84 @@
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
 import { ViewType } from '@/views/types/ViewType';
 import { useCreateViewFromCurrentState } from '@/views/view-picker/hooks/useCreateViewFromCurrentState';
-import { useDeleteViewFromCurrentState } from '@/views/view-picker/hooks/useDeleteViewFromCurrentState';
-import { useGetAvailableFieldsForKanban } from '@/views/view-picker/hooks/useGetAvailableFieldsForKanban';
+import { useDestroyViewFromCurrentState } from '@/views/view-picker/hooks/useDestroyViewFromCurrentState';
+import { useGetAvailableFieldsToGroupRecordsBy } from '@/views/view-picker/hooks/useGetAvailableFieldsToGroupRecordsBy';
+import { useViewPickerVisibleViews } from '@/views/view-picker/hooks/useViewPickerVisibleViews';
 import { useViewPickerMode } from '@/views/view-picker/hooks/useViewPickerMode';
 import { viewPickerIsPersistingComponentState } from '@/views/view-picker/states/viewPickerIsPersistingComponentState';
-import { viewPickerKanbanFieldMetadataIdComponentState } from '@/views/view-picker/states/viewPickerKanbanFieldMetadataIdComponentState';
+import { viewPickerMainGroupByFieldMetadataIdComponentState } from '@/views/view-picker/states/viewPickerMainGroupByFieldMetadataIdComponentState';
 import { viewPickerTypeComponentState } from '@/views/view-picker/states/viewPickerTypeComponentState';
-import { t } from '@lingui/core/macro';
-import { Button } from 'twenty-ui/input';
+import { Button } from 'twenty-ui/primitives/input';
+import { useLingui } from '@lingui/react/macro';
 
 export const ViewPickerEditButton = () => {
-  const { availableFieldsForKanban, navigateToSelectSettings } =
-    useGetAvailableFieldsForKanban();
+  const { t } = useLingui();
+  const { availableFieldsForGrouping, navigateToSelectSettings } =
+    useGetAvailableFieldsToGroupRecordsBy();
+
+  const { visibleViews } = useViewPickerVisibleViews();
+
+  const isLastView = visibleViews.length <= 1;
 
   const { viewPickerMode } = useViewPickerMode();
-  const viewPickerType = useRecoilComponentValue(viewPickerTypeComponentState);
-  const viewPickerIsPersisting = useRecoilComponentValue(
+  const viewPickerType = useAtomComponentStateValue(
+    viewPickerTypeComponentState,
+  );
+  const viewPickerIsPersisting = useAtomComponentStateValue(
     viewPickerIsPersistingComponentState,
   );
-  const viewPickerKanbanFieldMetadataId = useRecoilComponentValue(
-    viewPickerKanbanFieldMetadataIdComponentState,
+  const viewPickerMainGroupByFieldMetadataId = useAtomComponentStateValue(
+    viewPickerMainGroupByFieldMetadataIdComponentState,
   );
 
   const { createViewFromCurrentState } = useCreateViewFromCurrentState();
-  const { deleteViewFromCurrentState } = useDeleteViewFromCurrentState();
+  const { destroyViewFromCurrentState } = useDestroyViewFromCurrentState();
 
   if (viewPickerMode === 'edit') {
     return (
       <Button
-        title="Delete"
-        onClick={deleteViewFromCurrentState}
-        accent="danger"
+        onClick={destroyViewFromCurrentState}
         fullWidth
-        size="small"
-        justify="center"
-        focus={false}
-        variant="secondary"
-        disabled={viewPickerIsPersisting}
-      />
+        size="sm"
+        disabled={viewPickerIsPersisting || isLastView}
+        variant="outline"
+        color="danger"
+      >{t`Delete`}</Button>
     );
   }
 
   if (
-    viewPickerType === ViewType.Kanban &&
-    availableFieldsForKanban.length === 0
+    viewPickerType === ViewType.KANBAN &&
+    availableFieldsForGrouping.length === 0
   ) {
     return (
       <Button
-        title={t`Go to Settings`}
         onClick={navigateToSelectSettings}
-        size="small"
-        accent="blue"
+        size="sm"
         fullWidth
-        justify="center"
-      />
+        variant="solid"
+        color="accent"
+      >{t`Go to Settings`}</Button>
     );
   }
 
   if (
-    viewPickerType === ViewType.Table ||
-    viewPickerKanbanFieldMetadataId !== ''
+    viewPickerType === ViewType.TABLE ||
+    viewPickerMainGroupByFieldMetadataId !== ''
   ) {
     return (
       <Button
-        title="Create"
         onClick={createViewFromCurrentState}
-        accent="blue"
         fullWidth
-        size="small"
-        justify="center"
+        size="sm"
         disabled={
           viewPickerIsPersisting ||
-          (viewPickerType === ViewType.Kanban &&
-            viewPickerKanbanFieldMetadataId === '')
+          (viewPickerType === ViewType.KANBAN &&
+            viewPickerMainGroupByFieldMetadataId === '')
         }
-      />
+        variant="solid"
+        color="accent"
+      >{t`Create`}</Button>
     );
   }
 };

@@ -1,7 +1,4 @@
-import { useObjectMetadataItemById } from '@/object-metadata/hooks/useObjectMetadataItemById';
-import { getObjectPermissionsForObject } from '@/object-metadata/utils/getObjectPermissionsForObject';
-import { useObjectPermissions } from '@/object-record/hooks/useObjectPermissions';
-import { isRecordReadOnly } from '@/object-record/read-only/utils/isRecordReadOnly';
+import { useIsObjectReadOnly } from '@/object-record/read-only/hooks/useIsObjectReadOnly';
 import { useIsRecordDeleted } from '@/object-record/record-field/ui/hooks/useIsRecordDeleted';
 
 type UseIsRecordReadOnlyParams = {
@@ -13,22 +10,8 @@ export const useIsRecordReadOnly = ({
   recordId,
   objectMetadataId,
 }: UseIsRecordReadOnlyParams) => {
-  const { objectMetadataItem } = useObjectMetadataItemById({
-    objectId: objectMetadataId,
-  });
-
-  const { objectPermissionsByObjectMetadataId } = useObjectPermissions();
-
-  const objectPermissions = getObjectPermissionsForObject(
-    objectPermissionsByObjectMetadataId,
-    objectMetadataId,
-  );
-
+  const isObjectReadOnly = useIsObjectReadOnly(objectMetadataId);
   const isRecordDeleted = useIsRecordDeleted({ recordId });
 
-  return isRecordReadOnly({
-    objectPermissions,
-    isRecordDeleted,
-    objectMetadataItem,
-  });
+  return isObjectReadOnly || isRecordDeleted;
 };

@@ -1,144 +1,120 @@
 import { UseFilters, UseGuards } from '@nestjs/common';
-import { Args, Mutation, Query, Resolver } from '@nestjs/graphql';
+import { Args, Mutation, Query } from '@nestjs/graphql';
 
-import { FeatureFlagKey } from 'src/engine/core-modules/feature-flag/enums/feature-flag-key.enum';
-import { FeatureFlagService } from 'src/engine/core-modules/feature-flag/services/feature-flag.service';
+import { AuthContext } from 'src/engine/decorators/auth/auth-context.decorator';
+import { type WorkspaceAuthContext } from 'src/engine/core-modules/auth/types/workspace-auth-context.type';
+import { MetadataResolver } from 'src/engine/api/graphql/graphql-config/decorators/metadata-resolver.decorator';
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
 import { AuthWorkspace } from 'src/engine/decorators/auth/auth-workspace.decorator';
-import { WorkspaceAuthGuard } from 'src/engine/guards/workspace-auth.guard';
 import { CreateViewFieldInput } from 'src/engine/metadata-modules/view-field/dtos/inputs/create-view-field.input';
 import { DeleteViewFieldInput } from 'src/engine/metadata-modules/view-field/dtos/inputs/delete-view-field.input';
 import { DestroyViewFieldInput } from 'src/engine/metadata-modules/view-field/dtos/inputs/destroy-view-field.input';
 import { UpdateViewFieldInput } from 'src/engine/metadata-modules/view-field/dtos/inputs/update-view-field.input';
 import { ViewFieldDTO } from 'src/engine/metadata-modules/view-field/dtos/view-field.dto';
-import { ViewFieldEntity } from 'src/engine/metadata-modules/view-field/entities/view-field.entity';
-import { ViewFieldV2Service } from 'src/engine/metadata-modules/view-field/services/view-field-v2.service';
 import { ViewFieldService } from 'src/engine/metadata-modules/view-field/services/view-field.service';
 import { ViewGraphqlApiExceptionFilter } from 'src/engine/metadata-modules/view/utils/view-graphql-api-exception.filter';
+import { CreateViewChildEntityPermissionGuard } from 'src/engine/metadata-modules/view/guards/create-view-child-entity-permission.guard';
+import { ViewChildEntityPermissionGuard } from 'src/engine/metadata-modules/view/guards/view-child-entity-permission.guard';
+import { AuthGraphqlApiExceptionFilter } from 'src/engine/core-modules/auth/filters/auth-graphql-api-exception.filter';
+import { VIEW_FIELD_ACCESS_POLICY } from 'src/engine/metadata-modules/view-field/constants/view-field-access-policy.constant';
+import { AccessPolicyGuard } from 'src/engine/guards/access-policy.guard';
 
-@Resolver(() => ViewFieldDTO)
-@UseFilters(ViewGraphqlApiExceptionFilter)
-@UseGuards(WorkspaceAuthGuard)
+@MetadataResolver(() => ViewFieldDTO)
+@UseFilters(ViewGraphqlApiExceptionFilter, AuthGraphqlApiExceptionFilter)
+@UseGuards(AccessPolicyGuard(VIEW_FIELD_ACCESS_POLICY))
 export class ViewFieldResolver {
-  constructor(
-    private readonly viewFieldService: ViewFieldService,
-    private readonly featureFlagService: FeatureFlagService,
-    private readonly viewFieldV2Service: ViewFieldV2Service,
-  ) {}
+  constructor(private readonly viewFieldService: ViewFieldService) {}
 
   @Query(() => [ViewFieldDTO])
-  async getCoreViewFields(
+  async getViewFields(
     @Args('viewId', { type: () => String }) viewId: string,
     @AuthWorkspace() workspace: WorkspaceEntity,
-  ): Promise<ViewFieldEntity[]> {
-    return this.viewFieldService.findByViewId(workspace.id, viewId);
+  ): Promise<ViewFieldDTO[]> {
+    return this.viewFieldService.findByViewId({
+      workspaceId: workspace.id,
+      viewId,
+    });
   }
 
   @Query(() => ViewFieldDTO, { nullable: true })
-  async getCoreViewField(
+  async getViewField(
     @Args('id', { type: () => String }) id: string,
     @AuthWorkspace() workspace: WorkspaceEntity,
-  ): Promise<ViewFieldEntity | null> {
-    return this.viewFieldService.findById(id, workspace.id);
-  }
-
-  @Mutation(() => ViewFieldDTO)
-  async updateCoreViewField(
-    @Args('input') updateViewFieldInput: UpdateViewFieldInput,
-    @AuthWorkspace() { id: workspaceId }: WorkspaceEntity,
   ): Promise<ViewFieldDTO> {
-    const isWorkspaceMigrationV2Enabled =
-      await this.featureFlagService.isFeatureEnabled(
-        FeatureFlagKey.IS_WORKSPACE_MIGRATION_V2_ENABLED,
-        workspaceId,
-      );
-
-    if (isWorkspaceMigrationV2Enabled) {
-      return await this.viewFieldV2Service.updateOne({
-        updateViewFieldInput,
-        workspaceId,
-      });
-    }
-
-    return this.viewFieldService.update(
-      updateViewFieldInput.id,
-      workspaceId,
-      updateViewFieldInput.update,
-    );
-  }
-
-  @Mutation(() => ViewFieldDTO)
-  async createCoreViewField(
-    @Args('input') createViewFieldInput: CreateViewFieldInput,
-    @AuthWorkspace() { id: workspaceId }: WorkspaceEntity,
-  ): Promise<ViewFieldDTO> {
-    const isWorkspaceMigrationV2Enabled =
-      await this.featureFlagService.isFeatureEnabled(
-        FeatureFlagKey.IS_WORKSPACE_MIGRATION_V2_ENABLED,
-        workspaceId,
-      );
-
-    if (isWorkspaceMigrationV2Enabled) {
-      return await this.viewFieldV2Service.createOne({
-        createViewFieldInput,
-        workspaceId,
-      });
-    }
-
-    return this.viewFieldService.create({
-      ...createViewFieldInput,
-      workspaceId,
+    return this.viewFieldService.findByIdOrThrow({
+      id,
+      workspaceId: workspace.id,
     });
   }
 
   @Mutation(() => ViewFieldDTO)
-  async deleteCoreViewField(
-    @Args('input') deleteViewFieldInput: DeleteViewFieldInput,
+  @UseGuards(ViewChildEntityPermissionGuard('viewField'))
+  async updateViewField(
+    @Args('input') updateViewFieldInput: UpdateViewFieldInput,
     @AuthWorkspace() { id: workspaceId }: WorkspaceEntity,
+    @AuthContext() authContext: WorkspaceAuthContext,
   ): Promise<ViewFieldDTO> {
-    const isWorkspaceMigrationV2Enabled =
-      await this.featureFlagService.isFeatureEnabled(
-        FeatureFlagKey.IS_WORKSPACE_MIGRATION_V2_ENABLED,
-        workspaceId,
-      );
-
-    if (isWorkspaceMigrationV2Enabled) {
-      return await this.viewFieldV2Service.deleteOne({
-        deleteViewFieldInput,
-        workspaceId,
-      });
-    }
-    const deletedViewField = await this.viewFieldService.delete(
-      deleteViewFieldInput.id,
+    return await this.viewFieldService.updateOne({
+      updateViewFieldInput,
       workspaceId,
-    );
-
-    return deletedViewField;
+      authContext,
+    });
   }
 
   @Mutation(() => ViewFieldDTO)
-  async destroyCoreViewField(
+  @UseGuards(CreateViewChildEntityPermissionGuard)
+  async createViewField(
+    @Args('input') createViewFieldInput: CreateViewFieldInput,
+    @AuthWorkspace() { id: workspaceId }: WorkspaceEntity,
+    @AuthContext() authContext: WorkspaceAuthContext,
+  ): Promise<ViewFieldDTO> {
+    return await this.viewFieldService.createOne({
+      createViewFieldInput,
+      workspaceId,
+      authContext,
+    });
+  }
+
+  @Mutation(() => [ViewFieldDTO])
+  @UseGuards(CreateViewChildEntityPermissionGuard)
+  async createManyViewFields(
+    @Args('inputs', { type: () => [CreateViewFieldInput] })
+    createViewFieldInputs: CreateViewFieldInput[],
+    @AuthWorkspace() { id: workspaceId }: WorkspaceEntity,
+    @AuthContext() authContext: WorkspaceAuthContext,
+  ): Promise<ViewFieldDTO[]> {
+    return await this.viewFieldService.createMany({
+      createViewFieldInputs,
+      workspaceId,
+      authContext,
+    });
+  }
+
+  @Mutation(() => ViewFieldDTO)
+  @UseGuards(ViewChildEntityPermissionGuard('viewField'))
+  async deleteViewField(
+    @Args('input') deleteViewFieldInput: DeleteViewFieldInput,
+    @AuthWorkspace() { id: workspaceId }: WorkspaceEntity,
+    @AuthContext() authContext: WorkspaceAuthContext,
+  ): Promise<ViewFieldDTO> {
+    return await this.viewFieldService.deleteOne({
+      deleteViewFieldInput,
+      workspaceId,
+      authContext,
+    });
+  }
+
+  @Mutation(() => ViewFieldDTO)
+  @UseGuards(ViewChildEntityPermissionGuard('viewField'))
+  async destroyViewField(
     @Args('input') destroyViewFieldInput: DestroyViewFieldInput,
     @AuthWorkspace() { id: workspaceId }: WorkspaceEntity,
+    @AuthContext() authContext: WorkspaceAuthContext,
   ): Promise<ViewFieldDTO> {
-    const isWorkspaceMigrationV2Enabled =
-      await this.featureFlagService.isFeatureEnabled(
-        FeatureFlagKey.IS_WORKSPACE_MIGRATION_V2_ENABLED,
-        workspaceId,
-      );
-
-    if (isWorkspaceMigrationV2Enabled) {
-      return await this.viewFieldV2Service.destroyOne({
-        destroyViewFieldInput,
-        workspaceId,
-      });
-    }
-
-    const deletedViewField = await this.viewFieldService.destroy(
-      destroyViewFieldInput.id,
+    return await this.viewFieldService.destroyOne({
+      destroyViewFieldInput,
       workspaceId,
-    );
-
-    return deletedViewField;
+      authContext,
+    });
   }
 }

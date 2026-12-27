@@ -1,70 +1,83 @@
-import { FieldDisplay } from '@/object-record/record-field/ui/components/FieldDisplay';
 import { RECORD_TABLE_ROW_HEIGHT } from '@/object-record/record-table/constants/RecordTableRowHeight';
 import { useRecordTableBodyContextOrThrow } from '@/object-record/record-table/contexts/RecordTableBodyContext';
 import { useRecordTableRowContextOrThrow } from '@/object-record/record-table/contexts/RecordTableRowContext';
 import { RecordTableCellDisplayMode } from '@/object-record/record-table/record-table-cell/components/RecordTableCellDisplayMode';
+import { RecordTableCellFieldDisplay } from '@/object-record/record-table/record-table-cell/components/RecordTableCellFieldDisplay';
+import { useRecordTableCellOutlinePortal } from '@/object-record/record-table/record-table-cell/hooks/useRecordTableCellOutlinePortal';
 
-import { isRecordTableRowActiveComponentFamilyState } from '@/object-record/record-table/states/isRecordTableRowActiveComponentFamilyState';
+import { isRecordTableRowActiveByRecordIdComponentFamilySelector } from '@/object-record/record-table/states/selectors/isRecordTableRowActiveByRecordIdComponentFamilySelector';
+import { useAtomComponentFamilySelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentFamilySelectorValue';
 import { recordTableFocusPositionComponentState } from '@/object-record/record-table/states/recordTableFocusPositionComponentState';
 import { recordTableHoverPositionComponentState } from '@/object-record/record-table/states/recordTableHoverPositionComponentState';
-import { useRecoilComponentFamilyValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentFamilyValue';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
-import styled from '@emotion/styled';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
+import { styled } from '@linaria/react';
 import { isDefined } from 'twenty-shared/utils';
-import { BORDER_COMMON } from 'twenty-ui/theme';
+import { themeCssVariables } from 'twenty-ui/theme';
 
 const StyledRecordTableCellFocusPortalContent = styled.div<{
-  isRowActive: boolean;
+  isRecordTableRowActive: boolean;
+  isTopEdgeCoveredByHeader: boolean;
 }>`
   align-items: center;
-  background: ${({ theme }) => theme.background.transparent.secondary};
-  background-color: ${({ theme, isRowActive }) =>
-    isRowActive ? theme.accent.quaternary : theme.background.primary};
-  border-radius: ${BORDER_COMMON.radius.sm};
+  background: ${themeCssVariables.background.transparent.secondary};
+  background-color: ${({ isRecordTableRowActive }) =>
+    isRecordTableRowActive
+      ? themeCssVariables.accent.quaternary
+      : themeCssVariables.background.primary};
+  border-radius: ${themeCssVariables.border.radius.sm};
+  box-shadow: ${({ isTopEdgeCoveredByHeader }) =>
+    isTopEdgeCoveredByHeader
+      ? `inset 0 1px 0 0 ${themeCssVariables.accent.accent8}`
+      : 'none'};
   box-sizing: border-box;
   display: flex;
 
   height: ${RECORD_TABLE_ROW_HEIGHT}px;
 
-  outline: ${({ theme }) => `1px solid ${theme.adaptiveColors.blue4}`};
+  outline: 1px solid ${themeCssVariables.accent.accent8};
 
   user-select: none;
 `;
 
 export const RecordTableCellFocusedPortalContent = () => {
-  const { rowIndex } = useRecordTableRowContextOrThrow();
+  const { recordId } = useRecordTableRowContextOrThrow();
   const { onMoveHoverToCurrentCell } = useRecordTableBodyContextOrThrow();
 
-  const focusPosition = useRecoilComponentValue(
+  const recordTableFocusPosition = useAtomComponentStateValue(
     recordTableFocusPositionComponentState,
   );
 
-  const isRowActive = useRecoilComponentFamilyValue(
-    isRecordTableRowActiveComponentFamilyState,
-    rowIndex,
+  const isRecordTableRowActive = useAtomComponentFamilySelectorValue(
+    isRecordTableRowActiveByRecordIdComponentFamilySelector,
+    recordId,
   );
 
-  const hoverPosition = useRecoilComponentValue(
+  const recordTableHoverPosition = useAtomComponentStateValue(
     recordTableHoverPositionComponentState,
   );
 
+  const { isTopEdgeCoveredByHeader } = useRecordTableCellOutlinePortal(
+    recordTableFocusPosition,
+  );
+
   const arePositionsDifferent =
-    hoverPosition?.row !== focusPosition?.row ||
-    hoverPosition?.column !== focusPosition?.column;
+    recordTableHoverPosition?.row !== recordTableFocusPosition?.row ||
+    recordTableHoverPosition?.column !== recordTableFocusPosition?.column;
 
   const handleContainerMouseMove = () => {
-    if (arePositionsDifferent && isDefined(focusPosition)) {
-      onMoveHoverToCurrentCell(focusPosition);
+    if (arePositionsDifferent && isDefined(recordTableFocusPosition)) {
+      onMoveHoverToCurrentCell(recordTableFocusPosition);
     }
   };
 
   return (
     <StyledRecordTableCellFocusPortalContent
-      isRowActive={isRowActive}
+      isRecordTableRowActive={isRecordTableRowActive}
+      isTopEdgeCoveredByHeader={isTopEdgeCoveredByHeader}
       onMouseMove={handleContainerMouseMove}
     >
       <RecordTableCellDisplayMode>
-        <FieldDisplay />
+        <RecordTableCellFieldDisplay />
       </RecordTableCellDisplayMode>
     </StyledRecordTableCellFocusPortalContent>
   );

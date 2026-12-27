@@ -1,6 +1,11 @@
-import { createFamilyState } from '@/ui/utilities/state/utils/createFamilyState';
+import { createAtomFamilyState } from '@/ui/utilities/state/jotai/utils/createAtomFamilyState';
 
-export const iconPickerVisibleCountState = createFamilyState<number, string>({
+import { ICON_PICKER_DEFAULT_VISIBLE_COUNT } from '@/ui/input/components/constants/IconPickerDefaultVisibleCount';
+
+export const iconPickerVisibleCountState = createAtomFamilyState<
+  number,
+  string
+>({
   key: 'iconPickerVisibleCountState',
-  defaultValue: 25,
+  defaultValue: ICON_PICKER_DEFAULT_VISIBLE_COUNT,
 });

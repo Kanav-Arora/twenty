@@ -1,59 +1,42 @@
-import {
-  DragDropContext,
-  type DragStart,
-  type DropResult,
-} from '@hello-pangea/dnd';
+import { useStore } from 'jotai';
 import { type ReactNode } from 'react';
-import { useRecoilCallback } from 'recoil';
 
-import { useEndRecordDrag } from '@/object-record/record-drag/shared/hooks/useEndRecordDrag';
-import { useStartRecordDrag } from '@/object-record/record-drag/shared/hooks/useStartRecordDrag';
-import { useRecordTableGroupDragOperations } from '@/object-record/record-drag/table/hooks/useRecordTableGroupDragOperations';
-import { useRecordTableContextOrThrow } from '@/object-record/record-table/contexts/RecordTableContext';
-import { selectedRowIdsComponentSelector } from '@/object-record/record-table/states/selectors/selectedRowIdsComponentSelector';
-import { useRecoilComponentCallbackState } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentCallbackState';
-import { getSnapshotValue } from '@/ui/utilities/state/utils/getSnapshotValue';
+import { RecordDragDropContextProvider } from '@/object-record/record-drag/components/RecordDragDropContextProvider';
+import { useProcessRecordGroupDrop } from '@/object-record/record-drag/hooks/useProcessRecordGroupDrop';
+import { recordIndexRecordIdsByGroupComponentFamilyState } from '@/object-record/record-index/states/recordIndexRecordIdsByGroupComponentFamilyState';
+import { RecordTableBodyContextProvider } from '@/object-record/record-table/components/RecordTableBodyContextProvider';
+import { RecordTableRowDragOverlayContent } from '@/object-record/record-table/record-table-row/components/RecordTableRowDragOverlayContent';
+import { useAtomComponentFamilyStateCallbackState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentFamilyStateCallbackState';
+
+type RecordTableBodyRecordGroupDragDropContextProviderProps = {
+  children: ReactNode;
+};
 
 export const RecordTableBodyRecordGroupDragDropContextProvider = ({
   children,
-}: {
-  children: ReactNode;
-}) => {
-  const { recordTableId } = useRecordTableContextOrThrow();
+}: RecordTableBodyRecordGroupDragDropContextProviderProps) => {
+  const recordIdsByGroupCallbackState =
+    useAtomComponentFamilyStateCallbackState(
+      recordIndexRecordIdsByGroupComponentFamilyState,
+    );
 
-  const selectedRowIdsSelector = useRecoilComponentCallbackState(
-    selectedRowIdsComponentSelector,
-    recordTableId,
-  );
+  const store = useStore();
 
-  const { startDrag } = useStartRecordDrag('table', recordTableId);
-  const { endDrag } = useEndRecordDrag('table', recordTableId);
-  const { processDragOperation } = useRecordTableGroupDragOperations();
-
-  const handleDragStart = useRecoilCallback(
-    ({ snapshot }) =>
-      (start: DragStart) => {
-        const currentSelectedRecordIds = getSnapshotValue(
-          snapshot,
-          selectedRowIdsSelector,
-        );
-
-        startDrag(start, currentSelectedRecordIds);
-      },
-    [selectedRowIdsSelector, startDrag],
-  );
-
-  const handleDragEnd = useRecoilCallback(
-    () => (result: DropResult) => {
-      processDragOperation(result);
-      endDrag();
-    },
-    [endDrag, processDragOperation],
-  );
+  const { processRecordGroupDrop } = useProcessRecordGroupDrop();
 
   return (
-    <DragDropContext onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+    <RecordDragDropContextProvider
+      getDroppableItemCount={(droppableId) =>
+        store.get(recordIdsByGroupCallbackState(droppableId)).length
+      }
+      onRecordDrop={processRecordGroupDrop}
+      renderDragOverlay={(source) => (
+        <RecordTableBodyContextProvider>
+          <RecordTableRowDragOverlayContent source={source} />
+        </RecordTableBodyContextProvider>
+      )}
+    >
       {children}
-    </DragDropContext>
+    </RecordDragDropContextProvider>
   );
 };

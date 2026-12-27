@@ -1,34 +1,73 @@
+import { StandardObjectNameSingular } from 'twenty-shared/types';
+
 import { useObjectMetadataItem } from '@/object-metadata/hooks/useObjectMetadataItem';
 import { useFindManyRecords } from '@/object-record/hooks/useFindManyRecords';
-import { useRecordsFieldVisibleGqlFields } from '@/object-record/record-field/hooks/useRecordsFieldVisibleGqlFields';
+import { useRelevantRecordsGqlFields } from '@/object-record/record-field/hooks/useRelevantRecordsGqlFields';
 import { useFindManyRecordIndexTableParams } from '@/object-record/record-index/hooks/useFindManyRecordIndexTableParams';
-import { SIGN_IN_BACKGROUND_MOCK_COMPANIES } from '@/sign-in-background-mock/constants/SignInBackgroundMockCompanies';
-import { useShowAuthModal } from '@/ui/layout/hooks/useShowAuthModal';
-export const useRecordIndexTableQuery = (objectNameSingular: string) => {
-  const showAuthModal = useShowAuthModal();
+import { recordIndexListPinnedFieldMetadataIdComponentState } from '@/object-record/record-index/states/recordIndexListPinnedFieldMetadataIdComponentState';
+import { recordIndexGroupFieldMetadataItemComponentState } from '@/object-record/record-index/states/recordIndexGroupFieldMetadataComponentState';
+import { recordIndexViewTypeState } from '@/object-record/record-index/states/recordIndexViewTypeState';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
+import { ViewType } from '@/views/types/ViewType';
 
+type UseRecordIndexTableQueryArgs = {
+  objectNameSingular: string;
+};
+
+export const useRecordIndexTableQuery = ({
+  objectNameSingular,
+}: UseRecordIndexTableQueryArgs) => {
   const params = useFindManyRecordIndexTableParams(objectNameSingular);
 
   const { objectMetadataItem } = useObjectMetadataItem({
     objectNameSingular,
   });
 
-  const recordGqlFields = useRecordsFieldVisibleGqlFields({
+  const recordIndexViewType = useAtomComponentStateValue(
+    recordIndexViewTypeState,
+  );
+  const isInboxThreadList =
+    objectNameSingular === StandardObjectNameSingular.InboxThread &&
+    recordIndexViewType === ViewType.LIST;
+
+  const recordIndexGroupFieldMetadataItem = useAtomComponentStateValue(
+    recordIndexGroupFieldMetadataItemComponentState,
+  );
+
+  const recordIndexListPinnedFieldMetadataId = useAtomComponentStateValue(
+    recordIndexListPinnedFieldMetadataIdComponentState,
+  );
+
+  const recordGqlFields = useRelevantRecordsGqlFields({
     objectMetadataItem,
+    additionalFieldMetadataIds: [
+      recordIndexGroupFieldMetadataItem?.id,
+      recordIndexListPinnedFieldMetadataId,
+    ],
   });
 
-  const { records, hasNextPage, queryIdentifier, loading, totalCount } =
-    useFindManyRecords({
-      ...params,
-      recordGqlFields,
-      skip: showAuthModal,
-    });
-
-  return {
-    records: showAuthModal ? SIGN_IN_BACKGROUND_MOCK_COMPANIES : records,
-    loading: showAuthModal ? false : loading,
+  const {
+    records,
     hasNextPage,
     queryIdentifier,
-    totalCount,
+    loading,
+    error,
+    fetchMoreRecords,
+    refetch,
+  } = useFindManyRecords({
+    ...params,
+    fetchPolicy: isInboxThreadList ? 'network-only' : undefined,
+    recordGqlFields,
+    shouldIncludeTotalCount: false,
+  });
+
+  return {
+    records,
+    loading,
+    error,
+    hasNextPage,
+    queryIdentifier,
+    fetchMoreRecords,
+    refetch,
   };
 };

@@ -1,60 +1,62 @@
-import styled from '@emotion/styled';
+import { DRAG_SOURCE_OPACITY } from '@/ui/utilities/drag-and-drop/constants/DragSourceOpacity';
+import { styled } from '@linaria/react';
+import { themeCssVariables } from 'twenty-ui/theme';
 
 const StyledBoardCard = styled.div<{
   isDragging?: boolean;
-  isSecondaryDragged?: boolean;
-  isPrimaryMultiDrag?: boolean;
 }>`
-  background-color: ${({ theme }) => theme.background.secondary};
-  border: 1px solid ${({ theme }) => theme.border.color.medium};
-  border-radius: ${({ theme }) => theme.border.radius.sm};
-  color: ${({ theme }) => theme.font.color.primary};
+  --record-card-background-color: ${themeCssVariables.background.secondary};
+
+  background-color: var(--record-card-background-color);
+  border: 1px solid ${themeCssVariables.border.color.medium};
+  border-radius: ${themeCssVariables.border.radius.sm};
+  color: ${themeCssVariables.font.color.primary};
   cursor: pointer;
+  opacity: ${({ isDragging }) => (isDragging ? DRAG_SOURCE_OPACITY : 1)};
+
   width: 100%;
 
-  ${({ isSecondaryDragged }) =>
-    isSecondaryDragged &&
-    `
-    opacity: 0.3;
-  `}
-
   &[data-selected='true'] {
-    background-color: ${({ theme }) => theme.accent.quaternary};
+    --record-card-background-color: ${themeCssVariables.accent.quaternary};
   }
 
   &[data-focused='true'] {
-    background-color: ${({ theme }) => theme.background.tertiary};
+    --record-card-background-color: ${themeCssVariables.background.tertiary};
   }
 
   &[data-active='true'] {
-    background-color: ${({ theme }) => theme.accent.quaternary};
-    border: 1px solid ${({ theme }) => theme.adaptiveColors.blue3};
+    --record-card-background-color: ${themeCssVariables.accent.quaternary};
+
+    border: 1px solid ${themeCssVariables.accent.accent7};
   }
 
   &:hover {
-    border: 1px solid ${({ theme }) => theme.border.color.strong};
+    border: 1px solid ${themeCssVariables.border.color.strong};
 
     &[data-active='true'] {
-      border: 1px solid ${({ theme }) => theme.adaptiveColors.blue3};
+      border: 1px solid ${themeCssVariables.accent.accent7};
     }
   }
 
   .checkbox-container {
-    transition: all ease-in-out 160ms;
+    flex-shrink: 0;
+    max-width: 0;
     opacity: 0;
+    overflow: hidden;
+    pointer-events: none;
+    transition: all ease-in-out 160ms;
   }
 
-  &[data-selected='true'] .checkbox-container {
-    opacity: 1;
-  }
-
+  &[data-selected='true'] .checkbox-container,
   &:hover .checkbox-container {
+    max-width: ${themeCssVariables.spacing[6]};
     opacity: 1;
+    pointer-events: auto;
   }
 
   .compact-icon-container {
-    transition: all ease-in-out 160ms;
     opacity: 0;
+    transition: all ease-in-out 160ms;
   }
   &:hover .compact-icon-container {
     opacity: 1;

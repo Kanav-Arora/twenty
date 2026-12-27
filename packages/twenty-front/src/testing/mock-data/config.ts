@@ -1,8 +1,14 @@
 import { type ClientConfig } from '@/client-config/types/ClientConfig';
-import { CaptchaDriverType, SupportDriver } from '~/generated/graphql';
+import {
+  BillingPlanKey,
+  CaptchaDriverType,
+  SupportDriver,
+} from '~/generated-metadata/graphql';
 
 export const mockedClientConfig: ClientConfig = {
   aiModels: [],
+  aiEvaluationModels: [],
+  aiModelTiers: [],
   signInPrefilled: true,
   isMultiWorkspaceEnabled: false,
   isEmailVerificationRequired: false,
@@ -14,9 +20,8 @@ export const mockedClientConfig: ClientConfig = {
     sso: [],
   },
   frontDomain: 'localhost',
+  serverUrl: 'http://localhost:3000',
   defaultSubdomain: 'app',
-  chromeExtensionId: 'MOCKED_EXTENSION_ID',
-  debugMode: false,
   analyticsEnabled: true,
   support: {
     supportDriver: SupportDriver.FRONT,
@@ -40,12 +45,20 @@ export const mockedClientConfig: ClientConfig = {
         isCreditCardRequired: false,
       },
     ],
+    sellablePlanKeys: [BillingPlanKey.PRO_V2, BillingPlanKey.ORGANIZATION_V2],
   },
   captcha: {
     provider: CaptchaDriverType.GOOGLE_RECAPTCHA,
     siteKey: 'MOCKED_SITE_KEY',
   },
   api: { mutationMaximumAffectedRecords: 100 },
+  onboarding: {
+    importContactsCreditsReward: 2,
+    inviteTeamCreditsRewardPerUser: 3,
+    createProfileCreditsReward: 0.5,
+    upgradeCreditsReward: 2,
+    inviteTeamMaxInvites: 10,
+  },
   canManageFeatureFlags: true,
   publicFeatureFlags: [],
   isMicrosoftMessagingEnabled: true,
@@ -56,5 +69,23 @@ export const mockedClientConfig: ClientConfig = {
   isConfigVariablesInDbEnabled: false,
   isImapSmtpCaldavEnabled: false,
   isTwoFactorAuthenticationEnabled: false,
-  isEmailingDomainsEnabled: false,
+  isEmailingDomainInDemoMode: false,
+  allowRequestsToTwentyIcons: true,
+  isCloudflareIntegrationEnabled: false,
+  isClickHouseConfigured: false,
+  isWorkspaceSchemaDDLLocked: false,
+  isOnboardingAiChatEnabled: false,
+  isCompanyEnrichmentEnabled: false,
+};
+
+export const mockedClientConfigWithThreePlansOnSale: ClientConfig = {
+  ...mockedClientConfig,
+  billing: {
+    ...mockedClientConfig.billing,
+    sellablePlanKeys: [
+      BillingPlanKey.PRO_V2,
+      BillingPlanKey.ORGANIZATION_V3,
+      BillingPlanKey.ENTERPRISE_V2,
+    ],
+  },
 };

@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { ConnectedAccountProvider, SettingsPath } from 'twenty-shared/types';
+import { getSettingsPath } from 'twenty-shared/utils';
 
 import { useTriggerApisOAuth } from '@/settings/accounts/hooks/useTriggerApiOAuth';
 import { useNavigateSettings } from '~/hooks/useNavigateSettings';
@@ -16,17 +17,20 @@ export const useTriggerProviderReconnect = () => {
     ) => {
       if (provider === ConnectedAccountProvider.IMAP_SMTP_CALDAV) {
         if (!accountId) {
-          navigate(SettingsPath.NewImapSmtpCaldavConnection);
+          navigate(SettingsPath.AppPreferencesNewImapSmtpCaldavConnection);
           return;
         }
 
-        navigate(SettingsPath.EditImapSmtpCaldavConnection, {
+        navigate(SettingsPath.AppPreferencesEditImapSmtpCaldavConnection, {
           connectedAccountId: accountId,
         });
         return;
       }
 
-      await triggerApisOAuth(provider, options);
+      await triggerApisOAuth(provider, {
+        redirectLocation: getSettingsPath(SettingsPath.AppPreferences),
+        ...options,
+      });
     },
     [triggerApisOAuth, navigate],
   );

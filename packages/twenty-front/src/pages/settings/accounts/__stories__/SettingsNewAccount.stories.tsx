@@ -1,4 +1,4 @@
-import { type Meta, type StoryObj } from '@storybook/react';
+import { type Meta, type StoryObj } from '@storybook/react-vite';
 
 import { SettingsNewAccount } from '~/pages/settings/accounts/SettingsNewAccount';
 import {
@@ -12,7 +12,7 @@ const meta: Meta<PageDecoratorArgs> = {
   component: SettingsNewAccount,
   decorators: [PageDecorator],
   args: {
-    routePath: '/settings/accounts/new',
+    routePath: '/settings/app-preferences/accounts/new',
   },
   parameters: {
     layout: 'fullscreen',

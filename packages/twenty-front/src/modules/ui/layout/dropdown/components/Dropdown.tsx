@@ -9,12 +9,12 @@ import { DropdownComponentInstanceContext } from '@/ui/layout/dropdown/contexts/
 import { useToggleDropdown } from '@/ui/layout/dropdown/hooks/useToggleDropdown';
 import { dropdownMaxHeightComponentState } from '@/ui/layout/dropdown/states/internal/dropdownMaxHeightComponentState';
 import { dropdownMaxWidthComponentState } from '@/ui/layout/dropdown/states/internal/dropdownMaxWidthComponentState';
+import { dropdownYPositionComponentState } from '@/ui/layout/dropdown/states/internal/dropdownYPositionComponentState';
 import { isDropdownOpenComponentState } from '@/ui/layout/dropdown/states/isDropdownOpenComponentState';
 import { type DropdownOffset } from '@/ui/layout/dropdown/types/DropdownOffset';
 import { type GlobalHotkeysConfig } from '@/ui/utilities/hotkey/types/GlobalHotkeysConfig';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
-import { useSetRecoilComponentState } from '@/ui/utilities/state/component-state/hooks/useSetRecoilComponentState';
-import styled from '@emotion/styled';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
+import { useSetAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentState';
 import {
   type Placement,
   autoUpdate,
@@ -23,10 +23,15 @@ import {
   size,
   useFloating,
 } from '@floating-ui/react';
-import { type MouseEvent, type ReactNode } from 'react';
+import { styled } from '@linaria/react';
+import {
+  type MouseEvent,
+  type ReactNode,
+  useCallback,
+  useLayoutEffect,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { type Keys } from 'react-hotkeys-hook';
-import { useRecoilCallback } from 'recoil';
 import { isDefined } from 'twenty-shared/utils';
 import { useIsMobile } from 'twenty-ui/utilities';
 
@@ -39,7 +44,9 @@ const StyledDropdownFallbackAnchor = styled.div`
 
 const StyledClickableComponent = styled.div<{
   width?: Width;
+  isClickDisabled: boolean;
 }>`
+  cursor: ${({ isClickDisabled }) => (isClickDisabled ? 'inherit' : 'pointer')};
   height: fit-content;
   width: ${({ width }) => width ?? 'auto'};
 `;
@@ -47,6 +54,7 @@ const StyledClickableComponent = styled.div<{
 export type DropdownProps = {
   clickableComponent?: ReactNode;
   clickableComponentWidth?: Width;
+  clickableComponentRole?: 'button' | 'presentation';
   dropdownComponents: ReactNode;
   hotkey?: {
     key: Keys;
@@ -54,8 +62,8 @@ export type DropdownProps = {
   globalHotkeysConfig?: Partial<GlobalHotkeysConfig>;
   dropdownId: string;
   dropdownPlacement?: Placement;
+  positionReference?: HTMLElement | null;
   dropdownOffset?: DropdownOffset;
-  dropdownStrategy?: 'fixed' | 'absolute';
   onClickOutside?: () => void;
   onClose?: () => void;
   onOpen?: () => void;
@@ -77,18 +85,19 @@ export const Dropdown = ({
   dropdownId,
   globalHotkeysConfig,
   dropdownPlacement = 'bottom-end',
-  dropdownStrategy = 'absolute',
+  positionReference,
   dropdownOffset,
   onClickOutside,
   onClose,
   onOpen,
   clickableComponentWidth = 'auto',
+  clickableComponentRole = 'button',
   excludedClickOutsideIds,
   isDropdownInModal = false,
   disableClickForClickableComponent = false,
   middlewareBoundaryPadding = {},
 }: DropdownProps) => {
-  const isDropdownOpen = useRecoilComponentValue(
+  const isDropdownOpen = useAtomComponentStateValue(
     isDropdownOpenComponentState,
     dropdownId,
   );
@@ -107,13 +116,18 @@ export const Dropdown = ({
       ]
     : [];
 
-  const setDropdownMaxHeight = useSetRecoilComponentState(
+  const setDropdownMaxHeight = useSetAtomComponentState(
     dropdownMaxHeightComponentState,
     dropdownId,
   );
 
-  const setDropdownMaxWidth = useSetRecoilComponentState(
+  const setDropdownMaxWidth = useSetAtomComponentState(
     dropdownMaxWidthComponentState,
+    dropdownId,
+  );
+
+  const setDropdownYPosition = useSetAtomComponentState(
+    dropdownYPositionComponentState,
     dropdownId,
   );
 
@@ -143,7 +157,7 @@ export const Dropdown = ({
         ...boundaryOptions,
       }),
       size({
-        apply: ({ availableHeight, availableWidth }) => {
+        apply: ({ availableHeight, availableWidth, y: floatingY }) => {
           flushSync(() => {
             const maxHeightToApply =
               availableHeight < DROPDOWN_RESIZE_MIN_HEIGHT
@@ -157,18 +171,31 @@ export const Dropdown = ({
 
             setDropdownMaxHeight(maxHeightToApply);
             setDropdownMaxWidth(maxWidthToApply);
+            setDropdownYPosition(floatingY);
           });
         },
         ...boundaryOptions,
       }),
     ],
     whileElementsMounted: autoUpdate,
-    strategy: dropdownStrategy,
+    strategy: 'fixed',
   });
 
-  const handleClickableComponentClick = useRecoilCallback(
-    () => async (event: MouseEvent) => {
-      if (disableClickForClickableComponent) return;
+  useLayoutEffect(() => {
+    if (!isDefined(positionReference)) {
+      return;
+    }
+    // Keep the original trigger for click-outside handling.
+    const trigger = refs.domReference.current;
+    refs.setPositionReference(positionReference);
+    return () => refs.setPositionReference(trigger);
+  }, [positionReference, refs]);
+
+  const handleClickableComponentClick = useCallback(
+    async (event: MouseEvent) => {
+      if (disableClickForClickableComponent) {
+        return;
+      }
       event.stopPropagation();
       event.preventDefault();
 
@@ -185,6 +212,8 @@ export const Dropdown = ({
     ],
   );
 
+  const hasInteractiveClickableComponent = clickableComponentRole === 'button';
+
   return (
     <DropdownComponentInstanceContext.Provider
       value={{ instanceId: dropdownId }}
@@ -193,11 +222,18 @@ export const Dropdown = ({
         <StyledClickableComponent
           ref={refs.setReference}
           onClick={handleClickableComponentClick}
-          aria-controls={`${dropdownId}-options`}
-          aria-expanded={isDropdownOpen}
-          aria-haspopup={true}
-          role="button"
+          aria-controls={
+            hasInteractiveClickableComponent
+              ? `${dropdownId}-options`
+              : undefined
+          }
+          aria-expanded={
+            hasInteractiveClickableComponent ? isDropdownOpen : undefined
+          }
+          aria-haspopup={hasInteractiveClickableComponent || undefined}
+          role={clickableComponentRole}
           width={clickableComponentWidth}
+          isClickDisabled={disableClickForClickableComponent}
         >
           {clickableComponent}
         </StyledClickableComponent>

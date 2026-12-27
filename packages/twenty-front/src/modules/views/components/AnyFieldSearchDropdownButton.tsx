@@ -2,23 +2,34 @@ import { Dropdown } from '@/ui/layout/dropdown/components/Dropdown';
 
 import { DROPDOWN_OFFSET_Y } from '@/ui/layout/dropdown/constants/DropdownOffsetY';
 import { useOpenDropdown } from '@/ui/layout/dropdown/hooks/useOpenDropdown';
+import { isDropdownOpenComponentState } from '@/ui/layout/dropdown/states/isDropdownOpenComponentState';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
 import { AnyFieldSearchChip } from '@/views/components/AnyFieldSearchChip';
 import { AnyFieldSearchDropdownContent } from '@/views/components/AnyFieldSearchDropdownContent';
-import { ANY_FIELD_SEARCH_DROPDOWN_ID } from '@/views/constants/AnyFieldSearchDropdownId';
+import { useRecordIndexContextOrThrow } from '@/object-record/record-index/contexts/RecordIndexContext';
+import { getAnyFieldSearchDropdownId } from '@/views/utils/getAnyFieldSearchDropdownId';
 
 export const AnyFieldSearchDropdownButton = () => {
   const { openDropdown } = useOpenDropdown();
+  const { recordIndexId } = useRecordIndexContextOrThrow();
+  const dropdownId = getAnyFieldSearchDropdownId(recordIndexId);
+
+  const isDropdownOpen = useAtomComponentStateValue(
+    isDropdownOpenComponentState,
+    dropdownId,
+  );
 
   const handleOpenAnyFieldSearchDropdown = () => {
     openDropdown({
-      dropdownComponentInstanceIdFromProps: ANY_FIELD_SEARCH_DROPDOWN_ID,
+      dropdownComponentInstanceIdFromProps: dropdownId,
     });
   };
 
   return (
     <Dropdown
-      dropdownId={ANY_FIELD_SEARCH_DROPDOWN_ID}
-      clickableComponent={<AnyFieldSearchChip />}
+      dropdownId={dropdownId}
+      clickableComponent={<AnyFieldSearchChip isEditorOpen={isDropdownOpen} />}
+      clickableComponentRole="presentation"
       dropdownComponents={<AnyFieldSearchDropdownContent />}
       dropdownOffset={{ y: DROPDOWN_OFFSET_Y, x: 0 }}
       dropdownPlacement="bottom-start"

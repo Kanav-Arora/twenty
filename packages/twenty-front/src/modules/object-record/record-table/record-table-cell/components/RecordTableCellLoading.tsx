@@ -1,13 +1,14 @@
 import { RecordTableCellStyleWrapper } from '@/object-record/record-table/record-table-cell/components/RecordTableCellStyleWrapper';
 import { getRecordTableColumnFieldWidthClassName } from '@/object-record/record-table/utils/getRecordTableColumnFieldWidthClassName';
-import { type Theme, useTheme } from '@emotion/react';
-import { styled } from '@linaria/react';
+import { css } from '@linaria/core';
+import { Skeleton, SKELETON_HEIGHT_SIZES } from 'twenty-ui/primitives/feedback';
+import { themeCssVariables } from 'twenty-ui/theme';
 
-const StyledStaticCellSkeleton = styled.div<{ theme: Theme }>`
-  background-color: ${({ theme }) => theme.background.tertiary};
-  border-radius: ${({ theme }) => theme.border.radius.sm};
-  padding: 8px;
-  margin: 8px;
+const cellSkeletonClassName = css`
+  border-radius: ${themeCssVariables.border.radius.sm};
+  height: ${SKELETON_HEIGHT_SIZES.s}px;
+  margin: ${themeCssVariables.spacing[2]};
+  width: auto;
 `;
 
 export const RecordTableCellLoading = ({
@@ -17,14 +18,12 @@ export const RecordTableCellLoading = ({
   recordFieldIndex: number;
   isSelected?: boolean;
 }) => {
-  const theme = useTheme();
-
   return (
     <RecordTableCellStyleWrapper
       widthClassName={getRecordTableColumnFieldWidthClassName(recordFieldIndex)}
       isSelected={isSelected}
     >
-      <StyledStaticCellSkeleton theme={theme} />
+      <Skeleton className={cellSkeletonClassName} animated={false} />
     </RecordTableCellStyleWrapper>
   );
 };

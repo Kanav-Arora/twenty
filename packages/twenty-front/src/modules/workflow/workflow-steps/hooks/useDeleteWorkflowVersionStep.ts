@@ -1,36 +1,53 @@
+import { useWorkflowEditorMutationErrorHandler } from '@/workflow/hooks/useWorkflowEditorMutationErrorHandler';
+import { useSavePendingWorkflowFlow } from '@/workflow/hooks/useSavePendingWorkflowFlow';
+import { invalidateCoreWorkflowVersions } from '@/object-core/workflows/versions/utils/invalidateCoreWorkflowVersions';
 import { useApolloCoreClient } from '@/object-metadata/hooks/useApolloCoreClient';
-import { DELETE_WORKFLOW_VERSION_STEP } from '@/workflow/graphql/mutations/deleteWorkflowVersionStep';
-import { useUpdateWorkflowVersionCache } from '@/workflow/workflow-steps/hooks/useUpdateWorkflowVersionCache';
-import { useMutation } from '@apollo/client';
+import { useApplyWorkflowVersionStepChanges } from '@/workflow/workflow-steps/hooks/useApplyWorkflowVersionStepChanges';
+import { useMutation } from '@apollo/client/react';
 import {
-  type DeleteWorkflowVersionStepInput,
-  type DeleteWorkflowVersionStepMutation,
-  type DeleteWorkflowVersionStepMutationVariables,
-} from '~/generated-metadata/graphql';
+  DeleteCoreWorkflowVersionStepDocument,
+  type DeleteCoreWorkflowVersionStepInput,
+} from '~/generated/graphql';
+
+export type DeleteWorkflowVersionStepInput = Omit<
+  DeleteCoreWorkflowVersionStepInput,
+  'coreWorkflowVersionId'
+> & {
+  workflowVersionId: string;
+};
 
 export const useDeleteWorkflowVersionStep = () => {
+  const { savePendingWorkflowFlow } = useSavePendingWorkflowFlow();
   const apolloCoreClient = useApolloCoreClient();
-
-  const { updateWorkflowVersionCache } = useUpdateWorkflowVersionCache();
-
-  const [mutate] = useMutation<
-    DeleteWorkflowVersionStepMutation,
-    DeleteWorkflowVersionStepMutationVariables
-  >(DELETE_WORKFLOW_VERSION_STEP, {
+  const handleCoreMutationError = useWorkflowEditorMutationErrorHandler();
+  const [mutateCore] = useMutation(DeleteCoreWorkflowVersionStepDocument, {
     client: apolloCoreClient,
+    onError: handleCoreMutationError,
   });
+
+  const { applyWorkflowVersionStepChanges } =
+    useApplyWorkflowVersionStepChanges();
 
   const deleteWorkflowVersionStep = async (
     input: DeleteWorkflowVersionStepInput,
   ) => {
-    const result = await mutate({ variables: { input } });
+    const { workflowVersionId, ...stepInput } = input;
+    await savePendingWorkflowFlow();
+
+    const result = await mutateCore({
+      variables: {
+        input: { ...stepInput, coreWorkflowVersionId: workflowVersionId },
+      },
+    });
 
     const workflowVersionStepChanges = result?.data?.deleteWorkflowVersionStep;
 
-    updateWorkflowVersionCache({
+    applyWorkflowVersionStepChanges({
       workflowVersionStepChanges,
-      workflowVersionId: input.workflowVersionId,
+      workflowVersionId,
     });
+
+    await invalidateCoreWorkflowVersions(apolloCoreClient);
 
     return workflowVersionStepChanges;
   };

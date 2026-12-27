@@ -1,4 +1,4 @@
-import styled from '@emotion/styled';
+import { styled } from '@linaria/react';
 
 import { hasRecordGroupsComponentSelector } from '@/object-record/record-group/states/selectors/hasRecordGroupsComponentSelector';
 import { HIDDEN_TABLE_COLUMN_DROPDOWN_ID } from '@/object-record/record-table/constants/HiddenTableColumnDropdownId';
@@ -12,36 +12,42 @@ import { isRecordTableRowActiveComponentFamilyState } from '@/object-record/reco
 import { isRecordTableRowFocusActiveComponentState } from '@/object-record/record-table/states/isRecordTableRowFocusActiveComponentState';
 import { isRecordTableRowFocusedComponentFamilyState } from '@/object-record/record-table/states/isRecordTableRowFocusedComponentFamilyState';
 import { isRecordTableScrolledVerticallyComponentState } from '@/object-record/record-table/states/isRecordTableScrolledVerticallyComponentState';
-import { Dropdown } from '@/ui/layout/dropdown/components/Dropdown';
-import { useRecoilComponentFamilyValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentFamilyValue';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
-import { useTheme } from '@emotion/react';
+import { DropdownContent } from '@/ui/layout/dropdown/components/DropdownContent';
+import { DropdownRoot } from '@/ui/layout/dropdown/components/DropdownRoot';
+import { GenericDropdownContentWidth } from '@/ui/layout/dropdown/constants/GenericDropdownContentWidth';
+import { useAtomComponentFamilyStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentFamilyStateValue';
+import { useAtomComponentSelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentSelectorValue';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
 import { cx } from '@linaria/core';
-import { IconPlus } from 'twenty-ui/display';
+import { Dropdown } from 'twenty-ui/components/navigation';
+import { IconPlus } from 'twenty-ui/icon';
+import { useTheme, themeCssVariables } from 'twenty-ui/theme';
+import { useLingui } from '@lingui/react/macro';
 
 const StyledPlusIconHeaderCell = styled.div<{
   shouldDisplayBorderBottom: boolean;
 }>`
-  border-bottom: ${({ theme, shouldDisplayBorderBottom }) =>
+  background-color: ${themeCssVariables.background.primary};
+  border-bottom: ${({ shouldDisplayBorderBottom }) =>
     shouldDisplayBorderBottom
-      ? `1px solid ${theme.border.color.light}`
+      ? `1px solid ${themeCssVariables.border.color.light}`
       : 'none'};
-  background-color: ${({ theme }) => theme.background.primary};
 
-  color: ${({ theme }) => theme.font.color.tertiary};
-  border-right: ${({ theme }) => theme.border.color.light} !important;
+  color: ${themeCssVariables.font.color.tertiary};
 
   cursor: pointer;
 
-  width: ${RECORD_TABLE_COLUMN_ADD_COLUMN_BUTTON_WIDTH}px;
-
-  z-index: 1;
-
   height: ${RECORD_TABLE_ROW_HEIGHT}px;
+
   max-height: ${RECORD_TABLE_ROW_HEIGHT}px;
 
-  &:hover {
-    background: ${({ theme }) => theme.background.secondary};
+  width: ${RECORD_TABLE_COLUMN_ADD_COLUMN_BUTTON_WIDTH}px;
+  z-index: 1;
+
+  @media (hover: hover) {
+    &:hover {
+      background: ${themeCssVariables.background.secondary};
+    }
   }
 `;
 
@@ -49,8 +55,8 @@ const StyledPlusIconContainer = styled.div`
   align-items: center;
   display: flex;
   height: ${RECORD_TABLE_ROW_HEIGHT}px;
-  width: 100%;
   justify-content: center;
+  width: 100%;
 `;
 
 const StyledDropdownContainer = styled.div`
@@ -59,37 +65,41 @@ const StyledDropdownContainer = styled.div`
 `;
 
 export const RecordTableHeaderAddColumnButton = () => {
+  const { t } = useLingui();
   const theme = useTheme();
 
-  const isFirstRowActive = useRecoilComponentFamilyValue(
+  const isRecordTableRowActive = useAtomComponentFamilyStateValue(
     isRecordTableRowActiveComponentFamilyState,
     0,
   );
 
-  const isFirstRowFocused = useRecoilComponentFamilyValue(
+  const isRecordTableRowFocused = useAtomComponentFamilyStateValue(
     isRecordTableRowFocusedComponentFamilyState,
     0,
   );
 
-  const isRowFocusActive = useRecoilComponentValue(
+  const isRecordTableRowFocusActive = useAtomComponentStateValue(
     isRecordTableRowFocusActiveComponentState,
   );
 
   const isFirstRowActiveOrFocused =
-    isFirstRowActive || (isFirstRowFocused && isRowFocusActive);
+    isRecordTableRowActive ||
+    (isRecordTableRowFocused && isRecordTableRowFocusActive);
 
-  const isScrolledVertically = useRecoilComponentValue(
+  const isRecordTableScrolledVertically = useAtomComponentStateValue(
     isRecordTableScrolledVerticallyComponentState,
   );
 
-  const hasRecordGroups = useRecoilComponentValue(
+  const hasRecordGroups = useAtomComponentSelectorValue(
     hasRecordGroupsComponentSelector,
   );
 
   const shouldDisplayBorderBottom =
-    hasRecordGroups || !isFirstRowActiveOrFocused || isScrolledVertically;
+    hasRecordGroups ||
+    !isFirstRowActiveOrFocused ||
+    isRecordTableScrolledVertically;
 
-  const { visibleRecordFields } = useRecordTableContextOrThrow();
+  const { visibleRecordFields, recordTableId } = useRecordTableContextOrThrow();
 
   return (
     <StyledPlusIconHeaderCell
@@ -101,19 +111,27 @@ export const RecordTableHeaderAddColumnButton = () => {
     >
       <RecordTableHeaderResizeHandler
         recordFieldIndex={visibleRecordFields.length}
-        position="left"
+        position="start"
       />
       <StyledDropdownContainer>
-        <Dropdown
-          dropdownId={HIDDEN_TABLE_COLUMN_DROPDOWN_ID}
-          clickableComponent={
-            <StyledPlusIconContainer>
-              <IconPlus size={theme.icon.size.md} />
-            </StyledPlusIconContainer>
-          }
-          dropdownComponents={<RecordTableHeaderPlusButtonContent />}
-          dropdownPlacement="bottom-start"
-        />
+        <DropdownRoot
+          dropdownId={`${HIDDEN_TABLE_COLUMN_DROPDOWN_ID}-${recordTableId}`}
+          type="picker"
+        >
+          <Dropdown.Trigger
+            render={<StyledPlusIconContainer />}
+            nativeButton={false}
+            aria-label={t`Add column`}
+          >
+            <IconPlus size={theme.icon.size.md} />
+          </Dropdown.Trigger>
+          <DropdownContent
+            align="start"
+            width={GenericDropdownContentWidth.ExtraLarge}
+          >
+            <RecordTableHeaderPlusButtonContent />
+          </DropdownContent>
+        </DropdownRoot>
       </StyledDropdownContainer>
     </StyledPlusIconHeaderCell>
   );

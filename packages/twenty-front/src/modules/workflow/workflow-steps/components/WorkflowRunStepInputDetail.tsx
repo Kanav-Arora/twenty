@@ -1,6 +1,5 @@
-import { SidePanelHeader } from '@/command-menu/components/SidePanelHeader';
-import { workflowRunIteratorSubStepIterationIndexComponentState } from '@/command-menu/pages/workflow/step/view-run/states/workflowRunIteratorSubStepIterationIndexComponentState';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
+import { workflowRunIteratorSubStepIterationIndexComponentState } from '@/side-panel/pages/workflow/step/view-run/states/workflowRunIteratorSubStepIterationIndexComponentState';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
 import { useWorkflowRun } from '@/workflow/hooks/useWorkflowRun';
 import { useWorkflowRunIdOrThrow } from '@/workflow/hooks/useWorkflowRunIdOrThrow';
 import { getStepDefinitionOrThrow } from '@/workflow/utils/getStepDefinitionOrThrow';
@@ -8,26 +7,19 @@ import { WorkflowRunStepJsonContainer } from '@/workflow/workflow-steps/componen
 import { getIsDescendantOfIterator } from '@/workflow/workflow-steps/utils/getIsDescendantOfIterator';
 import { getWorkflowRunStepContext } from '@/workflow/workflow-steps/utils/getWorkflowRunStepContext';
 import { getWorkflowVariablesUsedInStep } from '@/workflow/workflow-steps/utils/getWorkflowVariablesUsedInStep';
-import { getActionHeaderTypeOrThrow } from '@/workflow/workflow-steps/workflow-actions/utils/getActionHeaderTypeOrThrow';
-import { getActionIcon } from '@/workflow/workflow-steps/workflow-actions/utils/getActionIcon';
-import { getActionIconColorOrThrow } from '@/workflow/workflow-steps/workflow-actions/utils/getActionIconColorOrThrow';
-import { useTheme } from '@emotion/react';
 import { useLingui } from '@lingui/react/macro';
 import { isDefined } from 'twenty-shared/utils';
-import { IconBrackets, useIcons } from 'twenty-ui/display';
+import { doNotTranslate } from 'twenty-shared/i18n';
 import {
   type GetJsonNodeHighlighting,
-  JsonNestedNode,
-  JsonTreeContextProvider,
+  JsonTree,
   type ShouldExpandNodeInitiallyProps,
-} from 'twenty-ui/json-visualizer';
+} from 'twenty-ui/components/data-display';
 import { type JsonValue } from 'type-fest';
 import { useCopyToClipboard } from '~/hooks/useCopyToClipboard';
 
 export const WorkflowRunStepInputDetail = ({ stepId }: { stepId: string }) => {
-  const { t, i18n } = useLingui();
-  const { getIcon } = useIcons();
-  const theme = useTheme();
+  const { t } = useLingui();
   const { copyToClipboard } = useCopyToClipboard();
 
   const workflowRunId = useWorkflowRunIdOrThrow();
@@ -36,7 +28,7 @@ export const WorkflowRunStepInputDetail = ({ stepId }: { stepId: string }) => {
     (step) => step.id === stepId,
   );
 
-  const workflowRunIteratorSubStepIterationIndex = useRecoilComponentValue(
+  const workflowRunIteratorSubStepIterationIndex = useAtomComponentStateValue(
     workflowRunIteratorSubStepIterationIndexComponentState,
   );
 
@@ -58,16 +50,10 @@ export const WorkflowRunStepInputDetail = ({ stepId }: { stepId: string }) => {
   });
 
   if (stepDefinition?.type !== 'action') {
-    throw new Error('The input tab must be rendered with an action step.');
+    throw new Error(
+      doNotTranslate('The input tab must be rendered with an action step.'),
+    );
   }
-
-  const headerTitle = stepDefinition.definition.name;
-  const headerIcon = getActionIcon(stepDefinition.definition.type);
-  const headerIconColor = getActionIconColorOrThrow({
-    theme,
-    actionType: stepDefinition.definition.type,
-  });
-  const headerType = getActionHeaderTypeOrThrow(stepDefinition.definition.type);
 
   const variablesUsedInStep = getWorkflowVariablesUsedInStep({
     step,
@@ -87,7 +73,11 @@ export const WorkflowRunStepInputDetail = ({ stepId }: { stepId: string }) => {
   });
 
   if (stepContext.length === 0) {
-    throw new Error('The input tab must be rendered with a non-empty context.');
+    throw new Error(
+      doNotTranslate(
+        'The input tab must be rendered with a non-empty context.',
+      ),
+    );
   }
 
   const previousStepId = stepContext[stepContext.length - 1].id;
@@ -115,39 +105,22 @@ export const WorkflowRunStepInputDetail = ({ stepId }: { stepId: string }) => {
 
   return (
     <>
-      <SidePanelHeader
-        disabled
-        Icon={getIcon(headerIcon)}
-        iconColor={headerIconColor}
-        initialTitle={headerTitle}
-        headerType={i18n._(headerType)}
-      />
-
       <WorkflowRunStepJsonContainer>
-        <JsonTreeContextProvider
-          value={{
-            emptyArrayLabel: t`Empty Array`,
-            emptyObjectLabel: t`Empty Object`,
-            emptyStringLabel: t`[empty string]`,
-            arrowButtonCollapsedLabel: t`Expand`,
-            arrowButtonExpandedLabel: t`Collapse`,
-            getNodeHighlighting,
-            shouldExpandNodeInitially: isFirstNodeDepthOfPreviousStep,
-            onNodeValueClick: copyToClipboard,
-          }}
-        >
-          <JsonNestedNode
-            elements={stepContext.map(({ id, name, context }) => ({
-              id,
-              label: name,
-              value: context as JsonValue,
-            }))}
-            Icon={IconBrackets}
-            depth={0}
-            keyPath=""
-            emptyElementsText=""
-          />
-        </JsonTreeContextProvider>
+        <JsonTree
+          emptyArrayLabel={t`Empty Array`}
+          emptyObjectLabel={t`Empty Object`}
+          emptyStringLabel={t`[empty string]`}
+          arrowButtonCollapsedLabel={t`Expand`}
+          arrowButtonExpandedLabel={t`Collapse`}
+          getNodeHighlighting={getNodeHighlighting}
+          shouldExpandNodeInitially={isFirstNodeDepthOfPreviousStep}
+          onNodeValueClick={copyToClipboard}
+          entries={stepContext.map(({ id, name, context }) => ({
+            id,
+            label: name,
+            value: context as JsonValue,
+          }))}
+        />
       </WorkflowRunStepJsonContainer>
     </>
   );

@@ -3,14 +3,12 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { ObjectRecord } from 'twenty-shared/types';
 import { capitalize, isDefined } from 'twenty-shared/utils';
 
-import { RestApiBaseHandler } from 'src/engine/api/rest/core/interfaces/rest-api-base.handler';
-
+import { ID_ONLY_SELECTED_FIELDS } from 'src/engine/api/common/constants/id-only-selected-fields.constant';
 import { CommonDestroyOneQueryRunnerService } from 'src/engine/api/common/common-query-runners/common-destroy-one-query-runner.service';
-import { CommonQueryNames } from 'src/engine/api/common/types/common-query-args.type';
-import { parseCorePath } from 'src/engine/api/rest/core/query-builder/utils/path-parsers/parse-core-path.utils';
-import { AuthenticatedRequest } from 'src/engine/api/rest/types/authenticated-request';
+import { RestApiBaseHandler } from 'src/engine/api/rest/core/handlers/rest-api-base.handler';
+import { parseCorePath } from 'src/engine/api/rest/input-request-parsers/path-parser-utils/parse-core-path.util';
+import { AuthenticatedRequest } from 'src/engine/api/rest/types/authenticated-request.type';
 import { workspaceQueryRunnerRestApiExceptionHandler } from 'src/engine/api/rest/utils/workspace-query-runner-rest-api-exception-handler.util';
-import { getAllSelectableFields } from 'src/engine/api/utils/get-all-selectable-fields.utils';
 
 @Injectable()
 export class RestApiDestroyOneHandler extends RestApiBaseHandler {
@@ -20,36 +18,46 @@ export class RestApiDestroyOneHandler extends RestApiBaseHandler {
     super();
   }
 
-  async commonHandle(request: AuthenticatedRequest) {
+  async handle(request: AuthenticatedRequest) {
     try {
       const { id } = this.parseRequestArgs(request);
 
       const {
         authContext,
-        objectMetadataItemWithFieldMaps,
-        objectMetadataMaps,
+        flatObjectMetadata,
+        flatObjectMetadataMaps,
+        flatFieldMetadataMaps,
+        objectIdByNameSingular,
       } = await this.buildCommonOptions(request);
 
-      const record = await this.commonDestroyOneQueryRunnerService.execute(
-        { id, selectedFields: { id: true } },
-        {
-          authContext,
-          objectMetadataMaps,
-          objectMetadataItemWithFieldMaps,
-        },
-        CommonQueryNames.DESTROY_ONE,
-      );
+      const { results: record } =
+        await this.commonDestroyOneQueryRunnerService.execute(
+          { id, selectedFields: ID_ONLY_SELECTED_FIELDS },
+          {
+            authContext,
+            flatObjectMetadata,
+            flatObjectMetadataMaps,
+            flatFieldMetadataMaps,
+            objectIdByNameSingular,
+          },
+        );
 
-      return this.formatRestResponse(
+      return this.formatRestResponse({
         record,
-        objectMetadataItemWithFieldMaps.nameSingular,
-      );
+        objectNameSingular: flatObjectMetadata.nameSingular,
+      });
     } catch (error) {
-      workspaceQueryRunnerRestApiExceptionHandler(error);
+      return workspaceQueryRunnerRestApiExceptionHandler(error);
     }
   }
 
-  private formatRestResponse(record: ObjectRecord, objectNameSingular: string) {
+  private formatRestResponse({
+    record,
+    objectNameSingular,
+  }: {
+    record: ObjectRecord;
+    objectNameSingular: string;
+  }) {
     return { data: { [`delete${capitalize(objectNameSingular)}`]: record } };
   }
 
@@ -63,38 +71,5 @@ export class RestApiDestroyOneHandler extends RestApiBaseHandler {
     return {
       id,
     };
-  }
-
-  async handle(request: AuthenticatedRequest) {
-    const { id: recordId } = parseCorePath(request);
-
-    if (!recordId) {
-      throw new BadRequestException('Record ID not found');
-    }
-
-    const { objectMetadata, repository, restrictedFields } =
-      await this.getRepositoryAndMetadataOrFail(request);
-
-    const selectOptions = getAllSelectableFields({
-      restrictedFields,
-      objectMetadata,
-    });
-
-    const recordToDelete = await repository.findOneOrFail({
-      where: { id: recordId },
-      select: selectOptions,
-    });
-
-    const columnsToReturnForDelete: string[] = [];
-
-    await repository.delete(recordId, undefined, columnsToReturnForDelete);
-
-    return this.formatResult({
-      operation: 'delete',
-      objectNameSingular: objectMetadata.objectMetadataMapItem.nameSingular,
-      data: {
-        id: recordToDelete.id,
-      },
-    });
   }
 }

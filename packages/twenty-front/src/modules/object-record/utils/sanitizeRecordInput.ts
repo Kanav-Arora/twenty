@@ -1,15 +1,26 @@
-import { type ObjectMetadataItem } from '@/object-metadata/types/ObjectMetadataItem';
+import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
+import { isManyToOneRelationField } from '@/object-metadata/utils/isManyToOneRelationField';
+import { isCompositeFieldType } from '@/object-record/object-filter-dropdown/utils/isCompositeFieldType';
+import { isFieldAvatarValue } from '@/object-record/record-field/ui/types/guards/isFieldAvatarValue';
 import { isFieldMorphRelation } from '@/object-record/record-field/ui/types/guards/isFieldMorphRelation';
+import { type FieldFilesValue } from '@/object-record/record-field/ui/types/FieldMetadata';
 import { type ObjectRecord } from '@/object-record/types/ObjectRecord';
 import { isSystemSearchVectorField } from '@/object-record/utils/isSystemSearchVectorField';
-import { computeMorphRelationFieldName, isDefined } from 'twenty-shared/utils';
+import { removeTypenames } from '~/utils/removeTypenames';
+import {
+  computeMorphRelationGqlFieldName,
+  computeRelationGqlFieldJoinColumnName,
+  isDefined,
+  isFormulaFieldMetadata,
+} from 'twenty-shared/utils';
+import { doNotTranslate } from 'twenty-shared/i18n';
 import { FieldMetadataType, RelationType } from '~/generated-metadata/graphql';
 
 export const sanitizeRecordInput = ({
   objectMetadataItem,
   recordInput,
 }: {
-  objectMetadataItem: ObjectMetadataItem;
+  objectMetadataItem: EnrichedObjectMetadataItem;
   recordInput: Partial<ObjectRecord>;
 }) => {
   const filteredResultRecord = Object.fromEntries(
@@ -26,13 +37,16 @@ export const sanitizeRecordInput = ({
           objectMetadataItem.fields.find(
             (field) =>
               field.type === FieldMetadataType.RELATION &&
-              field.settings?.joinColumnName === fieldName,
+              computeRelationGqlFieldJoinColumnName({ name: field.name }) ===
+                fieldName,
           );
         const potentialMorphRelationJoinColumnNameFieldMetadataItem =
           objectMetadataItem.fields.find((field) => {
-            if (!isFieldMorphRelation(field)) return false;
+            if (!isFieldMorphRelation(field)) {
+              return false;
+            }
             return field.morphRelations?.some((morphRelation) => {
-              const computedFieldName = computeMorphRelationFieldName({
+              const computedFieldName = computeMorphRelationGqlFieldName({
                 fieldName: field.name,
                 relationType: morphRelation.type,
                 targetObjectMetadataNameSingular:
@@ -40,7 +54,10 @@ export const sanitizeRecordInput = ({
                 targetObjectMetadataNamePlural:
                   morphRelation.targetObjectMetadata.namePlural,
               });
-              return computedFieldName === fieldName.replace('Id', '');
+              return (
+                computedFieldName ===
+                fieldName.replace(doNotTranslate('Id'), '')
+              );
             });
           });
 
@@ -52,15 +69,26 @@ export const sanitizeRecordInput = ({
           return undefined;
         }
 
-        if (fieldMetadataItem?.isNullable === false && fieldValue == null) {
+        if (
+          isDefined(fieldMetadataItem?.isNullable) &&
+          !fieldMetadataItem.isNullable &&
+          fieldValue == null
+        ) {
           return undefined;
         }
 
         if (
           isDefined(fieldMetadataItem) &&
-          fieldMetadataItem.type === FieldMetadataType.RELATION &&
-          fieldMetadataItem.relation?.type === RelationType.MANY_TO_ONE &&
-          !isDefined(recordInput[fieldMetadataItem.name]?.connect?.where)
+          isFormulaFieldMetadata(fieldMetadataItem)
+        ) {
+          return undefined;
+        }
+
+        if (
+          isDefined(fieldMetadataItem) &&
+          isManyToOneRelationField(fieldMetadataItem) &&
+          !isDefined(recordInput[fieldMetadataItem.name]?.connect?.where) &&
+          !isDefined(recordInput[fieldMetadataItem.name]?.create)
         ) {
           return undefined;
         }
@@ -73,8 +101,46 @@ export const sanitizeRecordInput = ({
           return undefined;
         }
 
-        // Todo: we should check that the fieldValue is a valid value
-        // (e.g. a string for a string field, following the right composite structure for composite fields)
+        if (
+          isDefined(fieldMetadataItem) &&
+          fieldMetadataItem.type === FieldMetadataType.FILES &&
+          Array.isArray(fieldValue)
+        ) {
+          const cleanedFiles = fieldValue.map(
+            (file: Pick<FieldFilesValue, 'fileId' | 'label'>) => ({
+              fileId: file.fileId,
+              label: file.label,
+            }),
+          );
+          return [fieldName, cleanedFiles];
+        }
+
+        if (
+          isDefined(fieldMetadataItem) &&
+          fieldMetadataItem.type === FieldMetadataType.AVATAR &&
+          isFieldAvatarValue(fieldValue)
+        ) {
+          return [
+            fieldName,
+            {
+              ...removeTypenames(fieldValue),
+              files:
+                fieldValue.files?.map(({ fileId, label }) => ({
+                  fileId,
+                  label,
+                })) ?? null,
+            },
+          ];
+        }
+
+        if (
+          isDefined(fieldMetadataItem) &&
+          isCompositeFieldType(fieldMetadataItem.type)
+        ) {
+          return [fieldName, removeTypenames(fieldValue)];
+        }
+
+        // TODO: validate fieldValue against the field type, including composite structures
         return [fieldName, fieldValue];
       })
       .filter(isDefined),

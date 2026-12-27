@@ -1,4 +1,5 @@
-import { SettingsAdminTabSkeletonLoader } from '@/settings/admin-panel/components/SettingsAdminTabSkeletonLoader';
+import { SettingsSectionSkeletonLoader } from '@/settings/components/SettingsSectionSkeletonLoader';
+import { useApolloAdminClient } from '@/settings/admin-panel/apollo/hooks/useApolloAdminClient';
 import { ConfigVariableFilterContainer } from '@/settings/admin-panel/config-variables/components/ConfigVariableFilterContainer';
 import { ConfigVariableFilterDropdown } from '@/settings/admin-panel/config-variables/components/ConfigVariableFilterDropdown';
 import { SettingsAdminConfigVariablesTable } from '@/settings/admin-panel/config-variables/components/SettingsAdminConfigVariablesTable';
@@ -6,18 +7,18 @@ import { CONFIG_VARIABLE_SOURCE_OPTIONS } from '@/settings/admin-panel/config-va
 import { configVariableGroupFilterState } from '@/settings/admin-panel/config-variables/states/configVariableGroupFilterState';
 import { configVariableSourceFilterState } from '@/settings/admin-panel/config-variables/states/configVariableSourceFilterState';
 import { showHiddenGroupVariablesState } from '@/settings/admin-panel/config-variables/states/showHiddenGroupVariablesState';
-import styled from '@emotion/styled';
-import { t } from '@lingui/core/macro';
+import { styled } from '@linaria/react';
+import { useLingui } from '@lingui/react/macro';
 import { useMemo, useState } from 'react';
-import { useRecoilState } from 'recoil';
-import { H2Title } from 'twenty-ui/display';
-import { Section } from 'twenty-ui/layout';
+import { useQuery } from '@apollo/client/react';
 import {
   ConfigSource,
-  useGetConfigVariablesGroupedQuery,
-} from '~/generated-metadata/graphql';
-import { normalizeSearchText } from '~/utils/normalizeSearchText';
+  GetConfigVariablesGroupedDocument,
+} from '~/generated-admin/graphql';
 import { ConfigVariableSearchInput } from './ConfigVariableSearchInput';
+import { useAtomState } from '@/ui/utilities/state/jotai/hooks/useAtomState';
+import { Section } from 'twenty-ui/components/layout';
+import { normalizeSearchText } from 'twenty-ui/utilities';
 
 const StyledControlsContainer = styled.div`
   display: flex;
@@ -30,18 +31,25 @@ const StyledTableContainer = styled.div`
 `;
 
 export const SettingsAdminConfigVariables = () => {
-  const { data: configVariables, loading: configVariablesLoading } =
-    useGetConfigVariablesGroupedQuery({
+  const { t } = useLingui();
+  const { i18n } = useLingui();
+  const apolloAdminClient = useApolloAdminClient();
+  const { data: configVariables, loading: configVariablesLoading } = useQuery(
+    GetConfigVariablesGroupedDocument,
+    {
+      client: apolloAdminClient,
       fetchPolicy: 'network-only',
-    });
+    },
+  );
 
   const [search, setSearch] = useState('');
-  const [showHiddenGroupVariables, setShowHiddenGroupVariables] =
-    useRecoilState(showHiddenGroupVariablesState);
+  const [showHiddenGroupVariables, setShowHiddenGroupVariables] = useAtomState(
+    showHiddenGroupVariablesState,
+  );
   const [configVariableSourceFilter, setConfigVariableSourceFilter] =
-    useRecoilState(configVariableSourceFilterState);
+    useAtomState(configVariableSourceFilterState);
   const [configVariableGroupFilter, setConfigVariableGroupFilter] =
-    useRecoilState(configVariableGroupFilterState);
+    useAtomState(configVariableGroupFilterState);
 
   const allGroups = useMemo(
     () => configVariables?.getConfigVariablesGrouped.groups ?? [],
@@ -50,13 +58,13 @@ export const SettingsAdminConfigVariables = () => {
 
   const groupOptions = useMemo(
     () => [
-      { value: 'all', label: 'All Groups' },
+      { value: 'all', label: t`All Groups` },
       ...allGroups.map((group) => ({
         value: group.name,
         label: group.name,
       })),
     ],
-    [allGroups],
+    [allGroups, t],
   );
 
   const allVariables = useMemo(
@@ -81,13 +89,17 @@ export const SettingsAdminConfigVariables = () => {
         normalizeSearchText(v.name).includes(searchTerm) ||
         normalizeSearchText(v.description).includes(searchTerm);
 
-      if (isSearching && !matchesSearch) return false;
+      if (isSearching && !matchesSearch) {
+        return false;
+      }
 
       const matchesGroup = hasSelectedSpecificGroup
         ? v.groupName === configVariableGroupFilter
         : true;
 
-      if (hasSelectedSpecificGroup && !matchesGroup) return false;
+      if (hasSelectedSpecificGroup && !matchesGroup) {
+        return false;
+      }
 
       if (
         !isSearching &&
@@ -99,12 +111,15 @@ export const SettingsAdminConfigVariables = () => {
       }
 
       let matchesSource = true;
-      if (configVariableSourceFilter === 'database')
+      if (configVariableSourceFilter === 'database') {
         matchesSource = v.source === ConfigSource.DATABASE;
-      if (configVariableSourceFilter === 'environment')
+      }
+      if (configVariableSourceFilter === 'environment') {
         matchesSource = v.source === ConfigSource.ENVIRONMENT;
-      if (configVariableSourceFilter === 'default')
+      }
+      if (configVariableSourceFilter === 'default') {
         matchesSource = v.source === ConfigSource.DEFAULT;
+      }
 
       return matchesSource;
     });
@@ -118,11 +133,12 @@ export const SettingsAdminConfigVariables = () => {
 
   const activeChips = [];
   if (configVariableSourceFilter !== 'all') {
+    const sourceLabel = CONFIG_VARIABLE_SOURCE_OPTIONS.find(
+      (option) => option.value === configVariableSourceFilter,
+    )?.label;
+
     activeChips.push({
-      label:
-        CONFIG_VARIABLE_SOURCE_OPTIONS.find(
-          (o) => o.value === configVariableSourceFilter,
-        )?.label || '',
+      label: sourceLabel ? i18n._(sourceLabel) : '',
       onRemove: () => setConfigVariableSourceFilter('all'),
       variant: 'default' as const,
     });
@@ -153,13 +169,13 @@ export const SettingsAdminConfigVariables = () => {
   }, [filteredVariables, allGroups]);
 
   if (configVariablesLoading) {
-    return <SettingsAdminTabSkeletonLoader />;
+    return <SettingsSectionSkeletonLoader />;
   }
 
   return (
     <>
-      <Section>
-        <H2Title title={t`Config Variables`} />
+      <Section.Root>
+        <Section.Header title={t`Config Variables`} />
 
         <ConfigVariableFilterContainer activeChips={activeChips}>
           <StyledControlsContainer>
@@ -175,20 +191,23 @@ export const SettingsAdminConfigVariables = () => {
             />
           </StyledControlsContainer>
         </ConfigVariableFilterContainer>
-      </Section>
+      </Section.Root>
       {groupedVariables.size === 0 && (
         <StyledTableContainer>
-          <Section>
-            <H2Title
+          <Section.Root>
+            <Section.Header
               title={t`No variables found`}
               description={t`No config variables match your current filters. Try adjusting your filters or search criteria.`}
             />
-          </Section>
+          </Section.Root>
         </StyledTableContainer>
       )}
       {[...groupedVariables.entries()].map(([groupName, groupData]) => (
         <StyledTableContainer key={groupName}>
-          <H2Title title={groupName} description={groupData.description} />
+          <Section.Header
+            title={groupName}
+            description={groupData.description}
+          />
 
           <SettingsAdminConfigVariablesTable variables={groupData.variables} />
         </StyledTableContainer>

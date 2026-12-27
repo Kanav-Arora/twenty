@@ -1,18 +1,34 @@
-import { isDefined } from 'twenty-shared/utils';
+import {
+  ObjectRecordCreateEvent,
+  ObjectRecordDeleteEvent,
+  ObjectRecordDestroyEvent,
+  ObjectRecordRestoreEvent,
+  ObjectRecordUpdateEvent,
+  ObjectRecordUpsertEvent,
+  type ObjectRecordDiff,
+} from 'twenty-shared/database-events';
+import {
+  assertUnreachable,
+  isDefined,
+  isNonEmptyArray,
+} from 'twenty-shared/utils';
 
 import type { ObjectLiteral } from 'typeorm';
 
-import { DatabaseEventAction } from 'src/engine/api/graphql/graphql-query-runner/enums/database-event-action';
-import type { ObjectMetadataItemWithFieldMaps } from 'src/engine/metadata-modules/types/object-metadata-item-with-field-maps';
-import type { AuthContext } from 'src/engine/core-modules/auth/types/auth-context.type';
-import { STANDARD_OBJECT_IDS } from 'src/engine/workspace-manager/workspace-sync-metadata/constants/standard-object-ids';
-import { ObjectRecordCreateEvent } from 'src/engine/core-modules/event-emitter/types/object-record-create.event';
-import { ObjectRecordUpdateEvent } from 'src/engine/core-modules/event-emitter/types/object-record-update.event';
-import { ObjectRecordDeleteEvent } from 'src/engine/core-modules/event-emitter/types/object-record-delete.event';
-import { ObjectRecordUpsertEvent } from 'src/engine/core-modules/event-emitter/types/object-record-upsert.event';
-import { objectRecordChangedValues } from 'src/engine/core-modules/event-emitter/utils/object-record-changed-values';
-import type { ObjectRecordDiff } from 'src/engine/core-modules/event-emitter/types/object-record-diff';
-import { ObjectRecordDestroyEvent } from 'src/engine/core-modules/event-emitter/types/object-record-destroy.event';
+import { DatabaseEventAction } from 'src/engine/workspace-event-emitter/enums/database-event-action';
+import { findEventActorFromAuthContext } from 'src/engine/core-modules/actor/utils/find-event-actor-from-auth-context.util';
+import { type WorkspaceAuthContext } from 'src/engine/core-modules/auth/types/workspace-auth-context.type';
+import {
+  computeUpdatedFieldsFromDiff,
+  objectRecordChangedValues,
+} from 'src/engine/core-modules/event-emitter/utils/object-record-changed-values';
+import { type FlatEntityMaps } from 'src/engine/metadata-modules/flat-entity/types/flat-entity-maps.type';
+import { type OrmFlatFieldMetadata } from 'src/engine/metadata-modules/flat-field-metadata/types/orm-flat-field-metadata.type';
+import type { FlatObjectMetadata } from 'src/engine/metadata-modules/flat-object-metadata/types/flat-object-metadata.type';
+import {
+  TwentyOrmException,
+  TwentyOrmExceptionCode,
+} from 'src/engine/twenty-orm/exceptions/twenty-orm.exception';
 import { type DatabaseBatchEventInput } from 'src/engine/workspace-event-emitter/workspace-event-emitter';
 
 export const formatTwentyOrmEventToDatabaseBatchEvent = <
@@ -20,135 +36,210 @@ export const formatTwentyOrmEventToDatabaseBatchEvent = <
 >({
   action,
   objectMetadataItem,
+  flatFieldMetadataMaps,
   workspaceId,
   authContext,
-  entities,
-  beforeEntities,
+  recordsAfter,
+  recordsBefore,
 }: {
   action: DatabaseEventAction;
-  objectMetadataItem: ObjectMetadataItemWithFieldMaps;
+  objectMetadataItem: FlatObjectMetadata;
+  flatFieldMetadataMaps: FlatEntityMaps<OrmFlatFieldMetadata>;
   workspaceId: string;
-  authContext?: AuthContext;
-  entities: T | T[];
-  beforeEntities?: T | T[];
+  authContext?: WorkspaceAuthContext;
+  recordsAfter?: T[];
+  recordsBefore?: T[];
 }): DatabaseBatchEventInput<T, DatabaseEventAction> | undefined => {
-  if (objectMetadataItem.standardId === STANDARD_OBJECT_IDS.timelineActivity) {
-    return;
-  }
-
   const objectMetadataNameSingular = objectMetadataItem.nameSingular;
-  const fields = Object.values(objectMetadataItem.fieldsById ?? {});
-  const entityArray = isDefined(entities)
-    ? Array.isArray(entities)
-      ? entities
-      : [entities]
-    : [];
+  const eventAuthor = {
+    ...buildEventAuthorIds(authContext),
+    actor: findEventActorFromAuthContext(authContext),
+  };
+
   let events: (
-    | ObjectRecordCreateEvent<T>
-    | ObjectRecordUpdateEvent<T>
     | ObjectRecordDeleteEvent<T>
+    | ObjectRecordRestoreEvent<T>
+    | ObjectRecordUpdateEvent<T>
+    | ObjectRecordCreateEvent<T>
+    | ObjectRecordDestroyEvent<T>
     | ObjectRecordUpsertEvent<T>
   )[] = [];
 
   switch (action) {
-    case DatabaseEventAction.CREATED:
-      events = entityArray.map((after) => {
-        const event = new ObjectRecordCreateEvent<T>();
+    case DatabaseEventAction.CREATED: {
+      if (!isDefined(recordsAfter)) {
+        throw new Error(
+          `recordsAfter is required for ${action.toUpperCase()} action`,
+        );
+      }
 
-        event.userId = authContext?.user?.id;
-        event.recordId = after.id;
-        event.properties = { after };
+      if (!isNonEmptyArray(recordsAfter)) {
+        break;
+      }
 
-        return event;
-      });
+      events =
+        recordsAfter?.map((recordAfter) => {
+          const event = new ObjectRecordCreateEvent<T>();
+
+          Object.assign(event, eventAuthor);
+          event.recordId = recordAfter.id;
+          event.properties = { after: recordAfter };
+
+          return event;
+        }) ?? [];
       break;
+    }
     case DatabaseEventAction.UPDATED:
-      events = entityArray
-        .map((after, idx) => {
-          if (!beforeEntities) {
-            throw new Error('beforeEntities is required for UPDATED action');
+    case DatabaseEventAction.DELETED:
+    case DatabaseEventAction.RESTORED: {
+      if (!isDefined(recordsAfter)) {
+        throw new Error(
+          `recordsAfter is required for ${action.toUpperCase()} action`,
+        );
+      }
+
+      if (!isDefined(recordsBefore)) {
+        throw new Error(
+          `recordsBefore is required for ${action.toUpperCase()} action`,
+        );
+      }
+
+      if (!isNonEmptyArray(recordsAfter)) {
+        break;
+      }
+
+      events = recordsAfter
+        .map((recordAfter) => {
+          if (!isNonEmptyArray(recordsBefore)) {
+            throw new Error(
+              `recordsBefore is required for ${action.toUpperCase()} action`,
+            );
           }
 
-          const before = Array.isArray(beforeEntities)
-            ? beforeEntities?.[idx]
-            : beforeEntities;
+          const correspondingRecordBefore = recordsBefore.find(
+            (recordBeforeToFind) => recordBeforeToFind.id === recordAfter.id,
+          );
+
+          if (!isDefined(correspondingRecordBefore)) {
+            throw new TwentyOrmException(
+              `Record mismatch detected while computing event data for ${action.toUpperCase()} action`,
+              TwentyOrmExceptionCode.ORM_EVENT_DATA_CORRUPTED,
+            );
+          }
 
           const diff = objectRecordChangedValues(
-            before,
-            after,
+            correspondingRecordBefore,
+            recordAfter,
             objectMetadataItem,
+            flatFieldMetadataMaps,
           ) as Partial<ObjectRecordDiff<T>>;
 
-          const updatedFields = Object.keys(diff);
+          const updatedFields = computeUpdatedFieldsFromDiff(
+            diff,
+            objectMetadataItem,
+            flatFieldMetadataMaps,
+          );
 
           if (updatedFields.length === 0) {
             return;
           }
 
-          const event = new ObjectRecordUpdateEvent<T>();
+          const eventPayload = {
+            ...eventAuthor,
+            recordId: recordAfter.id,
+            properties: {
+              before: correspondingRecordBefore,
+              after: recordAfter,
+              updatedFields,
+              diff,
+            },
+          } satisfies
+            | Omit<ObjectRecordUpdateEvent<T>, 'eventId'>
+            | Omit<ObjectRecordDeleteEvent<T>, 'eventId'>
+            | Omit<ObjectRecordRestoreEvent<T>, 'eventId'>;
 
-          event.userId = authContext?.user?.id;
-          event.recordId = after.id;
-          event.properties = {
-            before,
-            after,
-            updatedFields,
-            diff,
-          };
-
-          return event;
+          switch (action) {
+            case DatabaseEventAction.DELETED:
+              return Object.assign(
+                new ObjectRecordDeleteEvent<T>(),
+                eventPayload,
+              );
+            case DatabaseEventAction.UPDATED:
+              return Object.assign(
+                new ObjectRecordUpdateEvent<T>(),
+                eventPayload,
+              );
+            case DatabaseEventAction.RESTORED:
+              return Object.assign(
+                new ObjectRecordRestoreEvent<T>(),
+                eventPayload,
+              );
+            default:
+              return assertUnreachable(action);
+          }
         })
         .filter(isDefined);
       break;
-    case DatabaseEventAction.DELETED:
-      events = entityArray.map((before) => {
-        const event = new ObjectRecordDeleteEvent<T>();
+    }
+    case DatabaseEventAction.DESTROYED: {
+      if (!isDefined(recordsBefore)) {
+        throw new Error(`recordsBefore is required for "${action}" action`);
+      }
 
-        event.userId = authContext?.user?.id;
-        event.recordId = before.id;
-        event.properties = { before };
+      if (!isNonEmptyArray(recordsBefore)) {
+        break;
+      }
 
-        return event;
-      });
-      break;
-    case DatabaseEventAction.DESTROYED:
-      events = entityArray.map((before) => {
+      events = recordsBefore.map((recordBefore) => {
         const event = new ObjectRecordDestroyEvent<T>();
 
-        event.userId = authContext?.user?.id;
-        event.recordId = before.id;
-        event.properties = { before };
+        Object.assign(event, eventAuthor);
+        event.recordId = recordBefore.id;
+        event.properties = {
+          before: recordBefore,
+        };
 
         return event;
       });
       break;
-    case DatabaseEventAction.UPSERTED:
-      events = entityArray.map((after, index) => {
+    }
+    case DatabaseEventAction.UPSERTED: {
+      if (!isDefined(recordsAfter)) {
+        throw new Error(`recordsAfter is required for "${action}" action`);
+      }
+
+      if (!isNonEmptyArray(recordsAfter)) {
+        break;
+      }
+
+      events = recordsAfter.map((recordAfter) => {
         const event = new ObjectRecordUpsertEvent<T>();
 
-        event.userId = authContext?.user?.id;
-        event.recordId = after.id;
+        Object.assign(event, eventAuthor);
+        event.recordId = recordAfter.id;
 
-        const before = beforeEntities
-          ? Array.isArray(beforeEntities)
-            ? beforeEntities[index]
-            : beforeEntities
-          : undefined;
+        const correspondingRecordBefore = recordsBefore?.find(
+          (recordBeforeToFind) => recordBeforeToFind.id === recordAfter.id,
+        );
 
-        let updatedFields;
-        let diff;
-
-        diff = objectRecordChangedValues(
-          before ?? {},
-          after,
+        const diff = objectRecordChangedValues(
+          correspondingRecordBefore ?? {},
+          recordAfter,
           objectMetadataItem,
+          flatFieldMetadataMaps,
         ) as Partial<ObjectRecordDiff<T>>;
 
-        updatedFields = Object.keys(diff);
+        const updatedFields = computeUpdatedFieldsFromDiff(
+          diff,
+          objectMetadataItem,
+          flatFieldMetadataMaps,
+        );
 
         event.properties = {
-          after,
-          ...(before && { before }),
+          after: recordAfter,
+          ...(correspondingRecordBefore && {
+            before: correspondingRecordBefore,
+          }),
           ...(diff && { diff }),
           ...(updatedFields && { updatedFields }),
         };
@@ -156,6 +247,8 @@ export const formatTwentyOrmEventToDatabaseBatchEvent = <
         return event;
       });
       break;
+    }
+
     default:
       return;
   }
@@ -168,7 +261,24 @@ export const formatTwentyOrmEventToDatabaseBatchEvent = <
     objectMetadataNameSingular,
     action,
     events,
-    objectMetadata: { ...objectMetadataItem, fields },
+    objectMetadata: objectMetadataItem,
     workspaceId,
   };
 };
+
+const buildEventAuthorIds = (
+  authContext: WorkspaceAuthContext | undefined,
+) => ({
+  userId:
+    isDefined(authContext) && 'user' in authContext
+      ? authContext.user?.id
+      : undefined,
+  userWorkspaceId:
+    isDefined(authContext) && 'userWorkspaceId' in authContext
+      ? authContext.userWorkspaceId
+      : undefined,
+  workspaceMemberId:
+    isDefined(authContext) && 'workspaceMemberId' in authContext
+      ? authContext.workspaceMemberId
+      : undefined,
+});

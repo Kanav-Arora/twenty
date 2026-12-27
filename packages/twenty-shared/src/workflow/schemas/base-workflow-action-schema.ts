@@ -1,10 +1,10 @@
 import { z } from 'zod';
 
-export const baseWorkflowActionSchema = z.object({
+export const baseWorkflowActionSchema = z.strictObject({
   id: z
-    .string()
+    .uuid()
     .describe(
-      'Unique identifier for the workflow step. Must be unique within the workflow.',
+      'Unique UUID identifier for the workflow step. Must be a valid UUID v4, unique within the workflow.',
     ),
   name: z
     .string()
@@ -17,14 +17,14 @@ export const baseWorkflowActionSchema = z.object({
       'Whether the step configuration is valid. Set to true when all required fields are properly configured.',
     ),
   nextStepIds: z
-    .array(z.string())
+    .array(z.uuid())
     .optional()
     .nullable()
     .describe(
       'Array of step IDs that this step connects to. Leave empty or null for the final step.',
     ),
   position: z
-    .object({ x: z.number(), y: z.number() })
+    .strictObject({ x: z.number(), y: z.number() })
     .optional()
     .nullable()
     .describe('Position coordinates for the step in the workflow diagram.'),

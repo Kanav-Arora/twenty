@@ -5,7 +5,7 @@ import { useCompleteTask } from '@/activities/tasks/hooks/useCompleteTask';
 import { type Task } from '@/activities/types/Task';
 import { generateUpdateOneRecordMutation } from '@/object-metadata/utils/generateUpdateOneRecordMutation';
 import { getJestMetadataAndApolloMocksWrapper } from '~/testing/jest/getJestMetadataAndApolloMocksWrapper';
-import { generatedMockObjectMetadataItems } from '~/testing/utils/generatedMockObjectMetadataItems';
+import { getTestEnrichedObjectMetadataItemsMock } from '~/testing/utils/getTestEnrichedObjectMetadataItemsMock';
 import { getMockObjectMetadataItemOrThrow } from '~/testing/utils/getMockObjectMetadataItemOrThrow';
 
 const task: Task = {
@@ -13,21 +13,20 @@ const task: Task = {
   status: 'DONE',
   title: 'Test',
   bodyV2: {
-    blocknote: 'Test',
     markdown: 'Test',
+    tiptap: null,
   },
   dueAt: '2024-03-15T07:33:14.212Z',
   createdAt: '2024-03-15T07:33:14.212Z',
   updatedAt: '2024-03-15T07:33:14.212Z',
   assignee: null,
   assigneeId: null,
-  taskTargets: [],
   __typename: 'Task',
 };
 
 const updateOneTaskMutation = generateUpdateOneRecordMutation({
   objectMetadataItem: getMockObjectMetadataItemOrThrow('task'),
-  objectMetadataItems: generatedMockObjectMetadataItems,
+  objectMetadataItems: getTestEnrichedObjectMetadataItemsMock(),
   computeReferences: false,
   objectPermissionsByObjectMetadataId: {},
 });
@@ -49,8 +48,8 @@ const mocks: MockedResponse[] = [
           assigneeId: '123',
           attachments: { edges: [] },
           bodyV2: {
-            blocknote: 'Test',
             markdown: 'Test',
+            tiptap: null,
           },
           createdAt: '2024-03-15T07:33:14.212Z',
           createdBy: {

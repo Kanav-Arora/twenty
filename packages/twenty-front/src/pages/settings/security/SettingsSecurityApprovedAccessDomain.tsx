@@ -1,18 +1,19 @@
+import { getToastOptionsFromError } from '@/error-handler/utils/getToastOptionsFromError';
 import { SaveAndCancelButtons } from '@/settings/components/SaveAndCancelButtons/SaveAndCancelButtons';
 import { SettingsPageContainer } from '@/settings/components/SettingsPageContainer';
-import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
+import { SettingsPageLayout } from '@/settings/components/layout/SettingsPageLayout';
+import { SETTINGS_MEMBERS_PAGE } from '@/settings/members/constants/SettingsMembersPage';
 import { SettingsTextInput } from '@/ui/input/components/SettingsTextInput';
-import { SubMenuTopBarContainer } from '@/ui/layout/page/components/SubMenuTopBarContainer';
-import { ApolloError } from '@apollo/client';
+import { useMutation } from '@apollo/client/react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Controller, useForm } from 'react-hook-form';
 import { SettingsPath } from 'twenty-shared/types';
 import { getSettingsPath } from 'twenty-shared/utils';
-import { H2Title } from 'twenty-ui/display';
-import { Section } from 'twenty-ui/layout';
+import { useToast } from 'twenty-ui/components/feedback';
+import { Section } from 'twenty-ui/components/layout';
 import { z } from 'zod';
-import { useCreateApprovedAccessDomainMutation } from '~/generated-metadata/graphql';
+import { CreateApprovedAccessDomainDocument } from '~/generated-metadata/graphql';
 import { useNavigateSettings } from '~/hooks/useNavigateSettings';
 
 export const SettingsSecurityApprovedAccessDomain = () => {
@@ -20,9 +21,11 @@ export const SettingsSecurityApprovedAccessDomain = () => {
 
   const { t } = useLingui();
 
-  const { enqueueSuccessSnackBar, enqueueErrorSnackBar } = useSnackBar();
+  const { enqueueToast } = useToast();
 
-  const [createApprovedAccessDomain] = useCreateApprovedAccessDomainMutation();
+  const [createApprovedAccessDomain] = useMutation(
+    CreateApprovedAccessDomainDocument,
+  );
 
   const form = useForm<{ domain: string; email: string }>({
     mode: 'onSubmit',
@@ -60,49 +63,46 @@ export const SettingsSecurityApprovedAccessDomain = () => {
           },
         },
         onCompleted: () => {
-          enqueueSuccessSnackBar({
-            message: t`Please check your email for a verification link.`,
+          enqueueToast({
+            status: 'success',
+            children: t`Please check your email for a verification link.`,
           });
-          navigate(SettingsPath.Domains);
+          navigate(SettingsPath.WorkspaceMembersPage);
         },
         onError: (error) => {
-          enqueueErrorSnackBar({
-            apolloError: error instanceof ApolloError ? error : undefined,
-          });
+          enqueueToast(getToastOptionsFromError({ error }));
         },
       });
     } catch (error) {
-      enqueueErrorSnackBar({
-        apolloError: error instanceof ApolloError ? error : undefined,
-      });
+      enqueueToast(getToastOptionsFromError({ error }));
     }
   };
 
   return (
     <form onSubmit={form.handleSubmit(handleSave)}>
-      <SubMenuTopBarContainer
-        title="New Approved Access Domain"
+      <SettingsPageLayout
+        title={t`New Approved Access Domain`}
         actionButton={
           <SaveAndCancelButtons
-            onCancel={() => navigate(SettingsPath.Domains)}
+            onCancel={() => navigate(SettingsPath.WorkspaceMembersPage)}
             isSaveDisabled={form.formState.isSubmitting}
           />
         }
         links={[
           {
             children: <Trans>Workspace</Trans>,
-            href: getSettingsPath(SettingsPath.Workspace),
+            href: getSettingsPath(SettingsPath.General),
           },
           {
-            children: <Trans>Domains</Trans>,
-            href: getSettingsPath(SettingsPath.Domains),
+            children: t(SETTINGS_MEMBERS_PAGE.label),
+            href: getSettingsPath(SettingsPath.WorkspaceMembersPage),
           },
           { children: <Trans>New Approved Access Domain</Trans> },
         ]}
       >
         <SettingsPageContainer>
-          <Section>
-            <H2Title
+          <Section.Root>
+            <Section.Header
               title={t`Domain`}
               description={t`The name of your Domain`}
             />
@@ -125,11 +125,11 @@ export const SettingsSecurityApprovedAccessDomain = () => {
                 />
               )}
             />
-          </Section>
-          <Section>
-            <H2Title
+          </Section.Root>
+          <Section.Root>
+            <Section.Header
               title={t`Email verification`}
-              description={t`We will send your a link to verify domain ownership`}
+              description={t`We will send you a link to verify domain ownership`}
             />
             <Controller
               name="email"
@@ -149,9 +149,9 @@ export const SettingsSecurityApprovedAccessDomain = () => {
                 />
               )}
             />
-          </Section>
+          </Section.Root>
         </SettingsPageContainer>
-      </SubMenuTopBarContainer>
+      </SettingsPageLayout>
     </form>
   );
 };

@@ -1,21 +1,34 @@
-import { useTheme } from '@emotion/react';
-import styled from '@emotion/styled';
-
-import { type ObjectMetadataItem } from '@/object-metadata/types/ObjectMetadataItem';
-import {
-  IconBox,
-  OverflowingTextWithTooltip,
-  useIcons,
-} from 'twenty-ui/display';
+import { styled } from '@linaria/react';
+import { ObjectMetadataIcon } from '@/object-metadata/components/ObjectMetadataIcon';
+import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
 import { SettingsItemTypeTag } from '@/settings/components/SettingsItemTypeTag';
+import { TooltipDelay } from '@/ui/layout/tooltip/constants/TooltipDelay';
+import { type ReactNode } from 'react';
+import { isNonEmptyArray } from 'twenty-shared/utils';
+import { Tooltip } from 'twenty-ui/primitives/surfaces';
+import { OverflowingTextWithTooltip } from 'twenty-ui/primitives/typography';
+import { IconBox } from 'twenty-ui/icon';
+import { useTheme, themeCssVariables } from 'twenty-ui/theme';
+import { useLingui } from '@lingui/react/macro';
+import { formatDisplayList } from '~/utils/format/formatDisplayList';
+
+const MAX_VISIBLE_OBJECTS = 3;
 
 export type SettingsDataModelObjectPreviewProps = {
   className?: string;
   objectMetadataItems: Pick<
-    ObjectMetadataItem,
-    'icon' | 'labelSingular' | 'labelPlural' | 'isCustom' | 'isRemote'
+    EnrichedObjectMetadataItem,
+    | 'icon'
+    | 'labelSingular'
+    | 'labelPlural'
+    | 'applicationId'
+    | 'isRemote'
+    | 'nameSingular'
+    | 'color'
+    | 'isSystem'
   >[];
   pluralizeLabel?: boolean;
+  typeTag?: ReactNode;
 };
 
 const StyledObjectPreview = styled.div`
@@ -26,17 +39,17 @@ const StyledObjectPreview = styled.div`
 
 const StyledObjectName = styled.div`
   display: flex;
-  gap: ${({ theme }) => theme.spacing(2)};
+  gap: ${themeCssVariables.spacing[2]};
   max-width: 60%;
 `;
 
 const StyledOverflowingTextWithTooltip = styled.div`
-  color: ${({ theme }) => theme.font.color.tertiary};
+  color: ${themeCssVariables.font.color.tertiary};
 `;
 
 const StyledNumber = styled.div`
-  color: ${({ theme }) => theme.font.color.tertiary};
-  padding-right: ${({ theme }) => theme.spacing(2)};
+  color: ${themeCssVariables.font.color.tertiary};
+  padding-right: ${themeCssVariables.spacing[2]};
 `;
 
 const StyledIconContainer = styled.div`
@@ -45,29 +58,36 @@ const StyledIconContainer = styled.div`
 
 const StyledSeparator = styled.div`
   align-self: stretch;
-  background: ${({ theme }) => theme.background.quaternary};
+  background: ${themeCssVariables.background.quaternary};
   height: 1px;
-  margin-bottom: ${({ theme }) => theme.spacing(2)};
-  margin-top: ${({ theme }) => theme.spacing(2)};
+  margin-bottom: ${themeCssVariables.spacing[2]};
+  margin-top: ${themeCssVariables.spacing[2]};
 `;
 
 type SettingsDataModelObjectPreviewItemProps = {
   objectMetadataItem: Pick<
-    ObjectMetadataItem,
-    'icon' | 'labelSingular' | 'labelPlural' | 'isCustom' | 'isRemote'
+    EnrichedObjectMetadataItem,
+    | 'icon'
+    | 'labelSingular'
+    | 'labelPlural'
+    | 'applicationId'
+    | 'isRemote'
+    | 'nameSingular'
+    | 'color'
+    | 'isSystem'
   >;
   pluralizeLabel: boolean;
   index: number;
+  typeTag?: ReactNode;
 };
 
 const SettingsDataModelObjectPreviewItem = ({
   objectMetadataItem,
   pluralizeLabel = true,
   index,
+  typeTag,
 }: SettingsDataModelObjectPreviewItemProps) => {
   const theme = useTheme();
-  const { getIcon } = useIcons();
-  const ObjectIcon = getIcon(objectMetadataItem.icon);
 
   return (
     <>
@@ -75,7 +95,8 @@ const SettingsDataModelObjectPreviewItem = ({
       <StyledObjectPreview key={`${objectMetadataItem.labelSingular}-${index}`}>
         <StyledObjectName>
           <StyledIconContainer>
-            <ObjectIcon
+            <ObjectMetadataIcon
+              objectMetadataItem={objectMetadataItem}
               size={theme.icon.size.sm}
               stroke={theme.icon.stroke.md}
             />
@@ -88,38 +109,46 @@ const SettingsDataModelObjectPreviewItem = ({
             }
           />
         </StyledObjectName>
-        <SettingsItemTypeTag item={objectMetadataItem} />
+        {typeTag ?? <SettingsItemTypeTag item={objectMetadataItem} />}
       </StyledObjectPreview>
     </>
   );
 };
 
 const SettingsDataModelObjectPreviewOtherObjects = ({
-  selected,
+  objectLabels,
 }: {
-  selected: number;
+  objectLabels: string[];
 }) => {
+  const { t } = useLingui();
   const theme = useTheme();
+
   return (
     <>
       <StyledSeparator />
-      <StyledObjectPreview key={`other-objects`}>
-        <StyledObjectName>
-          <StyledIconContainer>
-            <IconBox
-              size={theme.icon.size.sm}
-              stroke={theme.icon.stroke.md}
-              color={theme.font.color.tertiary}
-            />
-          </StyledIconContainer>
-          <StyledOverflowingTextWithTooltip>
-            <OverflowingTextWithTooltip text={`Other objects`} />
-          </StyledOverflowingTextWithTooltip>
-        </StyledObjectName>
-        <StyledNumber>
-          <OverflowingTextWithTooltip text={`${selected - 3}`} />
-        </StyledNumber>
-      </StyledObjectPreview>
+      <Tooltip
+        content={formatDisplayList(objectLabels)}
+        side="bottom"
+        delay={TooltipDelay.shortDelay}
+      >
+        <StyledObjectPreview>
+          <StyledObjectName>
+            <StyledIconContainer>
+              <IconBox
+                size={theme.icon.size.sm}
+                stroke={theme.icon.stroke.md}
+                color={theme.font.color.tertiary}
+              />
+            </StyledIconContainer>
+            <StyledOverflowingTextWithTooltip>
+              <OverflowingTextWithTooltip text={t`Other objects`} />
+            </StyledOverflowingTextWithTooltip>
+          </StyledObjectName>
+          <StyledNumber>
+            <OverflowingTextWithTooltip text={`${objectLabels.length}`} />
+          </StyledNumber>
+        </StyledObjectPreview>
+      </Tooltip>
     </>
   );
 };
@@ -127,26 +156,31 @@ const SettingsDataModelObjectPreviewOtherObjects = ({
 export const SettingsDataModelObjectPreview = ({
   objectMetadataItems,
   pluralizeLabel = true,
+  typeTag,
 }: SettingsDataModelObjectPreviewProps) => {
-  let selected = 0;
+  const otherObjectLabels = objectMetadataItems
+    .slice(MAX_VISIBLE_OBJECTS)
+    .map(({ labelPlural, labelSingular }) =>
+      pluralizeLabel ? labelPlural : labelSingular,
+    );
 
   return (
     <>
-      {objectMetadataItems.map((objectMetadataItem, index) => {
-        selected++;
-        return selected <= 3 ? (
+      {objectMetadataItems
+        .slice(0, MAX_VISIBLE_OBJECTS)
+        .map((objectMetadataItem, index) => (
           <SettingsDataModelObjectPreviewItem
             key={`${objectMetadataItem.labelSingular}-${index}`}
             objectMetadataItem={objectMetadataItem}
             pluralizeLabel={pluralizeLabel}
             index={index}
+            typeTag={typeTag}
           />
-        ) : (
-          <></>
-        );
-      })}
-      {selected > 3 && (
-        <SettingsDataModelObjectPreviewOtherObjects selected={selected} />
+        ))}
+      {isNonEmptyArray(otherObjectLabels) && (
+        <SettingsDataModelObjectPreviewOtherObjects
+          objectLabels={otherObjectLabels}
+        />
       )}
     </>
   );

@@ -1,7 +1,10 @@
+import { SpreadsheetImportStepBody } from '@/spreadsheet-import/components/SpreadsheetImportStepBody';
 import { SpreadsheetImportTable } from '@/spreadsheet-import/components/SpreadsheetImportTable';
 import { StepNavigationButton } from '@/spreadsheet-import/components/StepNavigationButton';
 import { useHideStepBar } from '@/spreadsheet-import/hooks/useHideStepBar';
 import { useSpreadsheetImportInternal } from '@/spreadsheet-import/hooks/useSpreadsheetImportInternal';
+import { spreadsheetImportCreatedRecordsProgressState } from '@/spreadsheet-import/states/spreadsheetImportCreatedRecordsProgressState';
+import { spreadsheetImportDialogState } from '@/spreadsheet-import/states/spreadsheetImportDialogState';
 import { type SpreadsheetImportStep } from '@/spreadsheet-import/steps/types/SpreadsheetImportStep';
 import { SpreadsheetImportStepType } from '@/spreadsheet-import/steps/types/SpreadsheetImportStepType';
 import {
@@ -12,8 +15,8 @@ import { type SpreadsheetColumns } from '@/spreadsheet-import/types/SpreadsheetC
 import { SpreadsheetColumnType } from '@/spreadsheet-import/types/SpreadsheetColumnType';
 import { addErrorsAndRunHooks } from '@/spreadsheet-import/utils/dataMutations';
 import { useDialogManager } from '@/ui/feedback/dialog-manager/hooks/useDialogManager';
-import { Modal } from '@/ui/layout/modal/components/Modal';
-import styled from '@emotion/styled';
+import { styled } from '@linaria/react';
+import { useStore } from 'jotai';
 import { Trans, useLingui } from '@lingui/react/macro';
 import {
   type Dispatch,
@@ -22,52 +25,50 @@ import {
   useMemo,
   useState,
 } from 'react';
-// @ts-expect-error Todo: remove usage of react-data-grid`
+import { themeCssVariables } from 'twenty-ui/theme';
 import { type RowsChangeData } from 'react-data-grid';
 import { isDefined } from 'twenty-shared/utils';
-import { IconTrash } from 'twenty-ui/display';
-import { Button, Toggle } from 'twenty-ui/input';
+import { IconTrash } from 'twenty-ui/icon';
+import { Button, Switch } from 'twenty-ui/primitives/input';
 import { generateColumns } from './components/columns';
 import { type ImportedStructuredRowMetadata } from './types';
 
-const StyledContent = styled(Modal.Content)`
-  padding: 0px;
+const StyledContentWrapper = styled.div`
+  display: flex;
+  flex: 1 1 0%;
+  flex-direction: column;
   position: relative;
 `;
 
 const StyledToolbar = styled.div`
   align-items: center;
-  border-radius: ${({ theme }) => theme.border.radius.md};
-  border: 1px solid ${({ theme }) => theme.border.color.medium};
-  background-color: ${({ theme }) => theme.background.secondary};
-  bottom: ${({ theme }) => theme.spacing(3)};
+  background-color: ${themeCssVariables.background.secondary};
+  border: 1px solid ${themeCssVariables.border.color.medium};
+  border-radius: ${themeCssVariables.border.radius.md};
+  bottom: ${themeCssVariables.spacing[3]};
+  box-shadow: ${themeCssVariables.boxShadow.strong};
   display: flex;
   flex-direction: row;
   justify-content: space-between;
   left: 50%;
+  padding: ${themeCssVariables.spacing[3]};
   position: absolute;
   transform: translateX(-50%);
   width: 400px;
-  padding: ${({ theme }) => theme.spacing(3)};
   z-index: 1;
-  box-shadow: ${({ theme }) => theme.boxShadow.strong};
 `;
 
-const StyledButton = styled(Button)`
-  height: 24px;
-`;
-
-const StyledErrorToggle = styled.div`
+const StyledErrorSwitch = styled.div`
   align-items: center;
   display: flex;
   flex-direction: row;
 `;
 
-const StyledErrorToggleDescription = styled.span`
-  color: ${({ theme }) => theme.font.color.secondary};
-  font-size: ${({ theme }) => theme.font.size.md};
-  font-weight: ${({ theme }) => theme.font.weight.regular};
-  margin-left: ${({ theme }) => theme.spacing(2)};
+const StyledErrorSwitchDescription = styled.span`
+  color: ${themeCssVariables.font.color.secondary};
+  font-size: ${themeCssVariables.font.size.md};
+  font-weight: ${themeCssVariables.font.weight.regular};
+  margin-left: ${themeCssVariables.spacing[2]};
 `;
 
 const StyledScrollContainer = styled.div`
@@ -75,6 +76,7 @@ const StyledScrollContainer = styled.div`
   flex-direction: column;
   flex-grow: 1;
   height: 0px;
+  overflow: auto;
   width: 100%;
 `;
 
@@ -82,11 +84,11 @@ const StyledNoRowsContainer = styled.div`
   display: flex;
   grid-column: 1/-1;
   justify-content: center;
-  margin-top: ${({ theme }) => theme.spacing(8)};
+  margin-top: ${themeCssVariables.spacing[8]};
 `;
 
 const StyledNoRowsWithErrorsContainer = styled.div`
-  color: ${({ theme }) => theme.font.color.tertiary};
+  color: ${themeCssVariables.font.color.tertiary};
   display: flex;
   justify-content: center;
   margin: auto 0;
@@ -107,6 +109,7 @@ export const ValidationStep = ({
   setCurrentStepState,
   onBack,
 }: ValidationStepProps) => {
+  const store = useStore();
   const hideStepBar = useHideStepBar();
   const { enqueueDialog } = useDialogManager();
   const {
@@ -122,13 +125,13 @@ export const ValidationStep = ({
   >(
     useMemo(
       () => addErrorsAndRunHooks(initialData, fields, rowHook, tableHook),
-      // eslint-disable-next-line react-hooks/exhaustive-deps
+      // oxlint-disable-next-line react-hooks/exhaustive-deps
       [],
     ),
   );
-  const [selectedRows, setSelectedRows] = useState<
-    ReadonlySet<number | string>
-  >(new Set());
+  const [selectedRows, setSelectedRows] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
   const [filterByErrors, setFilterByErrors] = useState(false);
 
   const updateData = useCallback(
@@ -153,9 +156,11 @@ export const ValidationStep = ({
       rows: typeof data,
       changedData?: RowsChangeData<(typeof data)[number]>,
     ) => {
-      const changes = changedData?.indexes.reduce(
+      const changes = changedData?.indexes.reduce<
+        Record<number, (typeof data)[number]>
+      >(
         // Todo: remove usage of react-data-grid
-        (acc: any, index: any) => {
+        (acc, index) => {
           // when data is filtered val !== actual index in data
           const realIndex = data.findIndex(
             (value) => value.__index === rows[index].__index,
@@ -163,7 +168,7 @@ export const ValidationStep = ({
           acc[realIndex] = rows[index];
           return acc;
         },
-        {} as Record<number, (typeof data)[number]>,
+        {},
       );
       const newData = Object.assign([], data, changes);
       updateData(newData);
@@ -190,10 +195,12 @@ export const ValidationStep = ({
                 column.key === 'select-row',
             ).length > 0;
 
-          if (!hasBeenImported) return null;
+          if (!hasBeenImported) {
+            return null;
+          }
           return column;
         })
-        .filter(Boolean),
+        .filter(isDefined),
     [fields, importedColumns],
   );
 
@@ -201,9 +208,11 @@ export const ValidationStep = ({
     if (filterByErrors) {
       return data.filter((value) => {
         if (isDefined(value?.__errors)) {
-          return Object.values(value.__errors)?.filter(
-            (err) => err.level === 'error',
-          ).length;
+          return (
+            (Object.values(value.__errors)?.filter(
+              (err) => err.level === 'error',
+            ).length ?? 0) > 0
+          );
         }
         return false;
       });
@@ -223,16 +232,12 @@ export const ValidationStep = ({
         if (isDefined(__errors)) {
           for (const key in __errors) {
             if (__errors[key].level === 'error') {
-              acc.invalidStructuredRows.push(
-                values as unknown as ImportedStructuredRow,
-              );
+              acc.invalidStructuredRows.push(values);
               return acc;
             }
           }
         }
-        acc.validStructuredRows.push(
-          values as unknown as ImportedStructuredRow,
-        );
+        acc.validStructuredRows.push(values);
         return acc;
       },
       {
@@ -248,8 +253,36 @@ export const ValidationStep = ({
     });
     hideStepBar();
 
-    await onSubmit(calculatedData, file);
-    onClose();
+    try {
+      await onSubmit(calculatedData, file);
+      onClose();
+    } catch {
+      const importedRecordsCount = store.get(
+        spreadsheetImportCreatedRecordsProgressState.atom,
+      );
+      const importedRows = new Set(
+        data
+          .filter(
+            (row) =>
+              !Object.values(row.__errors ?? {}).some(
+                (rowError) => rowError.level === 'error',
+              ),
+          )
+          .slice(0, importedRecordsCount),
+      );
+      const remainingRows = data.filter((row) => !importedRows.has(row));
+
+      updateData(remainingRows);
+      setCurrentStepState({
+        type: SpreadsheetImportStepType.validateData,
+        data: remainingRows,
+        importedColumns,
+      });
+      store.set(spreadsheetImportDialogState.atom, (state) => ({
+        ...state,
+        isStepBarVisible: true,
+      }));
+    }
   };
   const onContinue = () => {
     const invalidData = data.find((value) => {
@@ -270,7 +303,7 @@ export const ValidationStep = ({
           { title: t`Cancel` },
           {
             title: t`Submit`,
-            variant: 'primary',
+            variant: 'outline',
             onClick: submitData,
             role: 'confirm',
           },
@@ -281,53 +314,55 @@ export const ValidationStep = ({
 
   return (
     <>
-      <StyledContent>
-        {filterByErrors && tableData.length === 0 ? (
-          <StyledNoRowsWithErrorsContainer>
-            <Trans>No rows with errors</Trans>
-          </StyledNoRowsWithErrorsContainer>
-        ) : (
-          <StyledScrollContainer>
-            <SpreadsheetImportTable
-              headerRowHeight={32}
-              rowKeyGetter={rowKeyGetter}
-              rows={tableData}
-              onRowsChange={updateRow}
-              columns={columns}
-              selectedRows={selectedRows}
-              onSelectedRowsChange={setSelectedRows as any} // TODO: replace 'any'
-              components={{
-                noRowsFallback: (
-                  <StyledNoRowsContainer>
-                    {filterByErrors
-                      ? t`No data containing errors`
-                      : t`No data found`}
-                  </StyledNoRowsContainer>
-                ),
-              }}
-            />
-          </StyledScrollContainer>
-        )}
-        <StyledToolbar>
-          <StyledErrorToggle>
-            <Toggle
-              value={filterByErrors}
-              onChange={() => setFilterByErrors(!filterByErrors)}
-              toggleSize="small"
-            />
-            <StyledErrorToggleDescription>
-              <Trans>Show only rows with errors</Trans>
-            </StyledErrorToggleDescription>
-          </StyledErrorToggle>
-          <StyledButton
-            Icon={IconTrash}
-            title={t`Remove`}
-            accent="default"
-            onClick={deleteSelectedRows}
-            disabled={selectedRows.size === 0}
-          />
-        </StyledToolbar>
-      </StyledContent>
+      <SpreadsheetImportStepBody>
+        <StyledContentWrapper>
+          {filterByErrors && tableData.length === 0 ? (
+            <StyledNoRowsWithErrorsContainer>
+              <Trans>No rows with errors</Trans>
+            </StyledNoRowsWithErrorsContainer>
+          ) : (
+            <StyledScrollContainer>
+              <SpreadsheetImportTable
+                headerRowHeight={32}
+                rowKeyGetter={rowKeyGetter}
+                rows={tableData}
+                onRowsChange={updateRow}
+                columns={columns}
+                selectedRows={selectedRows}
+                onSelectedRowsChange={setSelectedRows}
+                renderers={{
+                  noRowsFallback: (
+                    <StyledNoRowsContainer>
+                      {filterByErrors
+                        ? t`No data containing errors`
+                        : t`No data found`}
+                    </StyledNoRowsContainer>
+                  ),
+                }}
+              />
+            </StyledScrollContainer>
+          )}
+          <StyledToolbar>
+            <StyledErrorSwitch>
+              <Switch
+                aria-label={t`Show only rows with errors`}
+                checked={filterByErrors}
+                onCheckedChange={() => setFilterByErrors(!filterByErrors)}
+                size="sm"
+              />
+              <StyledErrorSwitchDescription>
+                <Trans>Show only rows with errors</Trans>
+              </StyledErrorSwitchDescription>
+            </StyledErrorSwitch>
+            <Button
+              startIcon={<IconTrash />}
+              size="sm"
+              onClick={deleteSelectedRows}
+              disabled={selectedRows.size === 0}
+            >{t`Remove`}</Button>
+          </StyledToolbar>
+        </StyledContentWrapper>
+      </SpreadsheetImportStepBody>
       <StepNavigationButton
         onContinue={onContinue}
         onBack={onBack}

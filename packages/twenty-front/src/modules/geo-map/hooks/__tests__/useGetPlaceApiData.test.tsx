@@ -1,4 +1,5 @@
-import { MockedProvider, type MockedResponse } from '@apollo/client/testing';
+import { type MockedResponse } from '@apollo/client/testing';
+import { MockedProvider } from '@apollo/client/testing/react';
 import { renderHook, waitFor } from '@testing-library/react';
 import { type ReactNode } from 'react';
 
@@ -10,7 +11,7 @@ import { useGetPlaceApiData } from '@/geo-map/hooks/useGetPlaceApiData';
 import {
   type PlaceAutocompleteResult,
   type PlaceDetailsResult,
-} from '@/geo-map/types/placeApi';
+} from '@/geo-map/types/PlaceApi';
 
 const mockAutocompleteResults: PlaceAutocompleteResult[] = [
   {
@@ -32,9 +33,7 @@ const mockPlaceDetails: PlaceDetailsResult = {
 
 const createWrapper = (mocks: MockedResponse[]) => {
   return ({ children }: { children: ReactNode }) => (
-    <MockedProvider mocks={mocks} addTypename={false}>
-      {children}
-    </MockedProvider>
+    <MockedProvider mocks={mocks}>{children}</MockedProvider>
   );
 };
 
@@ -298,7 +297,6 @@ describe('useGetPlaceApiData', () => {
         wrapper: createWrapper(mocks),
       });
 
-      // First get autocomplete results
       const autocompleteData = await result.current.getPlaceAutocompleteData(
         'Paris',
         'test-token',
@@ -308,7 +306,6 @@ describe('useGetPlaceApiData', () => {
         expect(autocompleteData).toEqual(mockAutocompleteResults);
       });
 
-      // Then get place details for the first result
       const placeDetailsData = await result.current.getPlaceDetailsData(
         'ChIJD7fiBh9u5kcRYJSMaMOCCwQ',
         'test-token',

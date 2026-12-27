@@ -1,34 +1,39 @@
 import { type WorkflowActionType } from '@/workflow/types/Workflow';
-import { type Theme } from '@emotion/react';
 import { assertUnreachable } from 'twenty-shared/utils';
+import { themeCssVariables } from 'twenty-ui/theme';
 
-export const getActionIconColorOrThrow = ({
-  theme,
-  actionType,
-}: {
-  theme: Theme;
-  actionType: WorkflowActionType;
-}) => {
+export const getActionIconColorOrThrow = (
+  actionType: WorkflowActionType,
+): string => {
   switch (actionType) {
     case 'CODE':
+    case 'LOGIC_FUNCTION':
+    case 'MCP_TOOL':
     case 'HTTP_REQUEST':
     case 'SEND_EMAIL':
-      return theme.color.red;
+    case 'DRAFT_EMAIL':
+    case 'CREATE_CALENDAR_EVENT':
+      return themeCssVariables.color.red9;
     case 'CREATE_RECORD':
     case 'UPDATE_RECORD':
     case 'DELETE_RECORD':
     case 'UPSERT_RECORD':
     case 'FIND_RECORDS':
-      return theme.font.color.tertiary;
+    case 'PICK_RECORD':
+      return themeCssVariables.color.gray9;
     case 'FORM':
-      return theme.color.orange;
+    case 'SEND_CHAT_MESSAGE':
+      return themeCssVariables.color.orange9;
     case 'ITERATOR':
     case 'EMPTY':
     case 'FILTER':
+    case 'IF_ELSE':
     case 'DELAY':
-      return theme.color.green60;
+    case 'WAIT_FOR_EVENT':
+      return themeCssVariables.color.green9;
     case 'AI_AGENT':
-      return theme.color.pink;
+    case 'CLASSIFY':
+      return themeCssVariables.color.pink9;
     default:
       assertUnreachable(actionType, `Unsupported action type: ${actionType}`);
   }

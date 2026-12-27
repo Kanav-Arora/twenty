@@ -1,21 +1,24 @@
-import { type Decorator, type Meta, type StoryObj } from '@storybook/react';
-import { expect, userEvent, waitFor, within } from '@storybook/test';
+import {
+  type Decorator,
+  type Meta,
+  type StoryObj,
+} from '@storybook/react-vite';
 import { useEffect, useState } from 'react';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { usePushFocusItemToFocusStack } from '@/ui/utilities/focus/hooks/usePushFocusItemToFocusStack';
 import { FieldMetadataType } from '~/generated-metadata/graphql';
-import { SnackBarDecorator } from '~/testing/decorators/SnackBarDecorator';
+import { ToastDecorator } from '~/testing/decorators/ToastDecorator';
 
 import { FieldContext } from '@/object-record/record-field/ui/contexts/FieldContext';
+import { useNumberField } from '@/object-record/record-field/ui/meta-types/hooks/useNumberField';
+import { NumberFieldInput } from '@/object-record/record-field/ui/meta-types/input/components/NumberFieldInput';
 import { getFieldInputEventContextProviderWithJestMocks } from '@/object-record/record-field/ui/meta-types/input/components/__stories__/utils/getFieldInputEventContextProviderWithJestMocks';
 import { RecordFieldComponentInstanceContext } from '@/object-record/record-field/ui/states/contexts/RecordFieldComponentInstanceContext';
+import { type FieldNumberMetadata } from '@/object-record/record-field/ui/types/FieldMetadata';
 import { RECORD_TABLE_CELL_INPUT_ID_PREFIX } from '@/object-record/record-table/constants/RecordTableCellInputIdPrefix';
 import { getRecordFieldInputInstanceId } from '@/object-record/utils/getRecordFieldInputId';
 import { FocusComponentType } from '@/ui/utilities/focus/types/FocusComponentType';
-import { StorybookFieldInputDropdownFocusIdSetterEffect } from '~/testing/components/StorybookFieldInputDropdownFocusIdSetterEffect';
-import { I18nFrontDecorator } from '~/testing/decorators/I18nFrontDecorator';
-import { useNumberField } from '../../../hooks/useNumberField';
-import { NumberFieldInput } from '../NumberFieldInput';
 
 const {
   FieldInputEventContextProviderWithJestMocks,
@@ -39,11 +42,13 @@ const NumberFieldValueSetterEffect = ({ value }: { value: number }) => {
 type NumberFieldInputWithContextProps = {
   value: number;
   recordId: string;
+  settings?: FieldNumberMetadata['settings'];
 };
 
 const NumberFieldInputWithContext = ({
   recordId,
   value,
+  settings,
 }: NumberFieldInputWithContextProps) => {
   const { pushFocusItemToFocusStack } = usePushFocusItemToFocusStack();
 
@@ -89,6 +94,7 @@ const NumberFieldInputWithContext = ({
               fieldName: 'number',
               placeHolder: 'Enter number',
               objectMetadataNameSingular: 'person',
+              settings,
             },
           },
           recordId: '123',
@@ -97,7 +103,6 @@ const NumberFieldInputWithContext = ({
         }}
       >
         <FieldInputEventContextProviderWithJestMocks>
-          {isReady && <StorybookFieldInputDropdownFocusIdSetterEffect />}
           <NumberFieldValueSetterEffect value={value} />
           <NumberFieldInput />
         </FieldInputEventContextProviderWithJestMocks>
@@ -138,7 +143,7 @@ const meta: Meta = {
     onTab: { control: false },
     onShiftTab: { control: false },
   },
-  decorators: [clearMocksDecorator, SnackBarDecorator, I18nFrontDecorator],
+  decorators: [clearMocksDecorator, ToastDecorator],
   parameters: {
     clearMocks: true,
   },
@@ -149,6 +154,32 @@ export default meta;
 type Story = StoryObj<typeof NumberFieldInputWithContext>;
 
 export const Default: Story = {};
+
+export const Percentage: Story = {
+  args: {
+    settings: { type: 'percentage' },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    const suffix = await canvas.findByText('%');
+    expect(suffix).toBeVisible();
+
+    const input = canvas.getByRole('textbox');
+    await userEvent.type(input, '45%');
+
+    expect(input).toHaveValue('45');
+
+    await userEvent.click(suffix);
+
+    expect(handleClickoutsideMocked).not.toHaveBeenCalled();
+
+    await userEvent.clear(input);
+    await userEvent.paste('25.5%');
+
+    expect(input).toHaveValue('25.5');
+  },
+};
 
 export const Enter: Story = {
   play: async ({ canvasElement }) => {
@@ -224,5 +255,24 @@ export const ShiftTab: Story = {
     await waitFor(() => {
       expect(handleShiftTabMocked).toHaveBeenCalledTimes(1);
     });
+  },
+};
+
+export const EnterWithInvalidNumber: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await canvas.findByTestId('is-ready-marker');
+
+    const input = canvas.getByRole('textbox');
+    await userEvent.clear(input);
+    await userEvent.type(input, '1,500{enter}');
+    await userEvent.click(
+      canvas.getByTestId('data-field-input-click-outside-div'),
+    );
+
+    expect(handleEnterMocked).not.toHaveBeenCalled();
+    expect(handleClickoutsideMocked).not.toHaveBeenCalled();
+    expect(input).toHaveValue('1,500');
   },
 };

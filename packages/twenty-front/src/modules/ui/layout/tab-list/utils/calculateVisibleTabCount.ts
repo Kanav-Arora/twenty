@@ -1,15 +1,17 @@
 import { TAB_LIST_GAP } from '@/ui/layout/tab-list/constants/TabListGap';
-import { TAB_LIST_LEFT_PADDING } from '@/ui/layout/tab-list/constants/TabListPadding';
+import { TAB_LIST_HORIZONTAL_PADDING } from '@/ui/layout/tab-list/constants/TabListPadding';
 import { type SingleTabProps } from '@/ui/layout/tab-list/types/SingleTabProps';
 import { type TabWidthsById } from '@/ui/layout/tab-list/types/TabWidthsById';
 import { isDefined } from 'twenty-shared/utils';
 
 type CalculateVisibleTabCountParams = {
-  visibleTabs: SingleTabProps[];
+  visibleTabs: Pick<SingleTabProps, 'id'>[];
   tabWidthsById: TabWidthsById;
   containerWidth: number;
   moreButtonWidth: number;
   addButtonWidth?: number;
+  rightPadding?: number;
+  horizontalPadding?: number;
 };
 
 export const calculateVisibleTabCount = ({
@@ -18,34 +20,43 @@ export const calculateVisibleTabCount = ({
   containerWidth,
   moreButtonWidth,
   addButtonWidth = 0,
+  rightPadding = 0,
+  horizontalPadding = TAB_LIST_HORIZONTAL_PADDING,
 }: CalculateVisibleTabCountParams): number => {
-  if (Object.keys(tabWidthsById).length === 0 || containerWidth === 0) {
+  const measuredTabWidths = visibleTabs
+    .map((tab) => tabWidthsById[tab.id])
+    .filter(isDefined);
+
+  if (measuredTabWidths.length === 0 || containerWidth === 0) {
     return visibleTabs.length;
   }
 
+  // A tab added in this render is measured one commit later; standing in the
+  // widest known tab keeps the row from overflowing until its width arrives.
+  const unmeasuredTabWidth = Math.max(...measuredTabWidths);
+
   const availableWidth =
     containerWidth -
-    TAB_LIST_LEFT_PADDING -
+    horizontalPadding -
+    rightPadding -
     (addButtonWidth > 0 ? addButtonWidth + TAB_LIST_GAP : 0);
 
   let totalWidth = 0;
-  for (let i = 0; i < visibleTabs.length; i++) {
-    const tab = visibleTabs[i];
-    const tabWidth = tabWidthsById[tab.id];
+  let visibleTabCountWithMore = 0;
 
-    if (!isDefined(tabWidth)) {
-      return visibleTabs.length;
+  for (const [index, tab] of visibleTabs.entries()) {
+    const tabWidth = tabWidthsById[tab.id] ?? unmeasuredTabWidth;
+
+    totalWidth += index > 0 ? TAB_LIST_GAP + tabWidth : tabWidth;
+
+    if (totalWidth > availableWidth) {
+      return visibleTabCountWithMore;
     }
 
-    const gapsWidth = i > 0 ? TAB_LIST_GAP : 0;
-    const potentialMoreButtonWidth =
-      i < visibleTabs.length - 1 ? moreButtonWidth + TAB_LIST_GAP : 0;
-
-    totalWidth += tabWidth + gapsWidth;
-
-    if (totalWidth + potentialMoreButtonWidth > availableWidth) {
-      return Math.max(1, i);
+    if (totalWidth + TAB_LIST_GAP + moreButtonWidth <= availableWidth) {
+      visibleTabCountWithMore = index + 1;
     }
   }
+
   return visibleTabs.length;
 };

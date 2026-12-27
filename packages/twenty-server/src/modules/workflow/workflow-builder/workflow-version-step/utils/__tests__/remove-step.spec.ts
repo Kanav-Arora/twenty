@@ -1,10 +1,11 @@
-import { TRIGGER_STEP_ID } from 'twenty-shared/workflow';
+// oxlint-disable-next-line typescript/ban-ts-comment
+// @ts-nocheck
+// Disabled type checking due to tsgo performance issue with deep spread operations
+// See: https://github.com/microsoft/typescript-go/issues/2551
+import { TRIGGER_STEP_ID, WorkflowActionType } from 'twenty-shared/workflow';
 
 import { removeStep } from 'src/modules/workflow/workflow-builder/workflow-version-step/utils/remove-step';
-import {
-  type WorkflowAction,
-  WorkflowActionType,
-} from 'src/modules/workflow/workflow-executor/workflow-actions/types/workflow-action.type';
+import { type WorkflowAction } from 'src/modules/workflow/workflow-executor/workflow-actions/types/workflow-action.type';
 import {
   type WorkflowTrigger,
   WorkflowTriggerType,
@@ -27,13 +28,12 @@ describe('removeStep', () => {
     type: WorkflowActionType.CODE,
     settings: {
       input: {
-        serverlessFunctionId: 'test',
-        serverlessFunctionVersion: '1.0.0',
-        serverlessFunctionInput: {},
+        logicFunctionId: 'test',
+        logicFunctionInput: {},
       },
       outputSchema: {},
       errorHandlingOptions: {
-        retryOnFailure: { value: false },
+        retryOnFailure: { value: 0 },
         continueOnFailure: { value: false },
       },
     },
@@ -162,6 +162,243 @@ describe('removeStep', () => {
     expect(result.updatedSteps).toEqual(null);
   });
 
+  it('should replace with EMPTY node when deleting a leaf step on an If branch', () => {
+    const ifElseStep = {
+      id: '2',
+      name: 'If/Else',
+      type: WorkflowActionType.IF_ELSE,
+      settings: {
+        input: {
+          stepFilterGroups: [],
+          stepFilters: [],
+          branches: [
+            {
+              id: 'branch-if',
+              filterGroupId: 'fg-1',
+              nextStepIds: ['3'],
+            },
+            {
+              id: 'branch-else',
+              nextStepIds: ['4'],
+            },
+          ],
+        },
+        outputSchema: {},
+        errorHandlingOptions: {
+          retryOnFailure: { value: 0 },
+          continueOnFailure: { value: false },
+        },
+      },
+      valid: true,
+      nextStepIds: [],
+    } as WorkflowAction;
+
+    const step1 = createMockAction('1', ['2']);
+    const step3 = createMockAction('3');
+    const step4 = createMockAction('4');
+
+    const result = removeStep({
+      existingTrigger: mockTrigger,
+      existingSteps: [step1, ifElseStep, step3, step4],
+      stepIdToDelete: '3',
+      stepToDeleteChildrenIds: [],
+    });
+
+    expect(result.updatedSteps).toHaveLength(4);
+
+    const updatedIfElse = result.updatedSteps?.find(
+      (step) => step.id === '2',
+    ) as WorkflowAction & { type: WorkflowActionType.IF_ELSE };
+
+    const ifBranch = updatedIfElse.settings.input.branches[0];
+
+    expect(ifBranch.nextStepIds).toHaveLength(1);
+
+    const replacementNodeId = ifBranch.nextStepIds[0];
+    const replacementNode = result.updatedSteps?.find(
+      (step) => step.id === replacementNodeId,
+    );
+
+    expect(replacementNode).toBeDefined();
+    expect(replacementNode?.type).toBe(WorkflowActionType.EMPTY);
+    expect(replacementNode?.name).toBe('Add an Action');
+
+    const elseBranch = updatedIfElse.settings.input.branches[1];
+
+    expect(elseBranch.nextStepIds).toEqual(['4']);
+  });
+
+  it('should replace with EMPTY node when deleting a leaf step on an Else branch', () => {
+    const ifElseStep = {
+      id: '2',
+      name: 'If/Else',
+      type: WorkflowActionType.IF_ELSE,
+      settings: {
+        input: {
+          stepFilterGroups: [],
+          stepFilters: [],
+          branches: [
+            {
+              id: 'branch-if',
+              filterGroupId: 'fg-1',
+              nextStepIds: ['3'],
+            },
+            {
+              id: 'branch-else',
+              nextStepIds: ['4'],
+            },
+          ],
+        },
+        outputSchema: {},
+        errorHandlingOptions: {
+          retryOnFailure: { value: 0 },
+          continueOnFailure: { value: false },
+        },
+      },
+      valid: true,
+      nextStepIds: [],
+    } as WorkflowAction;
+
+    const step1 = createMockAction('1', ['2']);
+    const step3 = createMockAction('3');
+    const step4 = createMockAction('4');
+
+    const result = removeStep({
+      existingTrigger: mockTrigger,
+      existingSteps: [step1, ifElseStep, step3, step4],
+      stepIdToDelete: '4',
+      stepToDeleteChildrenIds: [],
+    });
+
+    expect(result.updatedSteps).toHaveLength(4);
+
+    const updatedIfElse = result.updatedSteps?.find(
+      (step) => step.id === '2',
+    ) as WorkflowAction & { type: WorkflowActionType.IF_ELSE };
+
+    const elseBranch = updatedIfElse.settings.input.branches[1];
+
+    expect(elseBranch.nextStepIds).toHaveLength(1);
+
+    const replacementNodeId = elseBranch.nextStepIds[0];
+    const replacementNode = result.updatedSteps?.find(
+      (step) => step.id === replacementNodeId,
+    );
+
+    expect(replacementNode).toBeDefined();
+    expect(replacementNode?.type).toBe(WorkflowActionType.EMPTY);
+
+    const ifBranch = updatedIfElse.settings.input.branches[0];
+
+    expect(ifBranch.nextStepIds).toEqual(['3']);
+  });
+
+  it('should not replace with EMPTY node when deleted step has children that get re-linked', () => {
+    const ifElseStep = {
+      id: '2',
+      name: 'If/Else',
+      type: WorkflowActionType.IF_ELSE,
+      settings: {
+        input: {
+          stepFilterGroups: [],
+          stepFilters: [],
+          branches: [
+            {
+              id: 'branch-if',
+              filterGroupId: 'fg-1',
+              nextStepIds: ['3'],
+            },
+            {
+              id: 'branch-else',
+              nextStepIds: ['5'],
+            },
+          ],
+        },
+        outputSchema: {},
+        errorHandlingOptions: {
+          retryOnFailure: { value: 0 },
+          continueOnFailure: { value: false },
+        },
+      },
+      valid: true,
+      nextStepIds: [],
+    } as WorkflowAction;
+
+    const step1 = createMockAction('1', ['2']);
+    const step3 = createMockAction('3', ['4']);
+    const step4 = createMockAction('4');
+    const step5 = createMockAction('5');
+
+    const result = removeStep({
+      existingTrigger: mockTrigger,
+      existingSteps: [step1, ifElseStep, step3, step4, step5],
+      stepIdToDelete: '3',
+      stepToDeleteChildrenIds: ['4'],
+    });
+
+    const updatedIfElse = result.updatedSteps?.find(
+      (step) => step.id === '2',
+    ) as WorkflowAction & { type: WorkflowActionType.IF_ELSE };
+
+    const ifBranch = updatedIfElse.settings.input.branches[0];
+
+    expect(ifBranch.nextStepIds).toEqual(['4']);
+
+    const hasEmptyNode = result.updatedSteps?.some(
+      (step) => step.type === WorkflowActionType.EMPTY,
+    );
+
+    expect(hasEmptyNode).toBe(false);
+  });
+
+  it('should clear the If/Else own nextStepIds', () => {
+    const ifElseStep = {
+      id: '2',
+      name: 'If/Else',
+      type: WorkflowActionType.IF_ELSE,
+      settings: {
+        input: {
+          stepFilterGroups: [],
+          stepFilters: [],
+          branches: [
+            {
+              id: 'branch-if',
+              filterGroupId: 'fg-1',
+              nextStepIds: ['3'],
+            },
+            {
+              id: 'branch-else',
+              nextStepIds: ['4'],
+            },
+          ],
+        },
+        outputSchema: {},
+        errorHandlingOptions: {
+          retryOnFailure: { value: 0 },
+          continueOnFailure: { value: false },
+        },
+      },
+      valid: true,
+      nextStepIds: ['3', '4'],
+    } as WorkflowAction;
+
+    const step1 = createMockAction('1', ['2']);
+    const step3 = createMockAction('3');
+    const step4 = createMockAction('4');
+
+    const result = removeStep({
+      existingTrigger: mockTrigger,
+      existingSteps: [step1, ifElseStep, step3, step4],
+      stepIdToDelete: '3',
+    });
+
+    const updatedIfElse = result.updatedSteps?.find(
+      (step) => step.id === '2',
+    ) as WorkflowAction;
+
+    expect(updatedIfElse.nextStepIds).toEqual([]);
+  });
+
   it('should handle removing a step that is part of iteratorLoopStepIds', () => {
     const step1 = createMockAction('1', ['2']);
     const iteratorStep = {
@@ -176,7 +413,7 @@ describe('removeStep', () => {
         },
         outputSchema: {},
         errorHandlingOptions: {
-          retryOnFailure: { value: false },
+          retryOnFailure: { value: 0 },
           continueOnFailure: { value: false },
         },
       },

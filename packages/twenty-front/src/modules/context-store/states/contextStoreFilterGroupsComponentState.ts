@@ -1,11 +1,7 @@
-import { ContextStoreComponentInstanceContext } from '@/context-store/states/contexts/ContextStoreComponentInstanceContext';
-import { type RecordFilterGroup } from '@/object-record/record-filter-group/types/RecordFilterGroup';
-import { createComponentState } from '@/ui/utilities/state/component-state/utils/createComponentState';
+import { createContextStoreComponentState } from '@/context-store/utils/createContextStoreComponentState';
 
-export const contextStoreFilterGroupsComponentState = createComponentState<
-  RecordFilterGroup[]
->({
-  key: 'contextStoreFilterGroupsComponentState',
-  defaultValue: [],
-  componentInstanceContext: ContextStoreComponentInstanceContext,
-});
+export const contextStoreFilterGroupsComponentState =
+  createContextStoreComponentState({
+    key: 'contextStoreFilterGroupsComponentState',
+    fieldName: 'filterGroups',
+  });

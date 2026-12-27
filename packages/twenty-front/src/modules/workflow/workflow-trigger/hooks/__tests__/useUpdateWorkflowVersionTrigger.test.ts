@@ -1,28 +1,45 @@
 import { type WorkflowTrigger } from '@/workflow/types/Workflow';
+import { WorkflowVisualizerComponentInstanceContext } from '@/workflow/workflow-diagram/states/contexts/WorkflowVisualizerComponentInstanceContext';
 import { useUpdateWorkflowVersionTrigger } from '@/workflow/workflow-trigger/hooks/useUpdateWorkflowVersionTrigger';
 import { act, renderHook } from '@testing-library/react';
+import { createElement, type ReactNode } from 'react';
+import { TRIGGER_STEP_ID } from 'twenty-shared/workflow';
 
-const mockUpdateOneRecord = jest.fn();
-const mockGetUpdatableWorkflowVersion = jest.fn();
-const mockComputeStepOutputSchema = jest.fn();
+const mockMutate = jest.fn();
+const mockMarkStepForRecomputation = jest.fn();
 
-jest.mock('@/object-record/hooks/useUpdateOneRecord', () => ({
-  useUpdateOneRecord: jest.fn(() => ({
-    updateOneRecord: mockUpdateOneRecord,
+jest.mock('@/object-metadata/hooks/useApolloCoreClient', () => ({
+  useApolloCoreClient: () => ({ cache: {} }),
+}));
+
+jest.mock(
+  '@/object-core/workflows/versions/utils/invalidateCoreWorkflowVersions',
+  () => ({ invalidateCoreWorkflowVersions: jest.fn() }),
+);
+
+const mockEnqueueToast = jest.fn();
+
+jest.mock('twenty-ui/components/feedback', () => ({
+  ...jest.requireActual('twenty-ui/components/feedback'),
+  useToast: () => ({ enqueueToast: mockEnqueueToast }),
+}));
+
+jest.mock('@/workflow/workflow-variables/hooks/useStepsOutputSchema', () => ({
+  useStepsOutputSchema: jest.fn(() => ({
+    markStepForRecomputation: mockMarkStepForRecomputation,
   })),
 }));
 
-jest.mock('@/workflow/hooks/useGetUpdatableWorkflowVersionOrThrow', () => ({
-  useGetUpdatableWorkflowVersionOrThrow: jest.fn(() => ({
-    getUpdatableWorkflowVersion: mockGetUpdatableWorkflowVersion,
-  })),
+jest.mock('@apollo/client/react', () => ({
+  useMutation: () => [mockMutate],
 }));
 
-jest.mock('@/workflow/hooks/useComputeStepOutputSchema', () => ({
-  useComputeStepOutputSchema: jest.fn(() => ({
-    computeStepOutputSchema: mockComputeStepOutputSchema,
-  })),
-}));
+const Wrapper = ({ children }: { children: ReactNode }) =>
+  createElement(
+    WorkflowVisualizerComponentInstanceContext.Provider,
+    { value: { instanceId: 'workflow-visualizer-test' } },
+    children,
+  );
 
 describe('useUpdateWorkflowVersionTrigger', () => {
   const trigger: WorkflowTrigger = {
@@ -37,53 +54,89 @@ describe('useUpdateWorkflowVersionTrigger', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-  });
-
-  it('updates the trigger with computed output schema', async () => {
-    mockGetUpdatableWorkflowVersion.mockResolvedValue('version-id');
-    mockComputeStepOutputSchema.mockResolvedValue({
-      data: { computeStepOutputSchema: { field1: 'string' } },
-    });
-
-    const { result } = renderHook(() => useUpdateWorkflowVersionTrigger());
-
-    await act(async () => {
-      await result.current.updateTrigger(trigger);
-    });
-
-    expect(mockGetUpdatableWorkflowVersion).toHaveBeenCalled();
-    expect(mockComputeStepOutputSchema).toHaveBeenCalledWith({
-      step: trigger,
-      workflowVersionId: 'version-id',
-    });
-    expect(mockUpdateOneRecord).toHaveBeenCalledWith({
-      idToUpdate: 'version-id',
-      updateOneRecordInput: {
-        trigger: {
-          ...trigger,
-          settings: { ...trigger.settings, outputSchema: { field1: 'string' } },
-        },
-      },
+    mockMutate.mockResolvedValue({
+      data: { updateWorkflowVersionTrigger: { trigger } },
     });
   });
 
-  it('skips output schema computation when disabled', async () => {
-    mockGetUpdatableWorkflowVersion.mockResolvedValue('version-id');
-
-    const { result } = renderHook(() => useUpdateWorkflowVersionTrigger());
+  it('updates the trigger via the dedicated mutation and marks it for recomputation', async () => {
+    const { result } = renderHook(() => useUpdateWorkflowVersionTrigger(), {
+      wrapper: Wrapper,
+    });
 
     await act(async () => {
-      await result.current.updateTrigger(trigger, {
-        computeOutputSchema: false,
+      await result.current.updateWorkflowVersionTrigger({
+        workflowVersionId: 'version-id',
+        trigger,
       });
     });
 
-    expect(mockComputeStepOutputSchema).not.toHaveBeenCalled();
-    expect(mockUpdateOneRecord).toHaveBeenCalledWith({
-      idToUpdate: 'version-id',
-      updateOneRecordInput: {
-        trigger,
-      },
+    expect(mockMutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        variables: {
+          input: {
+            coreWorkflowVersionId: 'version-id',
+            trigger,
+          },
+        },
+      }),
+    );
+    expect(mockMarkStepForRecomputation).toHaveBeenCalledWith({
+      stepId: TRIGGER_STEP_ID,
+      workflowVersionId: 'version-id',
     });
+  });
+
+  it('marks for recomputation for all trigger types', async () => {
+    const testTriggers: WorkflowTrigger[] = [
+      {
+        name: 'DATABASE_EVENT Trigger',
+        type: 'DATABASE_EVENT',
+        settings: { eventName: 'company.created', outputSchema: {} },
+        nextStepIds: [],
+      },
+      {
+        name: 'MANUAL Trigger',
+        type: 'MANUAL',
+        settings: { outputSchema: {} },
+        nextStepIds: [],
+      },
+      {
+        name: 'CRON Trigger',
+        type: 'CRON',
+        settings: { type: 'CUSTOM', pattern: '0 0 * * *', outputSchema: {} },
+        nextStepIds: [],
+      },
+      {
+        name: 'WEBHOOK Trigger',
+        type: 'WEBHOOK',
+        settings: {
+          httpMethod: 'GET',
+          authentication: null,
+          outputSchema: {},
+        },
+        nextStepIds: [],
+      },
+    ];
+
+    for (const testTrigger of testTriggers) {
+      mockMarkStepForRecomputation.mockClear();
+
+      const { result } = renderHook(() => useUpdateWorkflowVersionTrigger(), {
+        wrapper: Wrapper,
+      });
+
+      await act(async () => {
+        await result.current.updateWorkflowVersionTrigger({
+          workflowVersionId: 'version-id',
+          trigger: testTrigger,
+        });
+      });
+
+      expect(mockMarkStepForRecomputation).toHaveBeenCalledWith({
+        stepId: TRIGGER_STEP_ID,
+        workflowVersionId: 'version-id',
+      });
+    }
   });
 });

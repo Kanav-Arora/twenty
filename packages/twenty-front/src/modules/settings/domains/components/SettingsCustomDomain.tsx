@@ -1,108 +1,117 @@
 /* @license Enterprise */
 import { currentWorkspaceState } from '@/auth/states/currentWorkspaceState';
-import { TextInput } from '@/ui/input/components/TextInput';
-import styled from '@emotion/styled';
-import { useLingui } from '@lingui/react/macro';
-import { Controller, useFormContext } from 'react-hook-form';
-import { useRecoilValue } from 'recoil';
-import { H2Title, IconReload, IconTrash } from 'twenty-ui/display';
-import { Button, ButtonGroup } from 'twenty-ui/input';
-import { Section } from 'twenty-ui/layout';
-import { SettingsDomainRecords } from '@/settings/domains/components/SettingsDomainRecords';
+import { SaveAndCancelButtons } from '@/settings/components/SaveAndCancelButtons/SaveAndCancelButtons';
+import { SettingsPageContainer } from '@/settings/components/SettingsPageContainer';
 import { CheckCustomDomainValidRecordsEffect } from '@/settings/domains/components/CheckCustomDomainValidRecordsEffect';
-import { useCheckCustomDomainValidRecords } from '@/settings/domains/hooks/useCheckCustomDomainValidRecords';
+import { SettingsDomainRecords } from '@/settings/domains/components/SettingsDomainRecords';
+import { useSettingsCustomDomain } from '@/settings/domains/hooks/useSettingsCustomDomain';
 import { customDomainRecordsState } from '@/settings/domains/states/customDomainRecordsState';
+import { TextInput } from '@/ui/input/components/TextInput';
+import { SettingsPageLayout } from '@/settings/components/layout/SettingsPageLayout';
+import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
+import { Trans, useLingui } from '@lingui/react/macro';
+import { styled } from '@linaria/react';
+import { SettingsPath } from 'twenty-shared/types';
+import { getSettingsPath } from 'twenty-shared/utils';
+import { Section } from 'twenty-ui/components/layout';
+import { IconReload, IconTrash } from 'twenty-ui/icon';
+import { Button } from 'twenty-ui/primitives/input';
+import { themeCssVariables } from 'twenty-ui/theme';
+import { useNavigateSettings } from '~/hooks/useNavigateSettings';
+import { useCheckCustomDomainValidRecords } from '@/settings/domains/hooks/useCheckCustomDomainValidRecords';
+import { SETTINGS_GENERAL_PAGE } from '@/settings/workspace/constants/SettingsGeneralPage';
 
 const StyledDomainFormWrapper = styled.div`
   display: flex;
-  gap: ${({ theme }) => theme.spacing(2)};
+  gap: ${themeCssVariables.spacing[2]};
 `;
 
-const StyledButtonGroup = styled(ButtonGroup)`
-  & > :not(:first-of-type) > button {
-    border-left: none;
-  }
-`;
-
-const StyledButton = styled(Button)`
+const StyledButtonsContainer = styled.div`
   align-self: flex-start;
-`;
-
-const StyledRecordsWrapper = styled.div`
-  margin-top: ${({ theme }) => theme.spacing(2)};
-
-  & > :not(:first-of-type) {
-    margin-top: ${({ theme }) => theme.spacing(4)};
-  }
+  display: flex;
+  gap: ${themeCssVariables.spacing[2]};
 `;
 
 export const SettingsCustomDomain = () => {
-  const { customDomainRecords, isLoading } = useRecoilValue(
-    customDomainRecordsState,
-  );
-
+  const navigate = useNavigateSettings();
+  const { t } = useLingui();
+  const currentWorkspace = useAtomStateValue(currentWorkspaceState);
+  const { customDomainRecords, isLoading: isRecordsLoading } =
+    useAtomStateValue(customDomainRecordsState);
   const { checkCustomDomainRecords } = useCheckCustomDomainValidRecords();
 
-  const currentWorkspace = useRecoilValue(currentWorkspaceState);
-
-  const { t } = useLingui();
-
-  const { control, setValue, trigger } = useFormContext<{
-    customDomain: string;
-  }>();
-
-  const deleteCustomDomain = () => {
-    setValue('customDomain', '');
-    trigger();
-  };
+  const {
+    customDomain,
+    error,
+    isSubmitting,
+    isSaveDisabled,
+    handleChange,
+    handleDelete,
+    handleSave,
+  } = useSettingsCustomDomain();
 
   return (
-    <Section>
-      <H2Title
-        title={t`Custom Domain`}
-        description={t`Set the name of your custom domain and configure your DNS records.`}
-      />
-      <CheckCustomDomainValidRecordsEffect />
-      <StyledDomainFormWrapper>
-        <Controller
-          name="customDomain"
-          control={control}
-          render={({ field: { onChange, value }, fieldState: { error } }) => (
+    <SettingsPageLayout
+      title={t`Custom Domain`}
+      links={[
+        {
+          children: <Trans>Workspace</Trans>,
+          href: getSettingsPath(SettingsPath.General),
+        },
+        {
+          children: t(SETTINGS_GENERAL_PAGE.label),
+          href: getSettingsPath(SettingsPath.General),
+        },
+        { children: <Trans>Custom Domain</Trans> },
+      ]}
+      actionButton={
+        <SaveAndCancelButtons
+          onCancel={() => navigate(SettingsPath.General)}
+          isSaveDisabled={isSaveDisabled}
+          isLoading={isSubmitting}
+          onSave={handleSave}
+        />
+      }
+    >
+      <SettingsPageContainer>
+        <Section.Root>
+          <Section.Header
+            title={t`Custom Domain`}
+            description={t`Set the name of your custom domain and configure your DNS records.`}
+          />
+          <CheckCustomDomainValidRecordsEffect />
+          <StyledDomainFormWrapper>
             <TextInput
-              value={value}
+              value={customDomain}
               type="text"
-              onChange={onChange}
+              onChange={handleChange}
               placeholder="crm.yourdomain.com"
-              error={error?.message}
+              error={error}
               fullWidth
             />
-          )}
-        />
-        {currentWorkspace?.customDomain && (
-          <StyledButtonGroup>
-            <StyledButton
-              isLoading={isLoading}
-              Icon={IconReload}
-              title={t`Reload`}
-              variant="primary"
-              onClick={checkCustomDomainRecords}
-              type="button"
-            />
-            <StyledButton
-              Icon={IconTrash}
-              variant="primary"
-              onClick={deleteCustomDomain}
-            />
-          </StyledButtonGroup>
+            {currentWorkspace?.customDomain && (
+              <StyledButtonsContainer>
+                <Button
+                  loading={isRecordsLoading}
+                  startIcon={<IconReload />}
+                  onClick={() => checkCustomDomainRecords()}
+                  type="button"
+                  variant="outline"
+                >{t`Reload`}</Button>
+                <Button
+                  startIcon={<IconTrash />}
+                  aria-label={t`Delete`}
+                  onClick={handleDelete}
+                  variant="outline"
+                />
+              </StyledButtonsContainer>
+            )}
+          </StyledDomainFormWrapper>
+        </Section.Root>
+        {currentWorkspace?.customDomain && customDomainRecords && (
+          <SettingsDomainRecords records={customDomainRecords.records} />
         )}
-      </StyledDomainFormWrapper>
-      {currentWorkspace?.customDomain && (
-        <StyledRecordsWrapper>
-          {customDomainRecords && (
-            <SettingsDomainRecords records={customDomainRecords.records} />
-          )}
-        </StyledRecordsWrapper>
-      )}
-    </Section>
+      </SettingsPageContainer>
+    </SettingsPageLayout>
   );
 };

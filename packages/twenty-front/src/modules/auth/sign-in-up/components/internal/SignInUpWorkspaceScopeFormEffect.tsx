@@ -1,96 +1,53 @@
-import { useSSO } from '@/auth/sign-in-up/hooks/useSSO';
 import { useSignInUp } from '@/auth/sign-in-up/hooks/useSignInUp';
 import { useSignInUpForm } from '@/auth/sign-in-up/hooks/useSignInUpForm';
 import {
   SignInUpStep,
   signInUpStepState,
 } from '@/auth/states/signInUpStepState';
-import { isRequestingCaptchaTokenState } from '@/captcha/states/isRequestingCaptchaTokenState';
-import { captchaState } from '@/client-config/states/captchaState';
 import { workspaceAuthProvidersState } from '@/workspace/states/workspaceAuthProvidersState';
-import { useEffect, useState } from 'react';
-import { useRecoilValue, useSetRecoilState } from 'recoil';
+import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
+import { useSetAtomState } from '@/ui/utilities/state/jotai/hooks/useSetAtomState';
+import { useEffect } from 'react';
 import { isDefined } from 'twenty-shared/utils';
 
 const searchParams = new URLSearchParams(window.location.search);
 const email = searchParams.get('email');
 
-enum LoadingStatus {
-  Loading = 'loading',
-  RequestingCaptchaToken = 'requestingCaptchaToken',
-  Done = 'done',
-}
-
 export const SignInUpWorkspaceScopeFormEffect = () => {
-  const workspaceAuthProviders = useRecoilValue(workspaceAuthProvidersState);
-
-  const isRequestingCaptchaToken = useRecoilValue(
-    isRequestingCaptchaTokenState,
-  );
-
-  const captcha = useRecoilValue(captchaState);
-
-  const [loadingStatus, setLoadingStatus] = useState<LoadingStatus>(
-    LoadingStatus.Loading,
-  );
+  const workspaceAuthProviders = useAtomStateValue(workspaceAuthProvidersState);
 
   const { form } = useSignInUpForm();
-  const { redirectToSSOLoginPage } = useSSO();
 
   const { signInUpStep, continueWithEmail, continueWithCredentials } =
     useSignInUp(form);
 
-  const setSignInUpStep = useSetRecoilState(signInUpStepState);
+  const setSignInUpStep = useSetAtomState(signInUpStepState);
 
   useEffect(() => {
     if (!workspaceAuthProviders) {
       return;
     }
 
-    const hasOnlySSOProvidersEnabled =
+    const hasOnlySsoProvidersEnabled =
       !workspaceAuthProviders.google &&
       !workspaceAuthProviders.microsoft &&
       !workspaceAuthProviders.password;
 
-    if (hasOnlySSOProvidersEnabled && workspaceAuthProviders.sso.length > 1) {
-      return setSignInUpStep(SignInUpStep.SSOIdentityProviderSelection);
+    if (hasOnlySsoProvidersEnabled && workspaceAuthProviders.sso.length > 1) {
+      return setSignInUpStep(SignInUpStep.SsoIdentityProviderSelection);
     }
-
-    if (hasOnlySSOProvidersEnabled && workspaceAuthProviders.sso.length === 1) {
-      redirectToSSOLoginPage(workspaceAuthProviders.sso[0].id);
-    }
-  }, [redirectToSSOLoginPage, setSignInUpStep, workspaceAuthProviders]);
+  }, [setSignInUpStep, workspaceAuthProviders]);
 
   useEffect(() => {
-    if (loadingStatus === LoadingStatus.Done) {
+    if (!workspaceAuthProviders) {
       return;
     }
-
-    if (!isDefined(captcha?.provider)) {
-      setLoadingStatus(LoadingStatus.Done);
-      return;
-    }
-
-    if (isRequestingCaptchaToken) {
-      setLoadingStatus(LoadingStatus.RequestingCaptchaToken);
-    }
-
-    if (
-      !isRequestingCaptchaToken &&
-      loadingStatus === LoadingStatus.RequestingCaptchaToken
-    ) {
-      setLoadingStatus(LoadingStatus.Done);
-    }
-  }, [captcha?.provider, isRequestingCaptchaToken, loadingStatus]);
-
-  useEffect(() => {
-    if (!workspaceAuthProviders) return;
 
     if (
       signInUpStep === SignInUpStep.Init &&
       !workspaceAuthProviders.google &&
       !workspaceAuthProviders.microsoft &&
-      !workspaceAuthProviders.sso
+      workspaceAuthProviders.sso.length === 0
     ) {
       continueWithEmail();
       return;
@@ -100,8 +57,7 @@ export const SignInUpWorkspaceScopeFormEffect = () => {
       signInUpStep !== SignInUpStep.Password &&
       signInUpStep !== SignInUpStep.Email &&
       isDefined(email) &&
-      workspaceAuthProviders.password &&
-      loadingStatus === LoadingStatus.Done
+      workspaceAuthProviders.password
     ) {
       continueWithCredentials();
     }
@@ -110,7 +66,6 @@ export const SignInUpWorkspaceScopeFormEffect = () => {
     workspaceAuthProviders,
     continueWithEmail,
     continueWithCredentials,
-    loadingStatus,
   ]);
 
   return <></>;

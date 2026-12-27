@@ -1,76 +1,87 @@
-import { type DataSource } from 'typeorm';
+import uniqBy from 'lodash.uniqby';
+import { type QueryRunner } from 'typeorm';
 
-import { AgentChatMessageRole } from 'src/engine/metadata-modules/agent/agent-chat-message.entity';
-import { USER_WORKSPACE_DATA_SEED_IDS } from 'src/engine/workspace-manager/dev-seeder/core/utils/seed-user-workspaces.util';
+import { InboxMessageRole } from 'src/engine/metadata-modules/ai/ai-history/enums/inbox-message-role.enum';
+import {
+  INBOX_THREAD_DATA_SEED_IDS,
+  APPLE_INBOX_CONVERSATION_SEEDS,
+} from 'src/engine/workspace-manager/dev-seeder/core/constants/inbox-seeds.constant';
 import {
   SEED_APPLE_WORKSPACE_ID,
   SEED_YCOMBINATOR_WORKSPACE_ID,
-} from 'src/engine/workspace-manager/dev-seeder/core/utils/seed-workspaces.util';
+} from 'src/engine/workspace-manager/dev-seeder/core/constants/seeder-workspaces.constant';
+import { COMPANY_DATA_SEED_IDS } from 'src/engine/workspace-manager/dev-seeder/data/constants/company-data-seeds.constant';
+import { WORKSPACE_MEMBER_DATA_SEED_IDS } from 'src/engine/workspace-manager/dev-seeder/data/constants/workspace-member-data-seeds.constant';
 
-const agentChatThreadTableName = 'agentChatThread';
-const agentChatMessageTableName = 'agentChatMessage';
-const agentChatMessagePartTableName = 'agentChatMessagePart';
+type SeedAgentsQueryRunner = {
+  manager: Pick<QueryRunner['manager'], 'createQueryBuilder'>;
+};
+
+const inboxThreadTableName = 'inboxThread';
+const agentTurnTableName = 'agentTurn';
+const inboxMessageTableName = 'inboxMessage';
+const inboxMessagePartTableName = 'inboxMessagePart';
 
 export const AGENT_DATA_SEED_IDS = {
   APPLE_DEFAULT_AGENT: '20202020-0000-4000-8000-000000000001',
   YCOMBINATOR_DEFAULT_AGENT: '20202020-0000-4000-8000-000000000002',
 };
 
-export const AGENT_CHAT_THREAD_DATA_SEED_IDS = {
-  APPLE_DEFAULT_THREAD: '20202020-0000-4000-8000-000000000011',
-  YCOMBINATOR_DEFAULT_THREAD: '20202020-0000-4000-8000-000000000012',
-};
-
-export const AGENT_CHAT_MESSAGE_DATA_SEED_IDS = {
+export const INBOX_MESSAGE_DATA_SEED_IDS = {
   APPLE_MESSAGE_1: '20202020-0000-4000-8000-000000000021',
   APPLE_MESSAGE_2: '20202020-0000-4000-8000-000000000022',
-  APPLE_MESSAGE_3: '20202020-0000-4000-8000-000000000023',
-  APPLE_MESSAGE_4: '20202020-0000-4000-8000-000000000024',
   YCOMBINATOR_MESSAGE_1: '20202020-0000-4000-8000-000000000031',
   YCOMBINATOR_MESSAGE_2: '20202020-0000-4000-8000-000000000032',
   YCOMBINATOR_MESSAGE_3: '20202020-0000-4000-8000-000000000033',
   YCOMBINATOR_MESSAGE_4: '20202020-0000-4000-8000-000000000034',
 };
 
-export const AGENT_CHAT_MESSAGE_PART_DATA_SEED_IDS = {
+export const INBOX_MESSAGE_PART_DATA_SEED_IDS = {
   APPLE_MESSAGE_1_PART_1: '20202020-0000-4000-8000-000000000041',
   APPLE_MESSAGE_2_PART_1: '20202020-0000-4000-8000-000000000042',
-  APPLE_MESSAGE_3_PART_1: '20202020-0000-4000-8000-000000000043',
-  APPLE_MESSAGE_4_PART_1: '20202020-0000-4000-8000-000000000044',
   YCOMBINATOR_MESSAGE_1_PART_1: '20202020-0000-4000-8000-000000000051',
   YCOMBINATOR_MESSAGE_2_PART_1: '20202020-0000-4000-8000-000000000052',
   YCOMBINATOR_MESSAGE_3_PART_1: '20202020-0000-4000-8000-000000000053',
   YCOMBINATOR_MESSAGE_4_PART_1: '20202020-0000-4000-8000-000000000054',
 };
 
-const seedChatThreads = async (
-  dataSource: DataSource,
-  schemaName: string,
-  workspaceId: string,
-) => {
+type SeedChatThreadsArgs = {
+  queryRunner: SeedAgentsQueryRunner;
+  schemaName: string;
+  workspaceId: string;
+};
+
+const seedChatThreads = async ({
+  queryRunner,
+  schemaName,
+  workspaceId,
+}: SeedChatThreadsArgs) => {
   let threadId: string;
-  let userWorkspaceId: string;
 
   if (workspaceId === SEED_APPLE_WORKSPACE_ID) {
-    threadId = AGENT_CHAT_THREAD_DATA_SEED_IDS.APPLE_DEFAULT_THREAD;
-    userWorkspaceId = USER_WORKSPACE_DATA_SEED_IDS.TIM;
+    threadId = INBOX_THREAD_DATA_SEED_IDS.APPLE_DEFAULT_THREAD;
   } else if (workspaceId === SEED_YCOMBINATOR_WORKSPACE_ID) {
-    threadId = AGENT_CHAT_THREAD_DATA_SEED_IDS.YCOMBINATOR_DEFAULT_THREAD;
-    userWorkspaceId = USER_WORKSPACE_DATA_SEED_IDS.TIM_ACME;
+    threadId = INBOX_THREAD_DATA_SEED_IDS.YCOMBINATOR_DEFAULT_THREAD;
   } else {
     throw new Error(
       `Unsupported workspace ID for agent chat thread seeding: ${workspaceId}`,
     );
   }
 
+  const workspaceMemberId = WORKSPACE_MEMBER_DATA_SEED_IDS.TIM;
   const now = new Date();
+  const title =
+    workspaceId === SEED_APPLE_WORKSPACE_ID
+      ? 'Explore your workspace'
+      : 'Portfolio performance';
 
-  await dataSource
+  await queryRunner.manager
     .createQueryBuilder()
     .insert()
-    .into(`${schemaName}.${agentChatThreadTableName}`, [
+    .into(`${schemaName}.${inboxThreadTableName}`, [
       'id',
-      'userWorkspaceId',
+      'workspaceMemberId',
+      'title',
       'createdAt',
       'updatedAt',
     ])
@@ -78,28 +89,87 @@ const seedChatThreads = async (
     .values([
       {
         id: threadId,
-        userWorkspaceId,
+        workspaceMemberId,
+        title,
         createdAt: now,
         updatedAt: now,
       },
     ])
     .execute();
 
+  await queryRunner.manager
+    .createQueryBuilder()
+    .update(`${schemaName}.${inboxThreadTableName}`)
+    .set({ title })
+    .where('id = :threadId', { threadId })
+    .andWhere('title IS NULL')
+    .execute();
+
+  if (workspaceId === SEED_APPLE_WORKSPACE_ID) {
+    await queryRunner.manager
+      .createQueryBuilder()
+      .insert()
+      .into(`${schemaName}.${inboxThreadTableName}`, [
+        'id',
+        'workspaceMemberId',
+        'title',
+        'createdAt',
+        'updatedAt',
+      ])
+      .orIgnore()
+      .values(
+        [
+          {
+            id: INBOX_THREAD_DATA_SEED_IDS.APPLE_IMPORT_THREAD,
+            title: 'Prepare a company import',
+          },
+          {
+            id: INBOX_THREAD_DATA_SEED_IDS.APPLE_FOLLOW_UP_THREAD,
+            title: 'Plan customer follow-ups',
+          },
+        ].map((thread) => ({
+          id: thread.id,
+          workspaceMemberId,
+          title: thread.title,
+          createdAt: now,
+          updatedAt: now,
+        })),
+      )
+      .execute();
+  }
+
   return threadId;
 };
 
-const seedChatMessages = async (
-  dataSource: DataSource,
-  schemaName: string,
-  workspaceId: string,
-  threadId: string,
-) => {
+type SeedChatMessagesArgs = {
+  queryRunner: SeedAgentsQueryRunner;
+  schemaName: string;
+  workspaceId: string;
+  threadId: string;
+  chatReferenceIds: ChatReferenceIds;
+};
+
+export type ChatReferenceIds = {
+  applicationId: string;
+  objectMetadataId: string;
+  roleId: string;
+  viewId: string;
+};
+
+const seedChatMessages = async ({
+  queryRunner,
+  schemaName,
+  workspaceId,
+  threadId,
+  chatReferenceIds,
+}: SeedChatMessagesArgs) => {
   let messageIds: string[];
   let partIds: string[];
   let messages: Array<{
     id: string;
     threadId: string;
-    role: AgentChatMessageRole;
+    turnId: string;
+    role: InboxMessageRole;
     createdAt: Date;
   }>;
   let messageParts: Array<{
@@ -116,41 +186,28 @@ const seedChatMessages = async (
 
   if (workspaceId === SEED_APPLE_WORKSPACE_ID) {
     messageIds = [
-      AGENT_CHAT_MESSAGE_DATA_SEED_IDS.APPLE_MESSAGE_1,
-      AGENT_CHAT_MESSAGE_DATA_SEED_IDS.APPLE_MESSAGE_2,
-      AGENT_CHAT_MESSAGE_DATA_SEED_IDS.APPLE_MESSAGE_3,
-      AGENT_CHAT_MESSAGE_DATA_SEED_IDS.APPLE_MESSAGE_4,
+      INBOX_MESSAGE_DATA_SEED_IDS.APPLE_MESSAGE_1,
+      INBOX_MESSAGE_DATA_SEED_IDS.APPLE_MESSAGE_2,
     ];
     partIds = [
-      AGENT_CHAT_MESSAGE_PART_DATA_SEED_IDS.APPLE_MESSAGE_1_PART_1,
-      AGENT_CHAT_MESSAGE_PART_DATA_SEED_IDS.APPLE_MESSAGE_2_PART_1,
-      AGENT_CHAT_MESSAGE_PART_DATA_SEED_IDS.APPLE_MESSAGE_3_PART_1,
-      AGENT_CHAT_MESSAGE_PART_DATA_SEED_IDS.APPLE_MESSAGE_4_PART_1,
+      INBOX_MESSAGE_PART_DATA_SEED_IDS.APPLE_MESSAGE_1_PART_1,
+      INBOX_MESSAGE_PART_DATA_SEED_IDS.APPLE_MESSAGE_2_PART_1,
     ];
+    const turnIds = ['20202020-0000-4000-8000-000000000061'];
     messages = [
       {
         id: messageIds[0],
         threadId,
-        role: AgentChatMessageRole.USER,
+        turnId: turnIds[0],
+        role: InboxMessageRole.USER,
         createdAt: new Date(baseTime.getTime()),
       },
       {
         id: messageIds[1],
         threadId,
-        role: AgentChatMessageRole.ASSISTANT,
+        turnId: turnIds[0],
+        role: InboxMessageRole.ASSISTANT,
         createdAt: new Date(baseTime.getTime() + 5 * 60 * 1000),
-      },
-      {
-        id: messageIds[2],
-        threadId,
-        role: AgentChatMessageRole.USER,
-        createdAt: new Date(baseTime.getTime() + 10 * 60 * 1000),
-      },
-      {
-        id: messageIds[3],
-        threadId,
-        role: AgentChatMessageRole.ASSISTANT,
-        createdAt: new Date(baseTime.getTime() + 15 * 60 * 1000),
       },
     ];
     messageParts = [
@@ -160,7 +217,7 @@ const seedChatMessages = async (
         orderIndex: 0,
         type: 'text',
         textContent:
-          'Hello! Can you help me understand our current product roadmap and key metrics?',
+          'Can you show me examples of everything I can open from AI chat?',
         createdAt: new Date(baseTime.getTime()),
       },
       {
@@ -168,65 +225,54 @@ const seedChatMessages = async (
         messageId: messageIds[1],
         orderIndex: 0,
         type: 'text',
-        textContent:
-          "Hello! I'd be happy to help you understand Apple's product roadmap and metrics. Based on your workspace data, I can see you have various projects and initiatives tracked. What specific aspect would you like to explore - product development timelines, user engagement metrics, or revenue targets?",
+        textContent: `Here are linked examples: [[record:company:${COMPANY_DATA_SEED_IDS.ID_1}:Google]] is one record. Browse [[records:${chatReferenceIds.objectMetadataId}:Company records]], open the specific [[view:${chatReferenceIds.viewId}:All Companies]] view, configure the [[object:company:Companies]] data model, inspect [[field:company:domainName:Domain name]], review [[role:${chatReferenceIds.roleId}:Admin]], or manage [[app:${chatReferenceIds.applicationId}:Twenty]].`,
         createdAt: new Date(baseTime.getTime() + 5 * 60 * 1000),
-      },
-      {
-        id: partIds[2],
-        messageId: messageIds[2],
-        orderIndex: 0,
-        type: 'text',
-        textContent:
-          "I'd like to focus on our user engagement metrics and how they're trending over the last quarter.",
-        createdAt: new Date(baseTime.getTime() + 10 * 60 * 1000),
-      },
-      {
-        id: partIds[3],
-        messageId: messageIds[3],
-        orderIndex: 0,
-        type: 'text',
-        textContent:
-          'Great! Looking at your user engagement data, I can see several key trends from the last quarter. Your active user base has grown by 15%, with particularly strong engagement in the mobile app. Daily active users are averaging 2.3 million, and session duration has increased by 8%. Would you like me to dive deeper into any specific engagement metrics or create a detailed report?',
-        createdAt: new Date(baseTime.getTime() + 15 * 60 * 1000),
       },
     ];
   } else if (workspaceId === SEED_YCOMBINATOR_WORKSPACE_ID) {
     messageIds = [
-      AGENT_CHAT_MESSAGE_DATA_SEED_IDS.YCOMBINATOR_MESSAGE_1,
-      AGENT_CHAT_MESSAGE_DATA_SEED_IDS.YCOMBINATOR_MESSAGE_2,
-      AGENT_CHAT_MESSAGE_DATA_SEED_IDS.YCOMBINATOR_MESSAGE_3,
-      AGENT_CHAT_MESSAGE_DATA_SEED_IDS.YCOMBINATOR_MESSAGE_4,
+      INBOX_MESSAGE_DATA_SEED_IDS.YCOMBINATOR_MESSAGE_1,
+      INBOX_MESSAGE_DATA_SEED_IDS.YCOMBINATOR_MESSAGE_2,
+      INBOX_MESSAGE_DATA_SEED_IDS.YCOMBINATOR_MESSAGE_3,
+      INBOX_MESSAGE_DATA_SEED_IDS.YCOMBINATOR_MESSAGE_4,
     ];
     partIds = [
-      AGENT_CHAT_MESSAGE_PART_DATA_SEED_IDS.YCOMBINATOR_MESSAGE_1_PART_1,
-      AGENT_CHAT_MESSAGE_PART_DATA_SEED_IDS.YCOMBINATOR_MESSAGE_2_PART_1,
-      AGENT_CHAT_MESSAGE_PART_DATA_SEED_IDS.YCOMBINATOR_MESSAGE_3_PART_1,
-      AGENT_CHAT_MESSAGE_PART_DATA_SEED_IDS.YCOMBINATOR_MESSAGE_4_PART_1,
+      INBOX_MESSAGE_PART_DATA_SEED_IDS.YCOMBINATOR_MESSAGE_1_PART_1,
+      INBOX_MESSAGE_PART_DATA_SEED_IDS.YCOMBINATOR_MESSAGE_2_PART_1,
+      INBOX_MESSAGE_PART_DATA_SEED_IDS.YCOMBINATOR_MESSAGE_3_PART_1,
+      INBOX_MESSAGE_PART_DATA_SEED_IDS.YCOMBINATOR_MESSAGE_4_PART_1,
+    ];
+    const turnIds = [
+      '20202020-0000-4000-8000-000000000071',
+      '20202020-0000-4000-8000-000000000072',
     ];
     messages = [
       {
         id: messageIds[0],
         threadId,
-        role: AgentChatMessageRole.USER,
+        turnId: turnIds[0],
+        role: InboxMessageRole.USER,
         createdAt: new Date(baseTime.getTime()),
       },
       {
         id: messageIds[1],
         threadId,
-        role: AgentChatMessageRole.ASSISTANT,
+        turnId: turnIds[0],
+        role: InboxMessageRole.ASSISTANT,
         createdAt: new Date(baseTime.getTime() + 3 * 60 * 1000),
       },
       {
         id: messageIds[2],
         threadId,
-        role: AgentChatMessageRole.USER,
+        turnId: turnIds[1],
+        role: InboxMessageRole.USER,
         createdAt: new Date(baseTime.getTime() + 8 * 60 * 1000),
       },
       {
         id: messageIds[3],
         threadId,
-        role: AgentChatMessageRole.ASSISTANT,
+        turnId: turnIds[1],
+        role: InboxMessageRole.ASSISTANT,
         createdAt: new Date(baseTime.getTime() + 12 * 60 * 1000),
       },
     ];
@@ -274,12 +320,64 @@ const seedChatMessages = async (
     );
   }
 
-  await dataSource
+  if (workspaceId === SEED_APPLE_WORKSPACE_ID) {
+    let seedId = 100;
+
+    for (const conversation of APPLE_INBOX_CONVERSATION_SEEDS) {
+      for (const exchange of conversation.exchanges) {
+        const turnId = `20202020-0000-4000-8000-${String(seedId++).padStart(12, '0')}`;
+
+        for (const [index, textContent] of exchange.entries()) {
+          const messageId = `20202020-0000-4000-8000-${String(seedId++).padStart(12, '0')}`;
+          const partId = `20202020-0000-4000-8000-${String(seedId++).padStart(12, '0')}`;
+          const createdAt = new Date(baseTime.getTime() + seedId * 60 * 1000);
+
+          messages.push({
+            id: messageId,
+            threadId: conversation.threadId,
+            turnId,
+            role:
+              index === 0 ? InboxMessageRole.USER : InboxMessageRole.ASSISTANT,
+            createdAt,
+          });
+          messageParts.push({
+            id: partId,
+            messageId,
+            orderIndex: 0,
+            type: 'text',
+            textContent,
+            createdAt,
+          });
+        }
+      }
+    }
+  }
+
+  const turns = uniqBy(messages, 'turnId').map((message) => ({
+    id: message.turnId,
+    threadId: message.threadId,
+    createdAt: message.createdAt,
+  }));
+
+  await queryRunner.manager
     .createQueryBuilder()
     .insert()
-    .into(`${schemaName}.${agentChatMessageTableName}`, [
+    .into(`${schemaName}.${agentTurnTableName}`, [
       'id',
       'threadId',
+      'createdAt',
+    ])
+    .orIgnore()
+    .values(turns)
+    .execute();
+
+  await queryRunner.manager
+    .createQueryBuilder()
+    .insert()
+    .into(`${schemaName}.${inboxMessageTableName}`, [
+      'id',
+      'threadId',
+      'turnId',
       'role',
       'createdAt',
     ])
@@ -287,10 +385,10 @@ const seedChatMessages = async (
     .values(messages)
     .execute();
 
-  await dataSource
+  await queryRunner.manager
     .createQueryBuilder()
     .insert()
-    .into(`${schemaName}.${agentChatMessagePartTableName}`, [
+    .into(`${schemaName}.${inboxMessagePartTableName}`, [
       'id',
       'messageId',
       'orderIndex',
@@ -303,12 +401,30 @@ const seedChatMessages = async (
     .execute();
 };
 
-export const seedAgents = async (
-  dataSource: DataSource,
-  schemaName: string,
-  workspaceId: string,
-) => {
-  const threadId = await seedChatThreads(dataSource, schemaName, workspaceId);
+type SeedAgentsArgs = {
+  queryRunner: SeedAgentsQueryRunner;
+  schemaName: string;
+  workspaceId: string;
+  chatReferenceIds: ChatReferenceIds;
+};
 
-  await seedChatMessages(dataSource, schemaName, workspaceId, threadId);
+export const seedAgents = async ({
+  queryRunner,
+  schemaName,
+  workspaceId,
+  chatReferenceIds,
+}: SeedAgentsArgs) => {
+  const threadId = await seedChatThreads({
+    queryRunner,
+    schemaName,
+    workspaceId,
+  });
+
+  await seedChatMessages({
+    queryRunner,
+    schemaName,
+    workspaceId,
+    threadId,
+    chatReferenceIds,
+  });
 };

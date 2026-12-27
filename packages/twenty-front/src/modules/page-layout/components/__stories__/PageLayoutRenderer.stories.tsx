@@ -1,36 +1,43 @@
-import {
-  type ApolloClient,
-  type NormalizedCacheObject,
-  useApolloClient,
-} from '@apollo/client';
+import { type ApolloClient } from '@apollo/client';
+import { useApolloClient } from '@apollo/client/react';
 import { type MockedResponse } from '@apollo/client/testing';
-import type { Meta, StoryObj } from '@storybook/react';
-import { expect, within } from '@storybook/test';
+import type { Meta, StoryObj } from '@storybook/react-vite';
 import { MemoryRouter } from 'react-router-dom';
+import { expect, within } from 'storybook/test';
 
-import { FIND_ONE_PAGE_LAYOUT } from '@/dashboards/graphql/queries/findOnePageLayout';
 import { ApolloCoreClientContext } from '@/object-metadata/contexts/ApolloCoreClientContext';
-import { CoreObjectNameSingular } from '@/object-metadata/types/CoreObjectNameSingular';
+import { StandardObjectNameSingular } from 'twenty-shared/types';
+import { generateGroupByAggregateQuery } from '@/object-record/record-aggregate/utils/generateGroupByAggregateQuery';
 import { PageLayoutRenderer } from '@/page-layout/components/PageLayoutRenderer';
-import { generateGroupByQuery } from '@/page-layout/widgets/graph/utils/generateGroupByQuery';
+import { isDashboardInEditModeComponentState } from '@/page-layout/states/isDashboardInEditModeComponentState';
 import { LayoutRenderingProvider } from '@/ui/layout/contexts/LayoutRenderingContext';
-import {
-  GraphOrderBy,
-  GraphType,
-  WidgetType,
-} from '~/generated-metadata/graphql';
+import { jotaiStore } from '@/ui/utilities/state/jotai/jotaiStore';
 import {
   AggregateOperations,
   AxisNameDisplay,
   type BarChartConfiguration,
+  BarChartLayout,
+  FindOneFrontComponentDocument,
+  FindOnePageLayoutDocument,
+  GraphOrderBy,
+  PageLayoutTabLayoutMode,
   PageLayoutType,
   type PageLayoutWidget,
-} from '~/generated/graphql';
+  WidgetConfigurationType,
+  WidgetType,
+} from '~/generated-metadata/graphql';
 import { getJestMetadataAndApolloMocksWrapper } from '~/testing/jest/getJestMetadataAndApolloMocksWrapper';
+import {
+  createTestWidget,
+  TEST_STANDALONE_RICH_TEXT_CONFIGURATION,
+} from '~/testing/mock-data/widget-configurations';
 import { getMockFieldMetadataItemOrThrow } from '~/testing/utils/getMockFieldMetadataItemOrThrow';
 import { getMockObjectMetadataItemOrThrow } from '~/testing/utils/getMockObjectMetadataItemOrThrow';
 
 const mockPersonObjectMetadataItem = getMockObjectMetadataItemOrThrow('person');
+const mockDashboardObjectMetadataItem =
+  getMockObjectMetadataItemOrThrow('dashboard');
+
 const idField = getMockFieldMetadataItemOrThrow({
   objectMetadataItem: mockPersonObjectMetadataItem,
   fieldName: 'id',
@@ -48,7 +55,6 @@ const validatePageLayoutContent = async (canvasElement: HTMLElement) => {
   const canvas = within(canvasElement);
 
   await expect(await canvas.findByText('Revenue')).toBeVisible();
-  await expect(await canvas.findByText('Goal Progress')).toBeVisible();
   await expect(await canvas.findByText('Revenue Sources')).toBeVisible();
   await expect(await canvas.findByText('Quarterly Comparison')).toBeVisible();
 };
@@ -58,13 +64,14 @@ const mixedGraphsPageLayoutMocks = {
   id: 'mixed-graphs-layout',
   name: 'Mixed Graph Dashboard',
   type: PageLayoutType.DASHBOARD,
-  objectMetadataId: mockPersonObjectMetadataItem.id,
+  objectMetadataId: mockDashboardObjectMetadataItem.id,
   createdAt: '2024-01-01T00:00:00Z',
   updatedAt: '2024-01-01T00:00:00Z',
   deletedAt: null,
   tabs: [
     {
       __typename: 'PageLayoutTab',
+      isActive: true,
       id: 'mixed-tab',
       title: 'Mixed Graphs',
       position: 0,
@@ -75,62 +82,47 @@ const mixedGraphsPageLayoutMocks = {
       widgets: [
         {
           __typename: 'PageLayoutWidget',
+          applicationId: '',
+          universalIdentifier: 'universal-identifier-mock',
+          isSystemSideEffect: false,
+          isActive: true,
           id: 'number-widget',
           pageLayoutTabId: 'mixed-tab',
           type: WidgetType.GRAPH,
           title: 'Revenue',
           objectMetadataId: mockPersonObjectMetadataItem.id,
-          gridPosition: {
-            __typename: 'GridPosition',
+          position: {
+            layoutMode: PageLayoutTabLayoutMode.GRID,
+            __typename: 'PageLayoutWidgetGridPosition',
             row: 0,
             column: 0,
             rowSpan: 2,
             columnSpan: 3,
           },
           configuration: {
-            __typename: 'NumberChartConfiguration',
-            graphType: GraphType.NUMBER,
+            __typename: 'AggregateChartConfiguration',
+            configurationType: WidgetConfigurationType.AGGREGATE_CHART,
             aggregateOperation: AggregateOperations.COUNT,
             aggregateFieldMetadataId: idField.id,
           },
           createdAt: '2024-01-01T00:00:00Z',
           updatedAt: '2024-01-01T00:00:00Z',
           deletedAt: null,
-        } as PageLayoutWidget,
+        } satisfies PageLayoutWidget,
         {
+          isSystemSideEffect: false,
+          universalIdentifier: 'universal-identifier-mock',
           __typename: 'PageLayoutWidget',
-          id: 'gauge-widget',
-          pageLayoutTabId: 'mixed-tab',
-          type: WidgetType.GRAPH,
-          title: 'Goal Progress',
-          objectMetadataId: mockPersonObjectMetadataItem.id,
-          gridPosition: {
-            __typename: 'GridPosition',
-            row: 0,
-            column: 3,
-            rowSpan: 4,
-            columnSpan: 3,
-          },
-          configuration: {
-            __typename: 'GaugeChartConfiguration',
-            graphType: GraphType.GAUGE,
-            aggregateOperation: AggregateOperations.COUNT,
-            aggregateFieldMetadataId: idField.id,
-            displayDataLabel: false,
-          },
-          createdAt: '2024-01-01T00:00:00Z',
-          updatedAt: '2024-01-01T00:00:00Z',
-          deletedAt: null,
-        } as PageLayoutWidget,
-        {
-          __typename: 'PageLayoutWidget',
+          applicationId: '',
+          isActive: true,
           id: 'pie-widget',
           pageLayoutTabId: 'mixed-tab',
           type: WidgetType.GRAPH,
           title: 'Revenue Sources',
           objectMetadataId: mockPersonObjectMetadataItem.id,
-          gridPosition: {
-            __typename: 'GridPosition',
+          position: {
+            layoutMode: PageLayoutTabLayoutMode.GRID,
+            __typename: 'PageLayoutWidgetGridPosition',
             row: 0,
             column: 6,
             rowSpan: 4,
@@ -138,7 +130,7 @@ const mixedGraphsPageLayoutMocks = {
           },
           configuration: {
             __typename: 'PieChartConfiguration',
-            graphType: GraphType.PIE,
+            configurationType: WidgetConfigurationType.PIE_CHART,
             aggregateOperation: AggregateOperations.COUNT,
             aggregateFieldMetadataId: idField.id,
             groupByFieldMetadataId: createdAtField.id,
@@ -147,16 +139,21 @@ const mixedGraphsPageLayoutMocks = {
           createdAt: '2024-01-01T00:00:00Z',
           updatedAt: '2024-01-01T00:00:00Z',
           deletedAt: null,
-        } as PageLayoutWidget,
+        } satisfies PageLayoutWidget,
         {
+          isSystemSideEffect: false,
+          universalIdentifier: 'universal-identifier-mock',
           __typename: 'PageLayoutWidget',
+          applicationId: '',
+          isActive: true,
           id: 'bar-widget',
           pageLayoutTabId: 'mixed-tab',
           type: WidgetType.GRAPH,
           title: 'Quarterly Comparison',
           objectMetadataId: mockPersonObjectMetadataItem.id,
-          gridPosition: {
-            __typename: 'GridPosition',
+          position: {
+            layoutMode: PageLayoutTabLayoutMode.GRID,
+            __typename: 'PageLayoutWidgetGridPosition',
             row: 2,
             column: 0,
             rowSpan: 4,
@@ -164,7 +161,8 @@ const mixedGraphsPageLayoutMocks = {
           },
           configuration: {
             __typename: 'BarChartConfiguration',
-            graphType: GraphType.VERTICAL_BAR,
+            configurationType: WidgetConfigurationType.BAR_CHART,
+            layout: BarChartLayout.VERTICAL,
             aggregateOperation: AggregateOperations.COUNT,
             aggregateFieldMetadataId: nameField.id,
             primaryAxisGroupByFieldMetadataId: createdAtField.id,
@@ -181,25 +179,72 @@ const mixedGraphsPageLayoutMocks = {
   ],
 };
 
-const barChartGroupByQuery = generateGroupByQuery({
+const FRONT_COMPONENT_ID = 'forecast-front-component';
+
+const notesWidget = createTestWidget({
+  id: 'notes-widget',
+  title: 'Notes',
+  type: WidgetType.STANDALONE_RICH_TEXT,
+  objectMetadataId: null,
+  configuration: TEST_STANDALONE_RICH_TEXT_CONFIGURATION,
+});
+
+const forecastWidget = createTestWidget({
+  id: 'forecast-widget',
+  title: 'Sales forecast',
+  type: WidgetType.FRONT_COMPONENT,
+  objectMetadataId: null,
+  configuration: {
+    __typename: 'FrontComponentConfiguration',
+    configurationType: WidgetConfigurationType.FRONT_COMPONENT,
+    frontComponentId: FRONT_COMPONENT_ID,
+  },
+});
+
+const scrollingDashboard = {
+  ...mixedGraphsPageLayoutMocks,
+  id: 'scrolling-dashboard',
+  tabs: mixedGraphsPageLayoutMocks.tabs.map((tab) => ({
+    ...tab,
+    id: 'scrolling-tab',
+    pageLayoutId: 'scrolling-dashboard',
+    widgets: [...tab.widgets, notesWidget, forecastWidget].map(
+      (widget, index) => ({
+        ...widget,
+        id: `scrolling-${widget.id}`,
+        pageLayoutTabId: 'scrolling-tab',
+        position: {
+          ...widget.position,
+          column: 0,
+          columnSpan: 12,
+          row: index * 12,
+          rowSpan: 12,
+        },
+      }),
+    ),
+  })),
+};
+
+const barChartGroupByQuery = generateGroupByAggregateQuery({
   objectMetadataItem: mockPersonObjectMetadataItem,
-  aggregateOperations: ['totalCount'],
+  aggregateOperationGqlFields: ['totalCount'],
 });
 
 const graphqlMocks: MockedResponse[] = [
   {
     request: {
-      query: FIND_ONE_PAGE_LAYOUT,
-      variables: {
-        id: 'mixed-graphs-layout',
-      },
+      query: FindOneFrontComponentDocument,
+      variables: { id: FRONT_COMPONENT_ID },
     },
-    result: {
-      data: {
-        getPageLayout: mixedGraphsPageLayoutMocks,
-      },
-    },
+    delay: Infinity,
   },
+  ...[mixedGraphsPageLayoutMocks, scrollingDashboard].map((pageLayout) => ({
+    request: {
+      query: FindOnePageLayoutDocument,
+      variables: { id: pageLayout.id },
+    },
+    result: { data: { getPageLayout: pageLayout } },
+  })),
   {
     request: {
       query: barChartGroupByQuery,
@@ -251,7 +296,7 @@ const CoreClientProviderWrapper = ({
 }: {
   children: React.ReactNode;
 }) => {
-  const apolloClient = useApolloClient() as ApolloClient<NormalizedCacheObject>;
+  const apolloClient = useApolloClient() as ApolloClient;
 
   return (
     <ApolloCoreClientContext.Provider value={apolloClient}>
@@ -268,17 +313,17 @@ const meta: Meta<typeof PageLayoutRenderer> = {
   title: 'Modules/PageLayout/PageLayoutRenderer',
   component: PageLayoutRenderer,
   decorators: [
-    (Story) => (
+    (Story, { args }) => (
       <MemoryRouter>
         <JestMetadataAndApolloMocksWrapper>
           <CoreClientProviderWrapper>
             <LayoutRenderingProvider
               value={{
-                isInRightDrawer: false,
                 layoutType: PageLayoutType.DASHBOARD,
                 targetRecordIdentifier: {
-                  targetObjectNameSingular: CoreObjectNameSingular.Dashboard,
-                  id: mixedGraphsPageLayoutMocks.id,
+                  targetObjectNameSingular:
+                    StandardObjectNameSingular.Dashboard,
+                  id: args.pageLayoutId,
                 },
               }}
             >
@@ -302,23 +347,84 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const DesktopView: Story = {
-  parameters: {
-    viewport: {
-      defaultViewport: 'desktop1',
-    },
-  },
   play: async ({ canvasElement }) => {
     await validatePageLayoutContent(canvasElement);
   },
+  globals: { viewport: { value: 'desktop1' } },
 };
 
 export const MobileView: Story = {
-  parameters: {
-    viewport: {
-      defaultViewport: 'mobile1',
-    },
-  },
   play: async ({ canvasElement }) => {
     await validatePageLayoutContent(canvasElement);
+  },
+  globals: { viewport: { value: 'mobile1' } },
+};
+
+const scrollingDashboardStory: Story = {
+  args: { pageLayoutId: scrollingDashboard.id },
+  render: (args) => (
+    <div style={{ height: 320 }}>
+      <PageLayoutRenderer {...args} />
+    </div>
+  ),
+};
+
+export const ScrollAndPrint: Story = {
+  ...scrollingDashboardStory,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const firstChart = await canvas.findByText('Revenue');
+    const scrollWrapper = firstChart.closest('.page-layout-scroll-wrapper');
+
+    if (!scrollWrapper) {
+      throw new Error('Dashboard scroll wrapper not found');
+    }
+
+    await expect(
+      canvas.queryByText('Quarterly Comparison'),
+    ).not.toBeInTheDocument();
+    await expect(canvas.queryByText('Sales forecast')).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByTestId('scrolling-notes-widget'),
+    ).not.toBeInTheDocument();
+    scrollWrapper.scrollTop = scrollWrapper.scrollHeight;
+    await expect(await canvas.findByText('Sales forecast')).toBeVisible();
+    await expect(canvas.getByText('Revenue')).toBe(firstChart);
+    await expect(canvas.queryByText('Revenue Sources')).not.toBeInTheDocument();
+
+    window.dispatchEvent(new Event('beforeprint'));
+    await expect(
+      canvas.getByTestId('scrolling-notes-widget'),
+    ).toBeInTheDocument();
+    await expect(canvas.getByText('Revenue Sources')).toBeInTheDocument();
+    await expect(canvas.getByText('Quarterly Comparison')).toBeInTheDocument();
+  },
+};
+
+export const EditOffscreenWidgets: Story = {
+  ...scrollingDashboardStory,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText('Revenue');
+    await expect(canvas.queryByText('Sales forecast')).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByText('Quarterly Comparison'),
+    ).not.toBeInTheDocument();
+
+    const editMode = isDashboardInEditModeComponentState.atomFamily({
+      instanceId: scrollingDashboard.id,
+    });
+
+    try {
+      jotaiStore.set(editMode, true);
+      await expect(
+        await canvas.findByText('Quarterly Comparison'),
+      ).toBeInTheDocument();
+      await expect(
+        await canvas.findByText('Sales forecast'),
+      ).toBeInTheDocument();
+    } finally {
+      jotaiStore.set(editMode, false);
+    }
   },
 };

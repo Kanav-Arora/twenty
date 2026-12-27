@@ -1,50 +1,42 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
-import { FeatureFlagModule } from 'src/engine/core-modules/feature-flag/feature-flag.module';
+import { CoreEntityCacheModule } from 'src/engine/core-entity-cache/core-entity-cache.module';
+import { ApplicationModule } from 'src/engine/core-modules/application/application.module';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
-import { AgentModule } from 'src/engine/metadata-modules/agent/agent.module';
-import { DataSourceModule } from 'src/engine/metadata-modules/data-source/data-source.module';
-import { FieldMetadataEntity } from 'src/engine/metadata-modules/field-metadata/field-metadata.entity';
-import { ObjectMetadataModule } from 'src/engine/metadata-modules/object-metadata/object-metadata.module';
-import { PermissionsModule } from 'src/engine/metadata-modules/permissions/permissions.module';
-import { RoleTargetsEntity } from 'src/engine/metadata-modules/role/role-targets.entity';
+import { InboxChannelModule } from 'src/engine/metadata-modules/inbox-channel/inbox-channel.module';
+import { AiAgentModule } from 'src/engine/metadata-modules/ai/ai-agent/ai-agent.module';
 import { RoleEntity } from 'src/engine/metadata-modules/role/role.entity';
 import { RoleModule } from 'src/engine/metadata-modules/role/role.module';
-import { UserRoleModule } from 'src/engine/metadata-modules/user-role/user-role.module';
-import { WorkspaceMigrationModule } from 'src/engine/metadata-modules/workspace-migration/workspace-migration.module';
+import { RoleAssignmentModule } from 'src/engine/permissions/role-assignment/role-assignment.module';
+import { provideWorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/provide-workspace-scoped-repository';
+import { WorkspaceCacheModule } from 'src/engine/workspace-cache/workspace-cache.module';
 import { WorkspaceDataSourceModule } from 'src/engine/workspace-datasource/workspace-datasource.module';
-import { DevSeederModule } from 'src/engine/workspace-manager/dev-seeder/dev-seeder.module';
-import { WorkspaceHealthModule } from 'src/engine/workspace-manager/workspace-health/workspace-health.module';
-import { WorkspaceMigrationV2Module } from 'src/engine/workspace-manager/workspace-migration-v2/workspace-migration-v2.module';
-import { WorkspaceSyncMetadataModule } from 'src/engine/workspace-manager/workspace-sync-metadata/workspace-sync-metadata.module';
+import { PreCreatedWorkspaceService } from 'src/engine/workspace-manager/pre-created-workspace/services/pre-created-workspace.service';
+import { TwentyStandardApplicationModule } from 'src/engine/workspace-manager/twenty-standard-application/twenty-standard-application.module';
 
 import { WorkspaceManagerService } from './workspace-manager.service';
 
 @Module({
   imports: [
     WorkspaceDataSourceModule,
-    WorkspaceMigrationModule,
-    WorkspaceMigrationV2Module,
-    ObjectMetadataModule,
-    DevSeederModule,
-    DataSourceModule,
-    WorkspaceSyncMetadataModule,
-    WorkspaceHealthModule,
-    FeatureFlagModule,
-    PermissionsModule,
-    AgentModule,
+    InboxChannelModule,
+    AiAgentModule,
+    TwentyStandardApplicationModule,
     TypeOrmModule.forFeature([UserWorkspaceEntity, WorkspaceEntity]),
     RoleModule,
-    UserRoleModule,
-    TypeOrmModule.forFeature([
-      FieldMetadataEntity,
-      RoleTargetsEntity,
-      RoleEntity,
-    ]),
+    RoleAssignmentModule,
+    ApplicationModule,
+    TypeOrmModule.forFeature([RoleEntity]),
+    CoreEntityCacheModule,
+    WorkspaceCacheModule,
   ],
   exports: [WorkspaceManagerService],
-  providers: [WorkspaceManagerService],
+  providers: [
+    WorkspaceManagerService,
+    PreCreatedWorkspaceService,
+    provideWorkspaceScopedRepository(RoleEntity),
+  ],
 })
 export class WorkspaceManagerModule {}

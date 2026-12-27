@@ -1,5 +1,5 @@
 import { type WorkflowStep } from '@/workflow/types/Workflow';
-import { getPreviousSteps } from '../getWorkflowPreviousSteps';
+import { getPreviousSteps } from '@/workflow/workflow-steps/utils/getWorkflowPreviousSteps';
 
 describe('getWorkflowPreviousSteps', () => {
   describe('using a simple workflow', () => {
@@ -12,13 +12,12 @@ describe('getWorkflowPreviousSteps', () => {
         nextStepIds: ['step2', 'step3'],
         settings: {
           input: {
-            serverlessFunctionId: 'func1',
-            serverlessFunctionVersion: '1.0.0',
-            serverlessFunctionInput: {},
+            logicFunctionId: 'func1',
+            logicFunctionInput: {},
           },
           outputSchema: {},
           errorHandlingOptions: {
-            retryOnFailure: { value: true },
+            retryOnFailure: { value: 3 },
             continueOnFailure: { value: true },
           },
         },
@@ -31,13 +30,12 @@ describe('getWorkflowPreviousSteps', () => {
         nextStepIds: ['step4'],
         settings: {
           input: {
-            serverlessFunctionId: 'func2',
-            serverlessFunctionVersion: '1.0.0',
-            serverlessFunctionInput: {},
+            logicFunctionId: 'func2',
+            logicFunctionInput: {},
           },
           outputSchema: {},
           errorHandlingOptions: {
-            retryOnFailure: { value: true },
+            retryOnFailure: { value: 3 },
             continueOnFailure: { value: true },
           },
         },
@@ -50,13 +48,12 @@ describe('getWorkflowPreviousSteps', () => {
         nextStepIds: ['step4'],
         settings: {
           input: {
-            serverlessFunctionId: 'func3',
-            serverlessFunctionVersion: '1.0.0',
-            serverlessFunctionInput: {},
+            logicFunctionId: 'func3',
+            logicFunctionInput: {},
           },
           outputSchema: {},
           errorHandlingOptions: {
-            retryOnFailure: { value: true },
+            retryOnFailure: { value: 3 },
             continueOnFailure: { value: true },
           },
         },
@@ -69,13 +66,12 @@ describe('getWorkflowPreviousSteps', () => {
         nextStepIds: [],
         settings: {
           input: {
-            serverlessFunctionId: 'func4',
-            serverlessFunctionVersion: '1.0.0',
-            serverlessFunctionInput: {},
+            logicFunctionId: 'func4',
+            logicFunctionInput: {},
           },
           outputSchema: {},
           errorHandlingOptions: {
-            retryOnFailure: { value: true },
+            retryOnFailure: { value: 3 },
             continueOnFailure: { value: true },
           },
         },

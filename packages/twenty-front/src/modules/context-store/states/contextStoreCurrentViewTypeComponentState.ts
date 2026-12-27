@@ -1,10 +1,7 @@
-import { ContextStoreComponentInstanceContext } from '@/context-store/states/contexts/ContextStoreComponentInstanceContext';
-import { type ContextStoreViewType } from '@/context-store/types/ContextStoreViewType';
-import { createComponentState } from '@/ui/utilities/state/component-state/utils/createComponentState';
+import { createContextStoreComponentState } from '@/context-store/utils/createContextStoreComponentState';
 
 export const contextStoreCurrentViewTypeComponentState =
-  createComponentState<ContextStoreViewType | null>({
+  createContextStoreComponentState({
     key: 'contextStoreCurrentViewTypeComponentState',
-    defaultValue: null,
-    componentInstanceContext: ContextStoreComponentInstanceContext,
+    fieldName: 'currentViewType',
   });

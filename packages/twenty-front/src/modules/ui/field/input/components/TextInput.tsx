@@ -1,24 +1,40 @@
-import styled from '@emotion/styled';
+import { styled } from '@linaria/react';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 
-import { LightCopyIconButton } from '@/object-record/record-field/ui/components/LightCopyIconButton';
-import { useRegisterInputEvents } from '@/object-record/record-field/ui/meta-types/input/hooks/useRegisterInputEvents';
-import { TEXT_INPUT_STYLE } from 'twenty-ui/theme';
+import { LightCopyIconButton } from '@/ui/input/components/LightCopyIconButton';
+import { useRegisterInputEvents } from '@/ui/input/hooks/useRegisterInputEvents';
+import { themeCssVariables } from 'twenty-ui/theme';
 
 export const StyledTextInput = styled.input`
+  background-color: transparent;
+  border: none;
+  color: ${themeCssVariables.font.color.primary};
+  font-family: ${themeCssVariables.font.family};
+  font-size: inherit;
+  font-weight: inherit;
   margin: 0;
-  ${TEXT_INPUT_STYLE}
+  outline: none;
+  padding: ${themeCssVariables.spacing[0]} ${themeCssVariables.spacing[2]};
+
+  &::placeholder,
+  &::-webkit-input-placeholder {
+    color: ${themeCssVariables.font.color.light};
+    font-family: ${themeCssVariables.font.family};
+    font-weight: ${themeCssVariables.font.weight.medium};
+  }
+
   width: 100%;
 
   &:disabled {
-    color: ${({ theme }) => theme.font.color.tertiary};
+    color: ${themeCssVariables.font.color.tertiary};
   }
 `;
 
-type TextInputProps = {
+export type TextInputProps = {
   instanceId: string;
   placeholder?: string;
   autoFocus?: boolean;
+  selectOnFocus?: boolean;
   value: string;
   onEnter?: (newText: string) => void;
   onEscape?: (newText: string) => void;
@@ -29,6 +45,8 @@ type TextInputProps = {
   copyButton?: boolean;
   shouldTrim?: boolean;
   disabled?: boolean;
+  className?: string;
+  'aria-label'?: string;
 };
 
 const getValue = (value: string, shouldTrim: boolean) => {
@@ -43,6 +61,7 @@ export const TextInput = ({
   instanceId,
   placeholder,
   autoFocus,
+  selectOnFocus = false,
   value,
   onEnter,
   onEscape,
@@ -53,6 +72,8 @@ export const TextInput = ({
   copyButton = true,
   shouldTrim = true,
   disabled,
+  className,
+  'aria-label': ariaLabel,
 }: TextInputProps) => {
   const [internalText, setInternalText] = useState(value);
 
@@ -88,8 +109,13 @@ export const TextInput = ({
         placeholder={placeholder}
         onChange={handleChange}
         autoFocus={autoFocus}
+        onFocus={
+          selectOnFocus ? (event) => event.currentTarget.select() : undefined
+        }
         value={internalText}
         disabled={disabled}
+        className={className}
+        aria-label={ariaLabel}
       />
       {copyButton && (
         <div ref={copyRef}>

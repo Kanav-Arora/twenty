@@ -1,13 +1,13 @@
 import { type EachTestingContext } from 'twenty-shared/testing';
 
-import { computeMetadataNameFromLabel } from 'src/engine/metadata-modules/utils/compute-metadata-name-from-label.util';
+import { computeMetadataNameFromLabelOrThrow } from 'src/engine/metadata-modules/utils/compute-metadata-name-from-label-or-throw.util';
 import {
   InvalidMetadataException,
   InvalidMetadataExceptionCode,
 } from 'src/engine/metadata-modules/utils/exceptions/invalid-metadata.exception';
 
 type ComputeMetadataNameFromLabelTestCase = EachTestingContext<{
-  input: string;
+  input: string | undefined;
   expected?: string;
   expectToThrow?: {
     error: InvalidMetadataException;
@@ -65,13 +65,62 @@ describe('computeMetadataNameFromLabel', () => {
         expected: 'mixedCase',
       },
     },
+    {
+      title: 'should add "Custom" suffix to reserved keywords',
+      context: {
+        input: 'Plan',
+        expected: 'planCustom',
+      },
+    },
+    {
+      title: 'should add "Custom" suffix to plural reserved keywords',
+      context: {
+        input: 'Events',
+        expected: 'eventsCustom',
+      },
+    },
+    {
+      title: 'should add "Custom" suffix to core object names',
+      context: {
+        input: 'User',
+        expected: 'userCustom',
+      },
+    },
+    {
+      title: 'should add "Custom" suffix to nested relation keywords',
+      context: {
+        input: 'Connect',
+        expected: 'connectCustom',
+      },
+    },
+    {
+      title: 'should reserve the nested relation create keyword',
+      context: {
+        input: 'Create',
+        expected: 'createCustom',
+      },
+    },
+    {
+      title: 'should reserve the nested relation disconnect keyword',
+      context: {
+        input: 'Disconnect',
+        expected: 'disconnectCustom',
+      },
+    },
+    {
+      title: 'should not modify non-reserved keywords',
+      context: {
+        input: 'Customer',
+        expected: 'customer',
+      },
+    },
   ];
 
   const failingTestCases: ComputeMetadataNameFromLabelTestCase[] = [
     {
       title: 'should throw when label is undefined',
       context: {
-        input: undefined as unknown as string,
+        input: undefined,
         expectToThrow: {
           error: new InvalidMetadataException(
             'Label is required',
@@ -96,7 +145,7 @@ describe('computeMetadataNameFromLabel', () => {
 
   describe('successful cases', () => {
     it.each(successfulTestCases)('$title', ({ context }) => {
-      const result = computeMetadataNameFromLabel(context.input);
+      const result = computeMetadataNameFromLabelOrThrow(context.input);
 
       expect(result).toBe(context.expected);
     });
@@ -104,7 +153,7 @@ describe('computeMetadataNameFromLabel', () => {
 
   describe('failing cases', () => {
     it.each(failingTestCases)('$title', ({ context }) => {
-      expect(() => computeMetadataNameFromLabel(context.input)).toThrow(
+      expect(() => computeMetadataNameFromLabelOrThrow(context.input)).toThrow(
         context.expectToThrow?.error,
       );
     });

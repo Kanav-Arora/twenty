@@ -1,7 +1,9 @@
-import styled from '@emotion/styled';
+import { styled } from '@linaria/react';
+import { themeCssVariables } from 'twenty-ui/theme';
 
 const StyledTableHeaderText = styled.div`
-  padding-bottom: ${({ theme }) => theme.spacing(0.5)};
+  min-width: 0;
+  padding-bottom: ${themeCssVariables.spacing['0.5']};
 `;
 
 export { StyledTableHeaderText as TableHeaderText };

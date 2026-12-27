@@ -1,61 +1,46 @@
-import {
-  DragDropContext,
-  type DragStart,
-  type DropResult,
-} from '@hello-pangea/dnd';
+import { useStore } from 'jotai';
 import { type ReactNode } from 'react';
-import { useRecoilCallback } from 'recoil';
 
+import { RecordDragDropContextProvider } from '@/object-record/record-drag/components/RecordDragDropContextProvider';
+import { useProcessRecordWithoutGroupDrop } from '@/object-record/record-drag/hooks/useProcessRecordWithoutGroupDrop';
+import { useTriggerTableWithoutGroupDragAndDropOptimisticUpdate } from '@/object-record/record-drag/hooks/useTriggerTableWithoutGroupDragAndDropOptimisticUpdate';
 import { useRecordTableContextOrThrow } from '@/object-record/record-table/contexts/RecordTableContext';
-import { useRecoilComponentCallbackState } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentCallbackState';
-import { getSnapshotValue } from '@/ui/utilities/state/utils/getSnapshotValue';
+import { RecordTableRowDragOverlayContent } from '@/object-record/record-table/record-table-row/components/RecordTableRowDragOverlayContent';
+import { totalNumberOfRowsComponentState } from '@/object-record/record-table/virtualization/states/totalNumberOfRowsComponentState';
+import { useAtomComponentStateCallbackState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateCallbackState';
 
-import { useEndRecordDrag } from '@/object-record/record-drag/shared/hooks/useEndRecordDrag';
-import { useStartRecordDrag } from '@/object-record/record-drag/shared/hooks/useStartRecordDrag';
-import { useRecordTableWithoutGroupDragOperations } from '@/object-record/record-drag/table/hooks/useRecordTableWithoutGroupDragOperations';
-import { selectedRowIdsComponentSelector } from '../../states/selectors/selectedRowIdsComponentSelector';
+type RecordTableBodyNoRecordGroupDragDropContextProviderProps = {
+  children: ReactNode;
+};
 
 export const RecordTableBodyNoRecordGroupDragDropContextProvider = ({
   children,
-}: {
-  children: ReactNode;
-}) => {
+}: RecordTableBodyNoRecordGroupDragDropContextProviderProps) => {
   const { recordTableId } = useRecordTableContextOrThrow();
 
-  const selectedRowIdsSelector = useRecoilComponentCallbackState(
-    selectedRowIdsComponentSelector,
+  const totalNumberOfRows = useAtomComponentStateCallbackState(
+    totalNumberOfRowsComponentState,
     recordTableId,
   );
 
-  const { startDrag } = useStartRecordDrag('table', recordTableId);
-  const { endDrag } = useEndRecordDrag('table', recordTableId);
-  const { processDragOperationWithoutGroup } =
-    useRecordTableWithoutGroupDragOperations();
+  const store = useStore();
 
-  const handleDragStart = useRecoilCallback(
-    ({ snapshot }) =>
-      (start: DragStart) => {
-        const currentSelectedRecordIds = getSnapshotValue(
-          snapshot,
-          selectedRowIdsSelector,
-        );
+  const { triggerTableWithoutGroupDragAndDropOptimisticUpdate } =
+    useTriggerTableWithoutGroupDragAndDropOptimisticUpdate();
 
-        startDrag(start, currentSelectedRecordIds);
-      },
-    [selectedRowIdsSelector, startDrag],
-  );
-
-  const handleDragEnd = useRecoilCallback(
-    () => (result: DropResult) => {
-      processDragOperationWithoutGroup(result);
-      endDrag();
-    },
-    [endDrag, processDragOperationWithoutGroup],
-  );
+  const { processRecordWithoutGroupDrop } = useProcessRecordWithoutGroupDrop({
+    onBeforeRecordsUpdate: triggerTableWithoutGroupDragAndDropOptimisticUpdate,
+  });
 
   return (
-    <DragDropContext onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+    <RecordDragDropContextProvider
+      getDroppableItemCount={() => store.get(totalNumberOfRows) ?? 0}
+      onRecordDrop={processRecordWithoutGroupDrop}
+      renderDragOverlay={(source) => (
+        <RecordTableRowDragOverlayContent source={source} />
+      )}
+    >
       {children}
-    </DragDropContext>
+    </RecordDragDropContextProvider>
   );
 };

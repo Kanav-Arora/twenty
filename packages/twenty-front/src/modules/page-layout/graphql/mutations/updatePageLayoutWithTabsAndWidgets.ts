@@ -1,31 +1,33 @@
+import { PAGE_LAYOUT_FILTER_FRAGMENT } from '@/dashboards/graphql/fragments/pageLayoutFilterFragment';
+import { PAGE_LAYOUT_TAB_FRAGMENT } from '@/dashboards/graphql/fragments/pageLayoutTabFragment';
 import { gql } from '@apollo/client';
 
-import { PAGE_LAYOUT_WIDGET_FRAGMENT } from '../fragments/pageLayoutWidgetFragment';
-
 export const UPDATE_PAGE_LAYOUT_WITH_TABS_AND_WIDGETS = gql`
-  ${PAGE_LAYOUT_WIDGET_FRAGMENT}
+  ${PAGE_LAYOUT_TAB_FRAGMENT}
+  ${PAGE_LAYOUT_FILTER_FRAGMENT}
   mutation UpdatePageLayoutWithTabsAndWidgets(
     $id: String!
     $input: UpdatePageLayoutWithTabsInput!
   ) {
     updatePageLayoutWithTabsAndWidgets(id: $id, input: $input) {
       id
+      applicationId
       name
       type
       objectMetadataId
+      universalIdentifier
+      isSystemSideEffect
+      isFirstTabPinned
+      width
+      defaultTabToFocusOnMobileAndSidePanelId
       createdAt
       updatedAt
       deletedAt
+      filters {
+        ...PageLayoutFilterFragment
+      }
       tabs {
-        id
-        title
-        position
-        pageLayoutId
-        widgets {
-          ...PageLayoutWidgetFragment
-        }
-        createdAt
-        updatedAt
+        ...PageLayoutTabFragment
       }
     }
   }

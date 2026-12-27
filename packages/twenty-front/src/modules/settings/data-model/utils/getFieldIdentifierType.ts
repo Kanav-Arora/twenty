@@ -1,14 +1,14 @@
 import { type FieldMetadataItem } from '@/object-metadata/types/FieldMetadataItem';
-import { type ObjectMetadataItem } from '@/object-metadata/types/ObjectMetadataItem';
+import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
 import { isLabelIdentifierField } from '@/object-metadata/utils/isLabelIdentifierField';
 import { type FieldIdentifierType } from '@/settings/data-model/types/FieldIdentifierType';
 
 export const getFieldIdentifierType = (
-  activeFieldMetadatItem: FieldMetadataItem,
-  activeObjectMetadataItem: ObjectMetadataItem,
+  activeFieldMetadataItem: FieldMetadataItem,
+  activeObjectMetadataItem: EnrichedObjectMetadataItem,
 ): FieldIdentifierType | undefined => {
   const fieldIsLabelIdentifier = isLabelIdentifierField({
-    fieldMetadataItem: activeFieldMetadatItem,
+    fieldMetadataItem: activeFieldMetadataItem,
     objectMetadataItem: activeObjectMetadataItem,
   });
 
@@ -18,7 +18,7 @@ export const getFieldIdentifierType = (
 
   const fieldIsImageIdentifier =
     activeObjectMetadataItem.imageIdentifierFieldMetadataId ===
-    activeFieldMetadatItem.id;
+    activeFieldMetadataItem.id;
 
   if (fieldIsImageIdentifier) {
     return 'image';

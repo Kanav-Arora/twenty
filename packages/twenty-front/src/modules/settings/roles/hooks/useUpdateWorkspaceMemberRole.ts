@@ -1,8 +1,10 @@
-import { settingsDraftRoleFamilyState } from '@/settings/roles/states/settingsDraftRoleFamilyState';
+import { isDefined } from 'twenty-shared/utils';
+import { settingsNewRoleTargetsFamilyState } from '@/settings/roles/states/settingsNewRoleTargetsFamilyState';
 import { settingsPersistedRoleFamilyState } from '@/settings/roles/states/settingsPersistedRoleFamilyState';
-import { useRecoilState, useSetRecoilState } from 'recoil';
-import { useUpdateWorkspaceMemberRoleMutation } from '~/generated-metadata/graphql';
-import { type PartialWorkspaceMember } from '../types/RoleWithPartialMembers';
+import { type PartialWorkspaceMember } from '@/settings/roles/types/RoleWithPartialMembers';
+import { useSetAtomFamilyState } from '@/ui/utilities/state/jotai/hooks/useSetAtomFamilyState';
+import { useMutation } from '@apollo/client/react';
+import { UpdateWorkspaceMemberRoleDocument } from '~/generated-metadata/graphql';
 
 type AddWorkspaceMemberToRoleAndUpdateStateParams = {
   workspaceMemberId: string;
@@ -18,31 +20,35 @@ type AddWorkspaceMembersToRoleParams = {
 };
 
 export const useUpdateWorkspaceMemberRole = (roleId: string) => {
-  const setSettingsPersistedRole = useSetRecoilState(
-    settingsPersistedRoleFamilyState(roleId),
+  const setSettingsPersistedRole = useSetAtomFamilyState(
+    settingsPersistedRoleFamilyState,
+    roleId,
   );
-  const [settingsDraftRole, setSettingsDraftRole] = useRecoilState(
-    settingsDraftRoleFamilyState(roleId),
+  const setSettingsNewRoleTargets = useSetAtomFamilyState(
+    settingsNewRoleTargetsFamilyState,
+    roleId,
   );
 
-  const [updateWorkspaceMemberRoleMutation] =
-    useUpdateWorkspaceMemberRoleMutation();
+  const [updateWorkspaceMemberRoleMutation] = useMutation(
+    UpdateWorkspaceMemberRoleDocument,
+  );
 
   const updateWorkspaceMemberRoleDraftState = ({
     workspaceMember,
   }: UpdateWorkspaceMemberRoleDraftStateParams) => {
-    setSettingsDraftRole({
-      ...settingsDraftRole,
+    setSettingsNewRoleTargets((newRoleTargets) => ({
+      ...newRoleTargets,
       workspaceMembers: [
-        ...settingsDraftRole.workspaceMembers,
+        ...newRoleTargets.workspaceMembers,
         {
           id: workspaceMember.id,
           name: workspaceMember.name,
           userEmail: workspaceMember.userEmail,
+          userId: workspaceMember.userId,
           avatarUrl: workspaceMember.avatarUrl,
         },
       ],
-    });
+    }));
   };
 
   const addWorkspaceMemberToRoleAndUpdateState = async ({
@@ -57,23 +63,25 @@ export const useUpdateWorkspaceMemberRole = (roleId: string) => {
 
     if (data?.updateWorkspaceMemberRole !== undefined) {
       const updatedWorkspaceMember = data.updateWorkspaceMemberRole;
-      const updatedWorkspaceMembers = [
-        ...settingsDraftRole.workspaceMembers,
-        {
-          id: updatedWorkspaceMember.id,
-          name: updatedWorkspaceMember.name,
-          colorScheme: updatedWorkspaceMember.colorScheme,
-          userEmail: updatedWorkspaceMember.userEmail,
-        },
-      ];
 
-      const updatedRole = {
-        ...settingsDraftRole,
-        workspaceMembers: updatedWorkspaceMembers,
-      };
+      setSettingsPersistedRole((persistedRole) => {
+        if (!isDefined(persistedRole)) {
+          return persistedRole;
+        }
 
-      setSettingsPersistedRole(updatedRole);
-      setSettingsDraftRole(updatedRole);
+        return {
+          ...persistedRole,
+          workspaceMembers: [
+            ...persistedRole.workspaceMembers,
+            {
+              id: updatedWorkspaceMember.id,
+              name: updatedWorkspaceMember.name,
+              userEmail: updatedWorkspaceMember.userEmail,
+              userId: updatedWorkspaceMember.userId,
+            },
+          ],
+        };
+      });
     }
 
     return data?.updateWorkspaceMemberRole;

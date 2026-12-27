@@ -6,10 +6,11 @@ import { isFieldLinks } from '@/object-record/record-field/ui/types/guards/isFie
 import { isFieldMultiSelect } from '@/object-record/record-field/ui/types/guards/isFieldMultiSelect';
 import { isFieldPhones } from '@/object-record/record-field/ui/types/guards/isFieldPhones';
 import { isFieldRelation } from '@/object-record/record-field/ui/types/guards/isFieldRelation';
-import { isUndefinedOrNull } from '~/utils/isUndefinedOrNull';
 
 import { isFieldArray } from '@/object-record/record-field/ui/types/guards/isFieldArray';
-import { IconPencil, type IconComponent } from 'twenty-ui/display';
+import { isFieldFiles } from '@/object-record/record-field/ui/types/guards/isFieldFiles';
+import { IconPencil, type IconComponent } from 'twenty-ui/icon';
+import { isDefined } from 'twenty-shared/utils';
 
 export const getFieldButtonIcon = (
   fieldDefinition:
@@ -17,7 +18,9 @@ export const getFieldButtonIcon = (
     | undefined
     | null,
 ): IconComponent | undefined => {
-  if (isUndefinedOrNull(fieldDefinition)) return undefined;
+  if (!isDefined(fieldDefinition)) {
+    return undefined;
+  }
 
   if (
     isFieldDisplayedAsPhone(fieldDefinition) ||
@@ -28,6 +31,7 @@ export const getFieldButtonIcon = (
     isFieldLinks(fieldDefinition) ||
     isFieldEmails(fieldDefinition) ||
     isFieldArray(fieldDefinition) ||
+    isFieldFiles(fieldDefinition) ||
     isFieldPhones(fieldDefinition)
   ) {
     return IconPencil;

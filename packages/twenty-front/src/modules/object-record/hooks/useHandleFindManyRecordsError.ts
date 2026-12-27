@@ -1,31 +1,31 @@
-import { type ApolloError } from '@apollo/client';
+import { type ErrorLike } from '@apollo/client';
 
-import { type ObjectMetadataItem } from '@/object-metadata/types/ObjectMetadataItem';
-import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
+import { getToastOptionsFromError } from '@/error-handler/utils/getToastOptionsFromError';
+import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
 import { useCallback } from 'react';
+
+import { useToast } from 'twenty-ui/components/feedback';
 import { logError } from '~/utils/logError';
 
 export const useHandleFindManyRecordsError = ({
   handleError,
   objectMetadataItem,
 }: {
-  objectMetadataItem: ObjectMetadataItem;
+  objectMetadataItem: EnrichedObjectMetadataItem;
   handleError?: (error?: Error) => void;
 }) => {
-  const { enqueueErrorSnackBar } = useSnackBar();
+  const { enqueueToast } = useToast();
 
   const handleFindManyRecordsError = useCallback(
-    (error: ApolloError) => {
+    (error: ErrorLike) => {
       logError(
         `useFindManyRecords for "${objectMetadataItem.namePlural}" error : ` +
           error,
       );
-      enqueueErrorSnackBar({
-        apolloError: error,
-      });
-      handleError?.(error);
+      enqueueToast(getToastOptionsFromError({ error }));
+      handleError?.(error as Error);
     },
-    [enqueueErrorSnackBar, handleError, objectMetadataItem.namePlural],
+    [enqueueToast, handleError, objectMetadataItem.namePlural],
   );
 
   return {

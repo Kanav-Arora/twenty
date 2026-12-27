@@ -1,15 +1,20 @@
+import { Injectable } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 
 import { type Request } from 'express';
+import { type AuthenticateOptions } from 'passport';
 import { type VerifyCallback } from 'passport-google-oauth20';
 import { Strategy } from 'passport-microsoft';
 import { type APP_LOCALES } from 'twenty-shared/translations';
+import { parseJson } from 'twenty-shared/utils';
 
 import {
   AuthException,
   AuthExceptionCode,
 } from 'src/engine/core-modules/auth/auth.exception';
-import { type SocialSSOSignInUpActionType } from 'src/engine/core-modules/auth/types/signInUp.type';
+import { type MicrosoftPassportProfile } from 'src/engine/core-modules/auth/types/microsoft-passport-profile.type';
+import { type SocialSsoSignInUpActionType } from 'src/engine/core-modules/auth/types/sign-in-up.type';
+import { type SocialSsoState } from 'src/engine/core-modules/auth/types/social-sso-state.type';
 import { type TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
 
 export type MicrosoftRequest = Omit<
@@ -23,13 +28,14 @@ export type MicrosoftRequest = Omit<
     picture: string | null;
     locale?: keyof typeof APP_LOCALES | null;
     workspaceInviteHash?: string;
-    workspacePersonalInviteToken?: string;
     workspaceId?: string;
     billingCheckoutSessionState?: string;
-    action: SocialSSOSignInUpActionType;
+    action: SocialSsoSignInUpActionType;
+    returnToPath?: string;
   };
 };
 
+@Injectable()
 export class MicrosoftStrategy extends PassportStrategy(Strategy, 'microsoft') {
   constructor(twentyConfigService: TwentyConfigService) {
     super({
@@ -37,13 +43,12 @@ export class MicrosoftStrategy extends PassportStrategy(Strategy, 'microsoft') {
       clientSecret: twentyConfigService.get('AUTH_MICROSOFT_CLIENT_SECRET'),
       callbackURL: twentyConfigService.get('AUTH_MICROSOFT_CALLBACK_URL'),
       tenant: 'common',
-      scope: ['user.read'],
+      scope: ['User.Read'],
       passReqToCallback: true,
     });
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticate(req: Request, options: any) {
+  authenticate(req: Request, options: AuthenticateOptions) {
     options = {
       ...options,
       state: JSON.stringify({
@@ -51,8 +56,11 @@ export class MicrosoftStrategy extends PassportStrategy(Strategy, 'microsoft') {
         workspaceId: req.params.workspaceId,
         locale: req.query.locale,
         billingCheckoutSessionState: req.query.billingCheckoutSessionState,
-        workspacePersonalInviteToken: req.query.workspacePersonalInviteToken,
         action: req.query.action,
+        returnToPath: req.query.returnToPath,
+        oauthRetryCount: req.query.oauthRetryCount
+          ? Number(req.query.oauthRetryCount)
+          : undefined,
       }),
     };
 
@@ -63,16 +71,11 @@ export class MicrosoftStrategy extends PassportStrategy(Strategy, 'microsoft') {
     request: MicrosoftRequest,
     _accessToken: string,
     _refreshToken: string,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    profile: any,
+    profile: MicrosoftPassportProfile,
     done: VerifyCallback,
   ): Promise<void> {
     const { name, userPrincipalName, photos } = profile;
-
-    const state =
-      typeof request.query.state === 'string'
-        ? JSON.parse(request.query.state)
-        : undefined;
+    const state = parseJson<SocialSsoState>(request.query.state as string);
 
     if (!userPrincipalName) {
       throw new AuthException(
@@ -83,15 +86,15 @@ export class MicrosoftStrategy extends PassportStrategy(Strategy, 'microsoft') {
 
     const user: MicrosoftRequest['user'] = {
       email: userPrincipalName,
-      firstName: name.givenName,
-      lastName: name.familyName,
-      picture: photos?.[0]?.value,
-      workspaceInviteHash: state.workspaceInviteHash,
-      workspacePersonalInviteToken: state.workspacePersonalInviteToken,
-      workspaceId: state.workspaceId,
-      billingCheckoutSessionState: state.billingCheckoutSessionState,
-      locale: state.locale,
-      action: state.action,
+      firstName: name?.givenName,
+      lastName: name?.familyName,
+      picture: photos?.[0]?.value ?? null,
+      workspaceInviteHash: state?.workspaceInviteHash,
+      workspaceId: state?.workspaceId,
+      billingCheckoutSessionState: state?.billingCheckoutSessionState,
+      locale: state?.locale,
+      action: state?.action ?? 'list-available-workspaces',
+      returnToPath: state?.returnToPath,
     };
 
     done(null, user);

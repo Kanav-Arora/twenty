@@ -1,4 +1,5 @@
-import { useRecoilCallback } from 'recoil';
+import { useStore } from 'jotai';
+import { useCallback } from 'react';
 
 import { type FieldDefinition } from '@/object-record/record-field/ui/types/FieldDefinition';
 import {
@@ -6,6 +7,8 @@ import {
   type FieldMorphRelationMetadata,
   type FieldRelationMetadata,
 } from '@/object-record/record-field/ui/types/FieldMetadata';
+import { isFieldAvatar } from '@/object-record/record-field/ui/types/guards/isFieldAvatar';
+import { isFieldAvatarValue } from '@/object-record/record-field/ui/types/guards/isFieldAvatarValue';
 import { isFieldAddress } from '@/object-record/record-field/ui/types/guards/isFieldAddress';
 import { isFieldAddressValue } from '@/object-record/record-field/ui/types/guards/isFieldAddressValue';
 import { isFieldDate } from '@/object-record/record-field/ui/types/guards/isFieldDate';
@@ -24,35 +27,43 @@ import { isFieldRawJson } from '@/object-record/record-field/ui/types/guards/isF
 import { isFieldRawJsonValue } from '@/object-record/record-field/ui/types/guards/isFieldRawJsonValue';
 import { isFieldSelect } from '@/object-record/record-field/ui/types/guards/isFieldSelect';
 import { isFieldSelectValue } from '@/object-record/record-field/ui/types/guards/isFieldSelectValue';
+import { recordStoreFamilyState } from '@/object-record/record-store/states/recordStoreFamilyState';
 import { recordStoreFamilySelector } from '@/object-record/record-store/states/selectors/recordStoreFamilySelector';
 
 import { useObjectMetadataItemById } from '@/object-metadata/hooks/useObjectMetadataItemById';
+import { useObjectMetadataItems } from '@/object-metadata/hooks/useObjectMetadataItems';
 import { getRecordFromRecordNode } from '@/object-record/cache/utils/getRecordFromRecordNode';
 import { useUpdateOneRecord } from '@/object-record/hooks/useUpdateOneRecord';
+import { useCompleteRecordUpdate } from '@/object-record/record-form/hooks/useCompleteRecordUpdate';
+import { buildMorphRelationUpdateInput } from '@/object-record/record-field/ui/meta-types/input/utils/buildMorphRelationUpdateInput';
 import { isFieldArray } from '@/object-record/record-field/ui/types/guards/isFieldArray';
 import { isFieldArrayValue } from '@/object-record/record-field/ui/types/guards/isFieldArrayValue';
+import { isFieldBoolean } from '@/object-record/record-field/ui/types/guards/isFieldBoolean';
+import { isFieldBooleanValue } from '@/object-record/record-field/ui/types/guards/isFieldBooleanValue';
+import { isFieldCurrency } from '@/object-record/record-field/ui/types/guards/isFieldCurrency';
+import { isFieldCurrencyValue } from '@/object-record/record-field/ui/types/guards/isFieldCurrencyValue';
+import { isFieldDateTime } from '@/object-record/record-field/ui/types/guards/isFieldDateTime';
+import { isFieldDateTimeValue } from '@/object-record/record-field/ui/types/guards/isFieldDateTimeValue';
+import { isFieldFiles } from '@/object-record/record-field/ui/types/guards/isFieldFiles';
+import { isFieldFilesValue } from '@/object-record/record-field/ui/types/guards/isFieldFilesValue';
 import { isFieldMorphRelationManyToOne } from '@/object-record/record-field/ui/types/guards/isFieldMorphRelationManyToOne';
+import { isFieldNumber } from '@/object-record/record-field/ui/types/guards/isFieldNumber';
+import { isFieldNumberValue } from '@/object-record/record-field/ui/types/guards/isFieldNumberValue';
+import { isFieldRating } from '@/object-record/record-field/ui/types/guards/isFieldRating';
+import { isFieldRatingValue } from '@/object-record/record-field/ui/types/guards/isFieldRatingValue';
 import { isFieldRelationManyToOne } from '@/object-record/record-field/ui/types/guards/isFieldRelationManyToOne';
 import { isFieldRelationManyToOneValue } from '@/object-record/record-field/ui/types/guards/isFieldRelationManyToOneValue';
 import { isFieldRichText } from '@/object-record/record-field/ui/types/guards/isFieldRichText';
-import { isFieldRichTextV2 } from '@/object-record/record-field/ui/types/guards/isFieldRichTextV2';
 import { isFieldRichTextValue } from '@/object-record/record-field/ui/types/guards/isFieldRichTextValue';
-import { isFieldRichTextV2Value } from '@/object-record/record-field/ui/types/guards/isFieldRichTextValueV2';
+import { isFieldText } from '@/object-record/record-field/ui/types/guards/isFieldText';
+import { isFieldTextValue } from '@/object-record/record-field/ui/types/guards/isFieldTextValue';
 import { useUpsertRecordsInStore } from '@/object-record/record-store/hooks/useUpsertRecordsInStore';
 import { getForeignKeyNameFromRelationFieldName } from '@/object-record/utils/getForeignKeyNameFromRelationFieldName';
+import { getToastOptionsFromError } from '@/error-handler/utils/getToastOptionsFromError';
+import { isDefined } from 'twenty-shared/utils';
+import { doNotTranslate } from 'twenty-shared/i18n';
+import { useToast } from 'twenty-ui/components/feedback';
 import { isDeeplyEqual } from '~/utils/isDeeplyEqual';
-import { isFieldBoolean } from '../types/guards/isFieldBoolean';
-import { isFieldBooleanValue } from '../types/guards/isFieldBooleanValue';
-import { isFieldCurrency } from '../types/guards/isFieldCurrency';
-import { isFieldCurrencyValue } from '../types/guards/isFieldCurrencyValue';
-import { isFieldDateTime } from '../types/guards/isFieldDateTime';
-import { isFieldDateTimeValue } from '../types/guards/isFieldDateTimeValue';
-import { isFieldNumber } from '../types/guards/isFieldNumber';
-import { isFieldNumberValue } from '../types/guards/isFieldNumberValue';
-import { isFieldRating } from '../types/guards/isFieldRating';
-import { isFieldRatingValue } from '../types/guards/isFieldRatingValue';
-import { isFieldText } from '../types/guards/isFieldText';
-import { isFieldTextValue } from '../types/guards/isFieldTextValue';
 
 export const usePersistField = ({
   objectMetadataItemId,
@@ -63,181 +74,286 @@ export const usePersistField = ({
     objectId: objectMetadataItemId,
   });
 
-  const { updateOneRecord } = useUpdateOneRecord({
-    objectNameSingular: objectMetadataItem?.nameSingular ?? '',
+  const { objectMetadataItems } = useObjectMetadataItems();
+
+  const { updateOneRecord } = useUpdateOneRecord();
+  const { completeRecordUpdate } = useCompleteRecordUpdate({
+    objectMetadataItem,
   });
 
+  const store = useStore();
   const { upsertRecordsInStore } = useUpsertRecordsInStore();
+  const { enqueueToast } = useToast();
 
-  const persistField = useRecoilCallback(
-    ({ set, snapshot }) =>
-      async ({
-        recordId,
-        fieldDefinition,
-        valueToPersist,
-      }: {
-        recordId: string;
-        fieldDefinition: FieldDefinition<FieldMetadata>;
-        valueToPersist: unknown;
-      }) => {
-        const fieldIsRelationManyToOne =
-          isFieldRelationManyToOne(
-            fieldDefinition as FieldDefinition<FieldRelationMetadata>,
-          ) && isFieldRelationManyToOneValue(valueToPersist);
+  const persistField = useCallback(
+    async ({
+      recordId,
+      fieldDefinition,
+      valueToPersist,
+    }: {
+      recordId: string;
+      fieldDefinition: FieldDefinition<FieldMetadata>;
+      valueToPersist: unknown;
+    }) => {
+      const fieldIsRelationManyToOne =
+        isFieldRelationManyToOne(
+          fieldDefinition as FieldDefinition<FieldRelationMetadata>,
+        ) && isFieldRelationManyToOneValue(valueToPersist);
 
-        const fieldIsMorphRelationManyToOne =
-          isFieldMorphRelationManyToOne(
-            fieldDefinition as FieldDefinition<FieldMorphRelationMetadata>,
-          ) && isFieldRelationManyToOneValue(valueToPersist);
+      const fieldIsMorphRelationManyToOne =
+        isFieldMorphRelationManyToOne(
+          fieldDefinition as FieldDefinition<FieldMorphRelationMetadata>,
+        ) && isFieldRelationManyToOneValue(valueToPersist);
 
-        const fieldIsText =
-          isFieldText(fieldDefinition) && isFieldTextValue(valueToPersist);
+      const fieldIsText =
+        isFieldText(fieldDefinition) && isFieldTextValue(valueToPersist);
 
-        const fieldIsEmails =
-          isFieldEmails(fieldDefinition) && isFieldEmailsValue(valueToPersist);
+      const fieldIsEmails =
+        isFieldEmails(fieldDefinition) && isFieldEmailsValue(valueToPersist);
 
-        const fieldIsDateTime =
-          isFieldDateTime(fieldDefinition) &&
-          isFieldDateTimeValue(valueToPersist);
+      const fieldIsDateTime =
+        isFieldDateTime(fieldDefinition) &&
+        isFieldDateTimeValue(valueToPersist);
 
-        const fieldIsDate =
-          isFieldDate(fieldDefinition) && isFieldDateValue(valueToPersist);
+      const fieldIsDate =
+        isFieldDate(fieldDefinition) && isFieldDateValue(valueToPersist);
 
-        const fieldIsLinks =
-          isFieldLinks(fieldDefinition) && isFieldLinksValue(valueToPersist);
+      const fieldIsLinks =
+        isFieldLinks(fieldDefinition) && isFieldLinksValue(valueToPersist);
 
-        const fieldIsBoolean =
-          isFieldBoolean(fieldDefinition) &&
-          isFieldBooleanValue(valueToPersist);
+      const fieldIsBoolean =
+        isFieldBoolean(fieldDefinition) && isFieldBooleanValue(valueToPersist);
 
-        const fieldIsRating =
-          isFieldRating(fieldDefinition) && isFieldRatingValue(valueToPersist);
+      const fieldIsRating =
+        isFieldRating(fieldDefinition) && isFieldRatingValue(valueToPersist);
 
-        const fieldIsNumber =
-          isFieldNumber(fieldDefinition) && isFieldNumberValue(valueToPersist);
+      const fieldIsNumber =
+        isFieldNumber(fieldDefinition) && isFieldNumberValue(valueToPersist);
 
-        const fieldIsCurrency =
-          isFieldCurrency(fieldDefinition) &&
-          isFieldCurrencyValue(valueToPersist);
+      const fieldIsCurrency =
+        isFieldCurrency(fieldDefinition) &&
+        isFieldCurrencyValue(valueToPersist);
 
-        const fieldIsFullName =
-          isFieldFullName(fieldDefinition) &&
-          isFieldFullNameValue(valueToPersist);
+      const fieldIsFullName =
+        isFieldFullName(fieldDefinition) &&
+        isFieldFullNameValue(valueToPersist);
 
-        const fieldIsPhones =
-          isFieldPhones(fieldDefinition) && isFieldPhonesValue(valueToPersist);
+      const fieldIsPhones =
+        isFieldPhones(fieldDefinition) && isFieldPhonesValue(valueToPersist);
 
-        const fieldIsSelect =
-          isFieldSelect(fieldDefinition) && isFieldSelectValue(valueToPersist);
+      const fieldIsSelect =
+        isFieldSelect(fieldDefinition) && isFieldSelectValue(valueToPersist);
 
-        const fieldIsMultiSelect =
-          isFieldMultiSelect(fieldDefinition) &&
-          isFieldMultiSelectValue(valueToPersist);
+      const fieldIsMultiSelect =
+        isFieldMultiSelect(fieldDefinition) &&
+        isFieldMultiSelectValue(valueToPersist);
 
-        const fieldIsAddress =
-          isFieldAddress(fieldDefinition) &&
-          isFieldAddressValue(valueToPersist);
+      const fieldIsAddress =
+        isFieldAddress(fieldDefinition) && isFieldAddressValue(valueToPersist);
 
-        const fieldIsRawJson =
-          isFieldRawJson(fieldDefinition) &&
-          isFieldRawJsonValue(valueToPersist);
+      const fieldIsRawJson =
+        isFieldRawJson(fieldDefinition) && isFieldRawJsonValue(valueToPersist);
 
-        const fieldIsRichText =
-          isFieldRichText(fieldDefinition) &&
-          isFieldRichTextValue(valueToPersist);
+      const fieldIsRichText =
+        isFieldRichText(fieldDefinition) &&
+        isFieldRichTextValue(valueToPersist);
 
-        const fieldIsRichTextV2 =
-          isFieldRichTextV2(fieldDefinition) &&
-          isFieldRichTextV2Value(valueToPersist);
+      const fieldIsArray =
+        isFieldArray(fieldDefinition) && isFieldArrayValue(valueToPersist);
 
-        const fieldIsArray =
-          isFieldArray(fieldDefinition) && isFieldArrayValue(valueToPersist);
+      const fieldIsFiles =
+        isFieldFiles(fieldDefinition) && isFieldFilesValue(valueToPersist);
 
-        const fieldIsUIReadOnly =
-          fieldDefinition.metadata.isUIReadOnly ?? false;
+      const fieldIsAvatar =
+        isFieldAvatar(fieldDefinition) && isFieldAvatarValue(valueToPersist);
 
-        if (fieldIsRawJson && fieldIsUIReadOnly) {
-          return;
-        }
+      const fieldIsUIReadOnly = !(
+        fieldDefinition.metadata.isUIEditable ?? true
+      );
 
-        const isValuePersistable =
-          fieldIsMorphRelationManyToOne ||
-          fieldIsRelationManyToOne ||
-          fieldIsText ||
-          fieldIsBoolean ||
-          fieldIsEmails ||
-          fieldIsRating ||
-          fieldIsNumber ||
-          fieldIsDateTime ||
-          fieldIsDate ||
-          fieldIsPhones ||
-          fieldIsLinks ||
-          fieldIsCurrency ||
-          fieldIsFullName ||
-          fieldIsSelect ||
-          fieldIsMultiSelect ||
-          fieldIsAddress ||
-          fieldIsRawJson ||
-          fieldIsArray ||
-          fieldIsRichText ||
-          fieldIsRichTextV2;
+      if (fieldIsRawJson && fieldIsUIReadOnly) {
+        return;
+      }
 
-        if (isValuePersistable) {
-          const fieldName = fieldDefinition.metadata.fieldName;
+      const isValuePersistable =
+        fieldIsMorphRelationManyToOne ||
+        fieldIsRelationManyToOne ||
+        fieldIsText ||
+        fieldIsBoolean ||
+        fieldIsEmails ||
+        fieldIsRating ||
+        fieldIsNumber ||
+        fieldIsDateTime ||
+        fieldIsDate ||
+        fieldIsPhones ||
+        fieldIsLinks ||
+        fieldIsCurrency ||
+        fieldIsFullName ||
+        fieldIsSelect ||
+        fieldIsMultiSelect ||
+        fieldIsAddress ||
+        fieldIsRawJson ||
+        fieldIsArray ||
+        fieldIsFiles ||
+        fieldIsRichText ||
+        fieldIsAvatar;
 
-          const currentValue: any = snapshot
-            .getLoadable(recordStoreFamilySelector({ recordId, fieldName }))
-            .getValue();
+      if (isValuePersistable) {
+        const fieldName = fieldDefinition.metadata.fieldName;
 
-          if (fieldIsRelationManyToOne) {
-            if (
-              fieldIsRelationManyToOne &&
-              valueToPersist?.id === currentValue?.id
-            ) {
-              return;
-            }
+        const currentValue = store.get(
+          recordStoreFamilySelector.selectorFamily({ recordId, fieldName }),
+        ) as { id?: string } | null | undefined;
 
-            const newRecord = await updateOneRecord?.({
-              idToUpdate: recordId,
-              updateOneRecordInput: {
-                [getForeignKeyNameFromRelationFieldName(fieldName)]:
-                  valueToPersist?.id ?? null,
-              },
-            });
+        if (fieldIsRelationManyToOne) {
+          if (valueToPersist?.id === currentValue?.id) {
+            return;
+          }
 
-            upsertRecordsInStore([
+          const completedUpdateInput = await completeRecordUpdate({
+            recordId,
+            updateInput: {
+              [getForeignKeyNameFromRelationFieldName(fieldName)]:
+                valueToPersist?.id ?? null,
+            },
+          });
+
+          if (!isDefined(completedUpdateInput)) {
+            return;
+          }
+
+          const newRecord = await updateOneRecord({
+            objectNameSingular: objectMetadataItem.nameSingular,
+            idToUpdate: recordId,
+            updateOneRecordInput: completedUpdateInput,
+          });
+
+          upsertRecordsInStore({
+            partialRecords: [
               getRecordFromRecordNode({
                 recordNode: newRecord,
               }),
-            ]);
-            return;
-          }
-
-          if (isDeeplyEqual(valueToPersist, currentValue)) {
-            return;
-          }
-
-          updateOneRecord?.({
-            idToUpdate: recordId,
-            updateOneRecordInput: {
-              [fieldName]: valueToPersist,
+            ],
+            recordGqlFields: {
+              [getForeignKeyNameFromRelationFieldName(fieldName)]: true,
             },
           });
-          set(
-            recordStoreFamilySelector({ recordId, fieldName }),
-            valueToPersist,
-          );
-        } else {
-          throw new Error(
+          return;
+        }
+
+        if (fieldIsMorphRelationManyToOne) {
+          if (
+            isDefined(valueToPersist) &&
+            valueToPersist.id === currentValue?.id
+          ) {
+            return;
+          }
+
+          const morphMetadata = (
+            fieldDefinition as FieldDefinition<FieldMorphRelationMetadata>
+          ).metadata;
+
+          const { updateInput, allMorphForeignKeysNulled } =
+            buildMorphRelationUpdateInput({
+              morphRelations: morphMetadata.morphRelations,
+              fieldName,
+              relationType: morphMetadata.relationType,
+              objectMetadataItems,
+              targetRecordId: valueToPersist?.id,
+              targetObjectMetadataId: valueToPersist?.objectMetadataId,
+            });
+
+          const completedUpdateInput = await completeRecordUpdate({
+            recordId,
+            updateInput,
+          });
+
+          if (!isDefined(completedUpdateInput)) {
+            return;
+          }
+
+          const newRecord = await updateOneRecord({
+            objectNameSingular: objectMetadataItem.nameSingular,
+            idToUpdate: recordId,
+            updateOneRecordInput: completedUpdateInput,
+          });
+
+          const morphForeignKeyGqlFields: Record<string, true> = {};
+
+          for (const key of Object.keys(allMorphForeignKeysNulled)) {
+            morphForeignKeyGqlFields[key] = true;
+          }
+
+          upsertRecordsInStore({
+            partialRecords: [
+              {
+                ...getRecordFromRecordNode({ recordNode: newRecord }),
+                ...allMorphForeignKeysNulled,
+                ...updateInput,
+              },
+            ],
+            recordGqlFields: morphForeignKeyGqlFields,
+          });
+
+          return;
+        }
+
+        if (isDeeplyEqual(valueToPersist, currentValue)) {
+          return;
+        }
+
+        const recordFieldSelector = recordStoreFamilySelector.selectorFamily({
+          recordId,
+          fieldName,
+        });
+
+        const recordBeforeUpdate =
+          store.get(recordStoreFamilyState.atomFamily(recordId)) ?? undefined;
+
+        store.set(recordFieldSelector, valueToPersist);
+
+        const completedUpdateInput = await completeRecordUpdate({
+          recordId,
+          updateInput: { [fieldName]: valueToPersist },
+          recordBeforeUpdate,
+        });
+
+        if (!isDefined(completedUpdateInput)) {
+          store.set(recordFieldSelector, currentValue);
+          return;
+        }
+
+        updateOneRecord({
+          objectNameSingular: objectMetadataItem.nameSingular,
+          idToUpdate: recordId,
+          updateOneRecordInput: completedUpdateInput,
+        }).catch((error: Error) => {
+          if (isDeeplyEqual(store.get(recordFieldSelector), valueToPersist)) {
+            store.set(recordFieldSelector, currentValue);
+          }
+          enqueueToast(getToastOptionsFromError({ error }));
+        });
+      } else {
+        throw new Error(
+          doNotTranslate(
             `Invalid value to persist: ${JSON.stringify(
               valueToPersist,
             )} for type : ${
               fieldDefinition.type
             }, type may not be implemented in usePersistField.`,
-          );
-        }
-      },
-    [updateOneRecord, upsertRecordsInStore],
+          ),
+        );
+      }
+    },
+    [
+      objectMetadataItem?.nameSingular,
+      objectMetadataItems,
+      store,
+      updateOneRecord,
+      upsertRecordsInStore,
+      completeRecordUpdate,
+      enqueueToast,
+    ],
   );
 
   return persistField;

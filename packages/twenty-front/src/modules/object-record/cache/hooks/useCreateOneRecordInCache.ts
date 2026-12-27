@@ -1,10 +1,8 @@
-import gql from 'graphql-tag';
-
 import { useApolloCoreClient } from '@/object-metadata/hooks/useApolloCoreClient';
 import { useObjectMetadataItems } from '@/object-metadata/hooks/useObjectMetadataItems';
-import { type ObjectMetadataItem } from '@/object-metadata/types/ObjectMetadataItem';
-import { mapObjectMetadataToGraphQLQuery } from '@/object-metadata/utils/mapObjectMetadataToGraphQLQuery';
+import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
 import { useGetRecordFromCache } from '@/object-record/cache/hooks/useGetRecordFromCache';
+import { generateRecordCacheFragment } from '@/object-record/cache/utils/generateRecordCacheFragment';
 import { getRecordNodeFromRecord } from '@/object-record/cache/utils/getRecordNodeFromRecord';
 import { generateDepthRecordGqlFieldsFromRecord } from '@/object-record/graphql/record-gql-fields/utils/generateDepthRecordGqlFieldsFromRecord';
 import { useObjectPermissions } from '@/object-record/hooks/useObjectPermissions';
@@ -15,7 +13,7 @@ import { capitalize } from 'twenty-shared/utils';
 export const useCreateOneRecordInCache = <T extends ObjectRecord>({
   objectMetadataItem,
 }: {
-  objectMetadataItem: ObjectMetadataItem;
+  objectMetadataItem: EnrichedObjectMetadataItem;
 }) => {
   const getRecordFromCache = useGetRecordFromCache({
     objectNameSingular: objectMetadataItem.nameSingular,
@@ -36,19 +34,14 @@ export const useCreateOneRecordInCache = <T extends ObjectRecord>({
       record: prefilledRecord,
       depth: 1,
     });
-    const fragment = gql`
-          fragment Create${capitalize(
-            objectMetadataItem.nameSingular,
-          )}InCache on ${capitalize(
-            objectMetadataItem.nameSingular,
-          )} ${mapObjectMetadataToGraphQLQuery({
-            objectMetadataItems,
-            objectMetadataItem,
-            computeReferences: true,
-            recordGqlFields,
-            objectPermissionsByObjectMetadataId,
-          })}
-        `;
+
+    const fragment = generateRecordCacheFragment({
+      objectMetadataItems,
+      objectMetadataItem,
+      computeReferences: true,
+      recordGqlFields,
+      objectPermissionsByObjectMetadataId,
+    });
 
     const recordToCreateWithNestedConnections = getRecordNodeFromRecord({
       record: prefilledRecord,

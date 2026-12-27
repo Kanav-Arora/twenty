@@ -1,15 +1,14 @@
-import { useTheme } from '@emotion/react';
-import styled from '@emotion/styled';
-import { useCallback } from 'react';
+import { styled } from '@linaria/react';
+import { themeCssVariables } from 'twenty-ui/theme';
 
-import { RecordBoardColumnHeaderAggregateDropdown } from '@/object-record/record-board/record-board-column/components/RecordBoardColumnHeaderAggregateDropdown';
 import { visibleRecordFieldsComponentSelector } from '@/object-record/record-field/states/visibleRecordFieldsComponentSelector';
+import { RecordGroupAggregateDropdown } from '@/object-record/record-group/components/RecordGroupAggregateDropdown';
+import { RecordGroupSectionHeader } from '@/object-record/record-group/components/RecordGroupSectionHeader';
 import { useCurrentRecordGroupId } from '@/object-record/record-group/hooks/useCurrentRecordGroupId';
+import { useShouldHideRecordGroup } from '@/object-record/record-group/hooks/useShouldHideRecordGroup';
 import { recordGroupDefinitionFamilyState } from '@/object-record/record-group/states/recordGroupDefinitionFamilyState';
-import { RecordGroupDefinitionType } from '@/object-record/record-group/types/RecordGroupDefinition';
 import { useRecordIndexContextOrThrow } from '@/object-record/record-index/contexts/RecordIndexContext';
-import { recordIndexRecordIdsByGroupComponentFamilyState } from '@/object-record/record-index/states/recordIndexRecordIdsByGroupComponentFamilyState';
-import { recordIndexAllRecordIdsComponentSelector } from '@/object-record/record-index/states/selectors/recordIndexAllRecordIdsComponentSelector';
+import { recordIndexGroupFieldMetadataItemComponentState } from '@/object-record/record-index/states/recordIndexGroupFieldMetadataComponentState';
 import { RECORD_TABLE_COLUMN_DRAG_AND_DROP_WIDTH } from '@/object-record/record-table/constants/RecordTableColumnDragAndDropWidth';
 import { RECORD_TABLE_ROW_HEIGHT } from '@/object-record/record-table/constants/RecordTableRowHeight';
 import { TABLE_Z_INDEX } from '@/object-record/record-table/constants/TableZIndex';
@@ -19,80 +18,55 @@ import { RecordTableGroupSectionLastDynamicFillingCell } from '@/object-record/r
 
 import { RECORD_TABLE_COLUMN_CHECKBOX_WIDTH } from '@/object-record/record-table/constants/RecordTableColumnCheckboxWidth';
 import { RECORD_TABLE_COLUMN_MIN_WIDTH } from '@/object-record/record-table/constants/RecordTableColumnMinWidth';
-import { RECORD_TABLE_LABEL_IDENTIFIER_COLUMN_WIDTH_ON_MOBILE } from '@/object-record/record-table/constants/RecordTableLabelIdentifierColumnWidthOnMobile';
-import { useAggregateRecordsForRecordTableSection } from '@/object-record/record-table/record-table-section/hooks/useAggregateRecordsForRecordTableSection';
+import { useRecordTableFirstColumnWidthOverride } from '@/object-record/record-table/hooks/useRecordTableFirstColumnWidthOverride';
+
+import { recordIndexAggregateDisplayLabelComponentState } from '@/object-record/record-index/states/recordIndexAggregateDisplayLabelComponentState';
+import { recordIndexAggregateDisplayValueForGroupValueComponentFamilyState } from '@/object-record/record-index/states/recordIndexAggregateDisplayValueForGroupValueComponentFamilyState';
+import { useIsRecordTableWidgetAggregateNonInteractive } from '@/object-record/record-table-widget/hooks/useIsRecordTableWidgetAggregateNonInteractive';
 import { isRecordGroupTableSectionToggledComponentState } from '@/object-record/record-table/record-table-section/states/isRecordGroupTableSectionToggledComponentState';
-import { isRecordTableRowActiveComponentFamilyState } from '@/object-record/record-table/states/isRecordTableRowActiveComponentFamilyState';
-import { isRecordTableRowFocusedComponentFamilyState } from '@/object-record/record-table/states/isRecordTableRowFocusedComponentFamilyState';
-import { useRecoilComponentFamilyState } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentFamilyState';
-import { useRecoilComponentFamilyValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentFamilyValue';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
-import { useRecoilValue } from 'recoil';
+import { useAtomComponentFamilyState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentFamilyState';
+import { useAtomComponentFamilyStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentFamilyStateValue';
+import { useAtomComponentSelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentSelectorValue';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
+import { useAtomFamilyStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomFamilyStateValue';
 import {
   filterOutByProperty,
   findByProperty,
   isDefined,
   sumByProperty,
 } from 'twenty-shared/utils';
-import { Tag } from 'twenty-ui/components';
-import { IconChevronDown } from 'twenty-ui/display';
-import { AnimatedLightIconButton } from 'twenty-ui/input';
-import { useIsMobile } from 'twenty-ui/utilities';
 
-const StyledTrContainer = styled.div<{ shouldDisplayBorderBottom: boolean }>`
-  cursor: pointer;
+const StyledTrContainer = styled.div`
   display: flex;
   flex-direction: row;
 
-  div:not(:first-of-type) {
-    border-bottom: ${({ theme, shouldDisplayBorderBottom }) =>
-      shouldDisplayBorderBottom
-        ? `1px solid ${theme.border.color.light}`
-        : 'none'};
+  > div:not(:first-of-type) {
+    border-bottom: 1px solid ${themeCssVariables.border.color.light};
   }
 `;
 
-const StyledChevronContainer = styled.div`
-  border-right: none;
-  color: ${({ theme }) => theme.font.color.secondary};
-  display: flex;
-  text-align: center;
-  vertical-align: middle;
-  width: ${RECORD_TABLE_COLUMN_CHECKBOX_WIDTH}px;
-  min-width: ${RECORD_TABLE_COLUMN_CHECKBOX_WIDTH}px;
-
-  position: sticky;
-  left: ${RECORD_TABLE_COLUMN_DRAG_AND_DROP_WIDTH}px;
-
-  z-index: ${TABLE_Z_INDEX.groupSection.stickyCell};
-`;
-
-const StyledAnimatedLightIconButton = styled(AnimatedLightIconButton)`
-  display: block;
-  margin: auto;
-
-  z-index: ${TABLE_Z_INDEX.groupSection.stickyCell};
-`;
-
-const StyledRecordGroupSection = styled.div<{ width: number }>`
+const StyledRecordGroupHeaderContainer = styled.div<{ width: number }>`
   align-items: center;
   border-right: none;
   display: flex;
   flex-direction: row;
-  gap: ${({ theme }) => theme.spacing(1)};
+  gap: ${themeCssVariables.spacing[1]};
   height: ${RECORD_TABLE_ROW_HEIGHT}px;
-  width: ${({ width }) => width}px;
-  min-width: ${({ width }) => width}px;
+  inset-inline-start: ${RECORD_TABLE_COLUMN_DRAG_AND_DROP_WIDTH}px;
+  min-width: ${({ width }) => width + RECORD_TABLE_COLUMN_CHECKBOX_WIDTH}px;
 
   position: sticky;
-  left: ${RECORD_TABLE_COLUMN_DRAG_AND_DROP_WIDTH +
-  RECORD_TABLE_COLUMN_CHECKBOX_WIDTH}px;
+  width: ${({ width }) => width + RECORD_TABLE_COLUMN_CHECKBOX_WIDTH}px;
 
   z-index: ${TABLE_Z_INDEX.groupSection.stickyCell};
 `;
 
-const StyledTag = styled(Tag)`
-  flex-shrink: 0;
+const StyledAggregateDropdownContainer = styled.div<{
+  isNonInteractive: boolean;
+}>`
+  display: flex;
+  pointer-events: ${({ isNonInteractive }) =>
+    isNonInteractive ? 'none' : 'auto'};
 `;
 
 const StyledFieldPlaceholderCell = styled.div<{ widthOfFields: number }>`
@@ -103,67 +77,74 @@ const StyledFieldPlaceholderCell = styled.div<{ widthOfFields: number }>`
   z-index: ${TABLE_Z_INDEX.groupSection.normalCell};
 `;
 
-const StyledRecordTableDragAndDropPlaceholderCell = styled.div<{
-  shouldDisplayBorderBottom: boolean;
-}>`
+const StyledRecordTableDragAndDropPlaceholderCell = styled.div`
+  background-color: ${themeCssVariables.background.primary};
+  border-bottom: 1px solid ${themeCssVariables.background.primary};
   height: ${RECORD_TABLE_ROW_HEIGHT}px;
-  width: ${RECORD_TABLE_COLUMN_DRAG_AND_DROP_WIDTH}px;
+
+  inset-inline-start: 0;
+
   min-width: ${RECORD_TABLE_COLUMN_DRAG_AND_DROP_WIDTH}px;
 
-  background-color: ${({ theme }) => theme.background.primary};
-
-  border-bottom: ${({ theme, shouldDisplayBorderBottom }) =>
-    shouldDisplayBorderBottom
-      ? `1px solid ${theme.background.primary}`
-      : 'none'};
-
   position: sticky;
-  left: 0;
+  width: ${RECORD_TABLE_COLUMN_DRAG_AND_DROP_WIDTH}px;
   z-index: ${TABLE_Z_INDEX.groupSection.stickyCell};
 `;
 
 export const RecordTableRecordGroupSection = () => {
-  const theme = useTheme();
-
   const currentRecordGroupId = useCurrentRecordGroupId();
+
+  const shouldHide = useShouldHideRecordGroup(currentRecordGroupId);
 
   const { objectMetadataItem } = useRecordTableContextOrThrow();
 
-  const { aggregateValue, aggregateLabel } =
-    useAggregateRecordsForRecordTableSection();
+  const recordGroupDefinition = useAtomFamilyStateValue(
+    recordGroupDefinitionFamilyState,
+    currentRecordGroupId,
+  );
+
+  const recordIndexGroupFieldMetadataItem = useAtomComponentStateValue(
+    recordIndexGroupFieldMetadataItemComponentState,
+  );
+
+  const recordIndexAggregateDisplayValueForGroupValue =
+    useAtomComponentFamilyStateValue(
+      recordIndexAggregateDisplayValueForGroupValueComponentFamilyState,
+      { groupValue: recordGroupDefinition?.value ?? '' },
+    );
+
+  const recordIndexAggregateDisplayLabel = useAtomComponentStateValue(
+    recordIndexAggregateDisplayLabelComponentState,
+  );
 
   const { labelIdentifierFieldMetadataItem } = useRecordIndexContextOrThrow();
 
-  const visibleRecordFields = useRecoilComponentValue(
+  const visibleRecordFields = useAtomComponentSelectorValue(
     visibleRecordFieldsComponentSelector,
   );
 
-  const isMobile = useIsMobile();
+  const firstColumnWidthOverride = useRecordTableFirstColumnWidthOverride();
 
-  const widthOfLabelIdentifierRecordField = isMobile
-    ? RECORD_TABLE_LABEL_IDENTIFIER_COLUMN_WIDTH_ON_MOBILE
-    : (visibleRecordFields.find(
-        findByProperty(
-          'fieldMetadataItemId',
-          labelIdentifierFieldMetadataItem?.id ?? '',
-        ),
-      )?.size ?? RECORD_TABLE_COLUMN_MIN_WIDTH);
+  const widthOfLabelIdentifierRecordField =
+    firstColumnWidthOverride ??
+    visibleRecordFields.find(
+      findByProperty(
+        'fieldMetadataItemId',
+        labelIdentifierFieldMetadataItem?.id ?? '',
+      ),
+    )?.size ??
+    RECORD_TABLE_COLUMN_MIN_WIDTH;
 
   const [
     isRecordGroupTableSectionToggled,
     setIsRecordGroupTableSectionToggled,
-  ] = useRecoilComponentFamilyState(
+  ] = useAtomComponentFamilyState(
     isRecordGroupTableSectionToggledComponentState,
     currentRecordGroupId,
   );
 
-  const recordGroup = useRecoilValue(
-    recordGroupDefinitionFamilyState(currentRecordGroupId),
-  );
-
-  const handleDropdownToggle = useCallback(() => {
-    setIsRecordGroupTableSectionToggled((prevState) => !prevState);
-  }, [setIsRecordGroupTableSectionToggled]);
+  const isAggregateDropdownNonInteractive =
+    useIsRecordTableWidgetAggregateNonInteractive() ?? false;
 
   const visibleRecordFieldsWithoutLabelIdentifier = visibleRecordFields.filter(
     filterOutByProperty(
@@ -181,80 +162,42 @@ export const RecordTableRecordGroupSection = () => {
     sumOfWidthOfVisibleRecordFieldsAfterLabelIdentifierField +
     sumOfBorderWidthForFields;
 
-  const allRecordIds = useRecoilComponentValue(
-    recordIndexAllRecordIdsComponentSelector,
-  );
+  if (shouldHide) {
+    return null;
+  }
 
-  const recordIdsOfThisGroup = useRecoilComponentFamilyValue(
-    recordIndexRecordIdsByGroupComponentFamilyState,
-    recordGroup?.id ?? '',
-  );
-
-  const indexOfFirstRowOfThisGroup = allRecordIds.findIndex(
-    (value) => value === recordIdsOfThisGroup[0],
-  );
-
-  const isFirstRowActive = useRecoilComponentFamilyValue(
-    isRecordTableRowActiveComponentFamilyState,
-    indexOfFirstRowOfThisGroup,
-  );
-
-  const isFirstRowFocused = useRecoilComponentFamilyValue(
-    isRecordTableRowFocusedComponentFamilyState,
-    indexOfFirstRowOfThisGroup,
-  );
-
-  const isFirstRowActiveOrFocused = isFirstRowActive || isFirstRowFocused;
-
-  const shouldDisplayBorderBottom =
-    !isFirstRowActiveOrFocused || !isRecordGroupTableSectionToggled;
-
-  if (!isDefined(recordGroup)) {
+  if (!isDefined(recordGroupDefinition)) {
     return null;
   }
 
   return (
-    <StyledTrContainer
-      onClick={handleDropdownToggle}
-      shouldDisplayBorderBottom={shouldDisplayBorderBottom}
-    >
-      <StyledRecordTableDragAndDropPlaceholderCell
-        shouldDisplayBorderBottom={shouldDisplayBorderBottom}
-      />
-      <StyledChevronContainer>
-        <StyledAnimatedLightIconButton
-          Icon={IconChevronDown}
-          size="small"
-          accent="secondary"
-          animate={{ rotate: !isRecordGroupTableSectionToggled ? -90 : 0 }}
-          transition={{ duration: theme.animation.duration.normal }}
-        />
-      </StyledChevronContainer>
-      <StyledRecordGroupSection
+    <StyledTrContainer>
+      <StyledRecordTableDragAndDropPlaceholderCell />
+      <StyledRecordGroupHeaderContainer
         className="disable-shadow"
         width={widthOfLabelIdentifierRecordField}
       >
-        <StyledTag
-          variant={
-            recordGroup.type !== RecordGroupDefinitionType.NoValue
-              ? 'solid'
-              : 'outline'
+        <RecordGroupSectionHeader
+          recordGroupDefinition={recordGroupDefinition}
+          fieldMetadataItem={recordIndexGroupFieldMetadataItem}
+          isExpanded={isRecordGroupTableSectionToggled}
+          onToggle={() =>
+            setIsRecordGroupTableSectionToggled((prevState) => !prevState)
           }
-          color={
-            recordGroup.type !== RecordGroupDefinitionType.NoValue
-              ? recordGroup.color
-              : 'transparent'
-          }
-          text={recordGroup.title}
-          weight="medium"
+          chevronWidth={RECORD_TABLE_COLUMN_CHECKBOX_WIDTH}
         />
-        <RecordBoardColumnHeaderAggregateDropdown
-          aggregateValue={aggregateValue}
-          dropdownId={`record-group-section-aggregate-dropdown-${currentRecordGroupId}`}
-          objectMetadataItem={objectMetadataItem}
-          aggregateLabel={aggregateLabel}
-        />
-      </StyledRecordGroupSection>
+        <StyledAggregateDropdownContainer
+          isNonInteractive={isAggregateDropdownNonInteractive}
+          inert={isAggregateDropdownNonInteractive || undefined}
+        >
+          <RecordGroupAggregateDropdown
+            aggregateValue={recordIndexAggregateDisplayValueForGroupValue}
+            dropdownId={`record-group-section-aggregate-dropdown-${currentRecordGroupId}`}
+            objectMetadataItem={objectMetadataItem}
+            aggregateLabel={recordIndexAggregateDisplayLabel}
+          />
+        </StyledAggregateDropdownContainer>
+      </StyledRecordGroupHeaderContainer>
       <StyledFieldPlaceholderCell widthOfFields={fieldsPlaceholderWidth} />
       <RecordTableAddButtonPlaceholderCell />
       <RecordTableGroupSectionLastDynamicFillingCell />

@@ -2,24 +2,23 @@ import { currentWorkspaceMemberState } from '@/auth/states/currentWorkspaceMembe
 import { MAX_SEARCH_RESULTS } from '@/command-menu/constants/MaxSearchResults';
 import { useApolloCoreClient } from '@/object-metadata/hooks/useApolloCoreClient';
 import { useDoObjectMetadataItemsExist } from '@/object-metadata/hooks/useDoObjectMetadataItemsExist';
-import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
-import { type WatchQueryFetchPolicy } from '@apollo/client';
+import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
+import { isSearchQueryWaitingForData } from '@/object-record/utils/isSearchQueryWaitingForData';
+import { mergeSearchFetchMoreResult } from '@/object-record/utils/mergeSearchFetchMoreResult';
+import { NetworkStatus, type WatchQueryFetchPolicy } from '@apollo/client';
+import { useQuery } from '@apollo/client/react';
 import { useMemo } from 'react';
-import { useRecoilValue } from 'recoil';
 import { isDefined } from 'twenty-shared/utils';
 import {
   type ObjectRecordFilterInput,
-  type SearchQuery,
-  useSearchQuery,
+  SearchDocument,
 } from '~/generated/graphql';
-import { logError } from '~/utils/logError';
 
 // maybe we should look at ObjectMetadataItemIdentifier to update the API even though there are many location to update
-export type UseSearchRecordsParams = {
+type UseSearchRecordsParams = {
   objectNameSingulars: string[];
   limit?: number;
   onError?: (error?: Error) => void;
-  onCompleted?: (data: SearchQuery) => void;
   skip?: boolean;
   fetchPolicy?: WatchQueryFetchPolicy;
   searchInput?: string;
@@ -30,18 +29,25 @@ export const useObjectRecordSearchRecords = ({
   objectNameSingulars,
   searchInput,
   limit,
-  onCompleted,
   skip,
   filter,
   fetchPolicy,
 }: UseSearchRecordsParams) => {
-  const currentWorkspaceMember = useRecoilValue(currentWorkspaceMemberState);
+  const currentWorkspaceMember = useAtomStateValue(currentWorkspaceMemberState);
   const areDefined = useDoObjectMetadataItemsExist(objectNameSingulars);
 
-  const { enqueueErrorSnackBar } = useSnackBar();
   const apolloCoreClient = useApolloCoreClient();
 
-  const { data, loading, error, previousData } = useSearchQuery({
+  const {
+    data,
+    dataState,
+    loading,
+    error,
+    previousData,
+    fetchMore,
+    networkStatus,
+    observable,
+  } = useQuery(SearchDocument, {
     skip:
       skip || !areDefined || !currentWorkspaceMember || !isDefined(searchInput),
     variables: {
@@ -52,28 +58,43 @@ export const useObjectRecordSearchRecords = ({
     },
     fetchPolicy: fetchPolicy,
     client: apolloCoreClient,
-    onCompleted: onCompleted,
-    onError: (error) => {
-      logError(
-        `useSearchRecords for "${objectNameSingulars.join(', ')}" error : ` +
-          error,
-      );
-      enqueueErrorSnackBar({
-        apolloError: error,
-      });
-    },
   });
 
-  const effectiveData = loading ? previousData : data;
+  const isWaitingForData = isSearchQueryWaitingForData({ loading, dataState });
+
+  const effectiveData = isWaitingForData ? previousData : data;
 
   const searchRecords = useMemo(
-    () => effectiveData?.search.edges.map((edge) => edge.node) || [],
+    () => effectiveData?.search?.edges?.map((edge) => edge.node) || [],
     [effectiveData],
   );
 
+  const pageInfo = effectiveData?.search?.pageInfo;
+  const hasNextPage = pageInfo?.hasNextPage ?? false;
+
+  const fetchMoreRecords = async () => {
+    if (!hasNextPage || isWaitingForData) {
+      return;
+    }
+
+    await fetchMore({
+      variables: { after: pageInfo?.endCursor },
+      updateQuery: (previousResult, { fetchMoreResult, variables }) =>
+        mergeSearchFetchMoreResult({
+          previousResult,
+          fetchMoreResult,
+          requestVariables: variables,
+          currentVariables: observable.variables,
+        }),
+    });
+  };
+
   return {
     searchRecords,
-    loading,
+    loading: isWaitingForData,
     error,
+    hasNextPage,
+    fetchMoreRecords,
+    isFetchingMoreRecords: networkStatus === NetworkStatus.fetchMore,
   };
 };

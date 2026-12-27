@@ -1,4 +1,4 @@
-import { useContext } from 'react';
+import { type ReactElement, useContext } from 'react';
 
 import { useObjectMetadataItem } from '@/object-metadata/hooks/useObjectMetadataItem';
 import { useIsRecordReadOnly } from '@/object-record/read-only/hooks/useIsRecordReadOnly';
@@ -10,10 +10,12 @@ import { RelationType } from '~/generated-metadata/graphql';
 
 type RecordDetailRelationSectionDropdownProps = {
   loading: boolean;
+  dropdownTriggerClickableComponent: ReactElement;
 };
 
 export const RecordDetailRelationSectionDropdown = ({
   loading,
+  dropdownTriggerClickableComponent,
 }: RecordDetailRelationSectionDropdownProps) => {
   const { fieldDefinition, isRecordFieldReadOnly, recordId } =
     useContext(FieldContext);
@@ -52,10 +54,16 @@ export const RecordDetailRelationSectionDropdown = ({
   }
 
   if (isToOneObject) {
-    return <RecordDetailRelationSectionDropdownToOne />;
-  } else if (isToManyObjects) {
-    return <RecordDetailRelationSectionDropdownToMany />;
-  } else {
-    return null;
+    return (
+      <RecordDetailRelationSectionDropdownToOne
+        dropdownTriggerClickableComponent={dropdownTriggerClickableComponent}
+      />
+    );
   }
+
+  return isToManyObjects ? (
+    <RecordDetailRelationSectionDropdownToMany
+      dropdownTriggerClickableComponent={dropdownTriggerClickableComponent}
+    />
+  ) : null;
 };

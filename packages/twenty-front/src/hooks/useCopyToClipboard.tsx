@@ -1,34 +1,56 @@
-import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
-import { useTheme } from '@emotion/react';
 import { useLingui } from '@lingui/react/macro';
-import { IconCopy, IconExclamationCircle } from 'twenty-ui/display';
-
+import { isDefined } from 'twenty-shared/utils';
+import { useToast } from 'twenty-ui/components/feedback';
+import { IconCopy, IconExclamationCircle } from 'twenty-ui/icon';
+import { useTheme } from 'twenty-ui/theme';
 export const useCopyToClipboard = () => {
   const theme = useTheme();
-  const { enqueueSuccessSnackBar, enqueueErrorSnackBar } = useSnackBar();
+  const { enqueueToast } = useToast();
   const { t } = useLingui();
 
-  const copyToClipboard = async (valueAsString: string, message?: string) => {
+  const writeToClipboard = async (
+    valueAsString: string,
+    successMessage: string | null,
+  ) => {
+    if (!window.isSecureContext) {
+      enqueueToast({
+        status: 'error',
+        children: t`Clipboard requires a secure connection (HTTPS). Please access this app over HTTPS to enable copying.`,
+        icon: <IconExclamationCircle size={16} color="red" />,
+        duration: 6000,
+      });
+
+      return;
+    }
+
     try {
       await navigator.clipboard.writeText(valueAsString);
 
-      enqueueSuccessSnackBar({
-        message: message || t`Copied to clipboard`,
-        options: {
-          icon: <IconCopy size={theme.icon.size.md} />,
-          duration: 2000,
-        },
+      if (!isDefined(successMessage)) {
+        return;
+      }
+
+      enqueueToast({
+        status: 'success',
+        children: successMessage,
+        icon: <IconCopy size={theme.icon.size.md} />,
+        duration: 2000,
       });
     } catch {
-      enqueueErrorSnackBar({
-        message: t`Couldn't copy to clipboard`,
-        options: {
-          icon: <IconExclamationCircle size={16} color="red" />,
-          duration: 2000,
-        },
+      enqueueToast({
+        status: 'error',
+        children: t`Couldn't copy to clipboard`,
+        icon: <IconExclamationCircle size={16} color="red" />,
+        duration: 2000,
       });
     }
   };
 
-  return { copyToClipboard };
+  const copyToClipboard = async (valueAsString: string, message?: string) =>
+    await writeToClipboard(valueAsString, message || t`Copied to clipboard`);
+
+  const copyToClipboardWithoutSuccessToast = async (valueAsString: string) =>
+    await writeToClipboard(valueAsString, null);
+
+  return { copyToClipboard, copyToClipboardWithoutSuccessToast };
 };

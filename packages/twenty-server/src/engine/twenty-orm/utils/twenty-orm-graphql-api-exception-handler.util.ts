@@ -1,23 +1,15 @@
 import { UserInputError } from 'src/engine/core-modules/graphql/utils/graphql-errors.util';
-import {
-  type TwentyORMException,
-  TwentyORMExceptionCode,
-} from 'src/engine/twenty-orm/exceptions/twenty-orm.exception';
+import { type TwentyOrmException } from 'src/engine/twenty-orm/exceptions/twenty-orm.exception';
+import { isTwentyOrmUserInputError } from 'src/engine/twenty-orm/utils/is-twenty-orm-user-input-error.util';
 
-export const twentyORMGraphqlApiExceptionHandler = (
-  error: TwentyORMException,
+export const twentyOrmGraphqlApiExceptionHandler = (
+  error: TwentyOrmException,
 ) => {
-  switch (error.code) {
-    case TwentyORMExceptionCode.INVALID_INPUT:
-    case TwentyORMExceptionCode.DUPLICATE_ENTRY_DETECTED:
-    case TwentyORMExceptionCode.CONNECT_RECORD_NOT_FOUND:
-    case TwentyORMExceptionCode.CONNECT_NOT_ALLOWED:
-    case TwentyORMExceptionCode.CONNECT_UNIQUE_CONSTRAINT_ERROR:
-      throw new UserInputError(error.message, {
-        userFriendlyMessage: error.userFriendlyMessage,
-      });
-    default: {
-      throw error;
-    }
+  if (isTwentyOrmUserInputError(error)) {
+    throw new UserInputError(error.message, {
+      userFriendlyMessage: error.userFriendlyMessage,
+    });
   }
+
+  throw error;
 };

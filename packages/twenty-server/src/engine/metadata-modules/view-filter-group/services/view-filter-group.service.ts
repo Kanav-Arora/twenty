@@ -1,10 +1,23 @@
 import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
 
 import { isDefined } from 'twenty-shared/utils';
-import { IsNull, Repository } from 'typeorm';
 
-import { ViewFilterGroupEntity } from 'src/engine/metadata-modules/view-filter-group/entities/view-filter-group.entity';
+import { type WorkspaceAuthContext } from 'src/engine/core-modules/auth/types/workspace-auth-context.type';
+import { ApplicationService } from 'src/engine/core-modules/application/application.service';
+import { WorkspaceManyOrAllFlatEntityMapsCacheService } from 'src/engine/metadata-modules/flat-entity/services/workspace-many-or-all-flat-entity-maps-cache.service';
+import { splitEntitiesByRemovalStrategy } from 'src/engine/metadata-modules/flat-entity/utils/split-entities-by-removal-strategy.util';
+import { collectViewFilterGroupDescendants } from 'src/engine/metadata-modules/flat-view-filter-group/utils/collect-view-filter-group-descendants.util';
+import { isSameViewChild } from 'src/engine/metadata-modules/flat-view/utils/is-same-view-child.util';
+import { reuseRemovedFlatEntities } from 'src/engine/metadata-modules/overrides/utils/reuse-removed-flat-entities.util';
+import { findActiveFlatEntityById } from 'src/engine/metadata-modules/overrides/utils/find-active-flat-entity-by-id.util';
+import { findFlatEntityByIdInFlatEntityMapsOrThrow } from 'src/engine/metadata-modules/flat-entity/utils/find-flat-entity-by-id-in-flat-entity-maps-or-throw.util';
+import { findFlatEntityByUniversalIdentifierOrThrow } from 'src/engine/metadata-modules/flat-entity/utils/find-flat-entity-by-universal-identifier-or-throw.util';
+import { type FlatViewFilterGroup } from 'src/engine/metadata-modules/flat-view-filter-group/types/flat-view-filter-group.type';
+import { findManyFlatViewChildrenVisibleToCaller } from 'src/engine/metadata-modules/flat-view/utils/find-many-flat-view-children-visible-to-caller.util';
+import { sortByPositionInViewFilterGroup } from 'src/engine/metadata-modules/flat-view/utils/sort-by-position-in-view-filter-group.util';
+import { fromCreateViewFilterGroupInputToFlatViewFilterGroupToCreate } from 'src/engine/metadata-modules/flat-view-filter-group/utils/from-create-view-filter-group-input-to-flat-view-filter-group-to-create.util';
+import { fromDestroyViewFilterGroupInputToFlatViewFilterGroupOrThrow } from 'src/engine/metadata-modules/flat-view-filter-group/utils/from-destroy-view-filter-group-input-to-flat-view-filter-group-or-throw.util';
+import { fromUpdateViewFilterGroupInputToFlatViewFilterGroupToUpdateOrThrow } from 'src/engine/metadata-modules/flat-view-filter-group/utils/from-update-view-filter-group-input-to-flat-view-filter-group-to-update-or-throw.util';
 import {
   ViewFilterGroupException,
   ViewFilterGroupExceptionCode,
@@ -12,197 +25,405 @@ import {
   generateViewFilterGroupExceptionMessage,
   generateViewFilterGroupUserFriendlyExceptionMessage,
 } from 'src/engine/metadata-modules/view-filter-group/exceptions/view-filter-group.exception';
-import { FIND_ALL_CORE_VIEWS_GRAPHQL_OPERATION } from 'src/engine/metadata-modules/view/constants/find-all-core-views-graphql-operation.constant';
-import { WorkspaceCacheStorageService } from 'src/engine/workspace-cache-storage/workspace-cache-storage.service';
+import { type CreateViewFilterGroupInput } from 'src/engine/metadata-modules/view-filter-group/dtos/inputs/create-view-filter-group.input';
+import { type DeleteViewFilterGroupInput } from 'src/engine/metadata-modules/view-filter-group/dtos/inputs/delete-view-filter-group.input';
+import { type DestroyViewFilterGroupInput } from 'src/engine/metadata-modules/view-filter-group/dtos/inputs/destroy-view-filter-group.input';
+import { type UpdateViewFilterGroupInput } from 'src/engine/metadata-modules/view-filter-group/dtos/inputs/update-view-filter-group.input';
+import { type ViewFilterGroupDTO } from 'src/engine/metadata-modules/view-filter-group/dtos/view-filter-group.dto';
+import { fromFlatViewFilterGroupToViewFilterGroupDto } from 'src/engine/metadata-modules/view-filter-group/utils/from-flat-view-filter-group-to-view-filter-group-dto.util';
+import { WorkspaceMigrationBuilderException } from 'src/engine/workspace-manager/workspace-migration/exceptions/workspace-migration-builder-exception';
+import { WorkspaceMigrationValidateBuildAndRunService } from 'src/engine/workspace-manager/workspace-migration/services/workspace-migration-validate-build-and-run-service';
+import { MetadataVisibilityService } from 'src/engine/permissions/metadata-permissions/services/metadata-visibility.service';
 
 @Injectable()
 export class ViewFilterGroupService {
   constructor(
-    @InjectRepository(ViewFilterGroupEntity)
-    private readonly viewFilterGroupRepository: Repository<ViewFilterGroupEntity>,
-    private readonly workspaceCacheStorageService: WorkspaceCacheStorageService,
+    private readonly workspaceMigrationValidateBuildAndRunService: WorkspaceMigrationValidateBuildAndRunService,
+    private readonly flatEntityMapsCacheService: WorkspaceManyOrAllFlatEntityMapsCacheService,
+    private readonly applicationService: ApplicationService,
+    private readonly metadataVisibilityService: MetadataVisibilityService,
   ) {}
 
-  async findByWorkspaceId(
-    workspaceId: string,
-  ): Promise<ViewFilterGroupEntity[]> {
-    return this.viewFilterGroupRepository.find({
-      where: {
-        workspaceId,
-        deletedAt: IsNull(),
-      },
-      order: { positionInViewFilterGroup: 'ASC' },
-      relations: [
-        'workspace',
-        'view',
-        'viewFilters',
-        'parentViewFilterGroup',
-        'childViewFilterGroups',
-      ],
-    });
-  }
-
-  async findByViewId(
-    workspaceId: string,
-    viewId: string,
-  ): Promise<ViewFilterGroupEntity[]> {
-    return this.viewFilterGroupRepository.find({
-      where: {
-        workspaceId,
-        viewId,
-        deletedAt: IsNull(),
-      },
-      order: { positionInViewFilterGroup: 'ASC' },
-      relations: [
-        'workspace',
-        'view',
-        'viewFilters',
-        'parentViewFilterGroup',
-        'childViewFilterGroups',
-      ],
-    });
-  }
-
-  async findById(
-    id: string,
-    workspaceId: string,
-  ): Promise<ViewFilterGroupEntity | null> {
-    const viewFilterGroup = await this.viewFilterGroupRepository.findOne({
-      where: {
-        id,
-        workspaceId,
-        deletedAt: IsNull(),
-      },
-      relations: [
-        'workspace',
-        'view',
-        'viewFilters',
-        'parentViewFilterGroup',
-        'childViewFilterGroups',
-      ],
-    });
-
-    return viewFilterGroup || null;
-  }
-
-  async create(
-    viewFilterGroupData: Partial<ViewFilterGroupEntity>,
-  ): Promise<ViewFilterGroupEntity> {
-    if (!isDefined(viewFilterGroupData.workspaceId)) {
-      throw new ViewFilterGroupException(
-        generateViewFilterGroupExceptionMessage(
-          ViewFilterGroupExceptionMessageKey.WORKSPACE_ID_REQUIRED,
-        ),
-        ViewFilterGroupExceptionCode.INVALID_VIEW_FILTER_GROUP_DATA,
+  async createOne({
+    createViewFilterGroupInput,
+    workspaceId,
+    authContext,
+  }: {
+    createViewFilterGroupInput: CreateViewFilterGroupInput;
+    workspaceId: string;
+    authContext: WorkspaceAuthContext | undefined;
+  }): Promise<ViewFilterGroupDTO> {
+    const { workspaceCustomFlatApplication } =
+      await this.applicationService.findWorkspaceTwentyStandardAndCustomApplicationOrThrow(
         {
-          userFriendlyMessage:
-            generateViewFilterGroupUserFriendlyExceptionMessage(
-              ViewFilterGroupExceptionMessageKey.WORKSPACE_ID_REQUIRED,
-            ),
+          workspaceId,
         },
       );
-    }
 
-    if (!isDefined(viewFilterGroupData.viewId)) {
-      throw new ViewFilterGroupException(
-        generateViewFilterGroupExceptionMessage(
-          ViewFilterGroupExceptionMessageKey.VIEW_ID_REQUIRED,
-        ),
-        ViewFilterGroupExceptionCode.INVALID_VIEW_FILTER_GROUP_DATA,
+    const {
+      flatViewMaps: existingFlatViewMaps,
+      flatViewFilterGroupMaps: existingFlatViewFilterGroupMaps,
+    } =
+      await this.flatEntityMapsCacheService.getOrRecomputeManyOrAllFlatEntityMaps(
         {
-          userFriendlyMessage:
-            generateViewFilterGroupUserFriendlyExceptionMessage(
-              ViewFilterGroupExceptionMessageKey.VIEW_ID_REQUIRED,
-            ),
+          workspaceId,
+          flatMapsKeys: ['flatViewMaps', 'flatViewFilterGroupMaps'],
         },
       );
-    }
 
-    const viewFilterGroup =
-      this.viewFilterGroupRepository.create(viewFilterGroupData);
+    const flatViewFilterGroupToCreate =
+      fromCreateViewFilterGroupInputToFlatViewFilterGroupToCreate({
+        createViewFilterGroupInput,
+        flatApplication: workspaceCustomFlatApplication,
+        flatViewMaps: existingFlatViewMaps,
+        flatViewFilterGroupMaps: existingFlatViewFilterGroupMaps,
+      });
 
-    await this.flushGraphQLCache(viewFilterGroupData.workspaceId);
+    const { flatEntitiesToCreate, flatEntitiesToReactivate } =
+      reuseRemovedFlatEntities({
+        metadataName: 'viewFilterGroup',
+        flatEntitiesToCreate: [flatViewFilterGroupToCreate],
+        flatEntityMaps: existingFlatViewFilterGroupMaps,
+        isSameElement: isSameViewChild,
+        workspaceCustomApplicationUniversalIdentifier:
+          workspaceCustomFlatApplication.universalIdentifier,
+      });
 
-    const savedViewFilterGroup =
-      await this.viewFilterGroupRepository.save(viewFilterGroup);
+    const buildAndRunResult =
+      await this.workspaceMigrationValidateBuildAndRunService.validateBuildAndRunWorkspaceMigration(
+        {
+          allFlatEntityOperationByMetadataName: {
+            viewFilterGroup: {
+              flatEntityToCreate: flatEntitiesToCreate,
+              flatEntityToDelete: [],
+              flatEntityToUpdate: flatEntitiesToReactivate,
+            },
+          },
+          workspaceId,
+          isSystemBuild: false,
+          authContext,
+          applicationUniversalIdentifier:
+            workspaceCustomFlatApplication.universalIdentifier,
+        },
+      );
 
-    await this.flushGraphQLCache(viewFilterGroupData.workspaceId);
-
-    return savedViewFilterGroup;
-  }
-
-  async update(
-    id: string,
-    workspaceId: string,
-    updateData: Partial<ViewFilterGroupEntity>,
-  ): Promise<ViewFilterGroupEntity> {
-    const existingViewFilterGroup = await this.findById(id, workspaceId);
-
-    if (!isDefined(existingViewFilterGroup)) {
-      throw new ViewFilterGroupException(
-        generateViewFilterGroupExceptionMessage(
-          ViewFilterGroupExceptionMessageKey.VIEW_FILTER_GROUP_NOT_FOUND,
-          id,
-        ),
-        ViewFilterGroupExceptionCode.VIEW_FILTER_GROUP_NOT_FOUND,
+    if (buildAndRunResult.status === 'fail') {
+      throw new WorkspaceMigrationBuilderException(
+        buildAndRunResult,
+        'Multiple validation errors occurred while creating view filter group',
       );
     }
 
-    const updatedViewFilterGroup = await this.viewFilterGroupRepository.save({
-      id,
-      ...updateData,
-    });
+    const {
+      flatViewFilterGroupMaps: recomputedExistingFlatViewFilterGroupMaps,
+    } =
+      await this.flatEntityMapsCacheService.getOrRecomputeManyOrAllFlatEntityMaps(
+        {
+          workspaceId,
+          flatMapsKeys: ['flatViewFilterGroupMaps'],
+        },
+      );
 
-    await this.flushGraphQLCache(workspaceId);
-
-    return { ...existingViewFilterGroup, ...updatedViewFilterGroup };
+    return fromFlatViewFilterGroupToViewFilterGroupDto(
+      findFlatEntityByIdInFlatEntityMapsOrThrow({
+        flatEntityId: flatViewFilterGroupToCreate.id,
+        flatEntityMaps: recomputedExistingFlatViewFilterGroupMaps,
+      }),
+    );
   }
 
-  async delete(
-    id: string,
-    workspaceId: string,
-  ): Promise<ViewFilterGroupEntity> {
-    const viewFilterGroup = await this.findById(id, workspaceId);
+  async updateOne({
+    id,
+    updateViewFilterGroupInput,
+    workspaceId,
+    authContext,
+  }: {
+    id: string;
+    workspaceId: string;
+    updateViewFilterGroupInput: UpdateViewFilterGroupInput;
+    authContext: WorkspaceAuthContext | undefined;
+  }): Promise<ViewFilterGroupDTO> {
+    const { workspaceCustomFlatApplication } =
+      await this.applicationService.findWorkspaceTwentyStandardAndCustomApplicationOrThrow(
+        {
+          workspaceId,
+        },
+      );
 
-    if (!isDefined(viewFilterGroup)) {
-      throw new ViewFilterGroupException(
-        generateViewFilterGroupExceptionMessage(
-          ViewFilterGroupExceptionMessageKey.VIEW_FILTER_GROUP_NOT_FOUND,
-          id,
-        ),
-        ViewFilterGroupExceptionCode.VIEW_FILTER_GROUP_NOT_FOUND,
+    const { flatViewFilterGroupMaps: existingFlatViewFilterGroupMaps } =
+      await this.flatEntityMapsCacheService.getOrRecomputeManyOrAllFlatEntityMaps(
+        {
+          workspaceId,
+          flatMapsKeys: ['flatViewFilterGroupMaps'],
+        },
+      );
+
+    const optimisticallyUpdatedFlatViewFilterGroup =
+      fromUpdateViewFilterGroupInputToFlatViewFilterGroupToUpdateOrThrow({
+        callerApplicationUniversalIdentifier:
+          workspaceCustomFlatApplication.universalIdentifier,
+        workspaceCustomApplicationUniversalIdentifier:
+          workspaceCustomFlatApplication.universalIdentifier,
+        flatViewFilterGroupMaps: existingFlatViewFilterGroupMaps,
+        updateViewFilterGroupInput: { id, ...updateViewFilterGroupInput },
+      });
+
+    const validateAndBuildResult =
+      await this.workspaceMigrationValidateBuildAndRunService.validateBuildAndRunWorkspaceMigration(
+        {
+          allFlatEntityOperationByMetadataName: {
+            viewFilterGroup: {
+              flatEntityToCreate: [],
+              flatEntityToDelete: [],
+              flatEntityToUpdate: [optimisticallyUpdatedFlatViewFilterGroup],
+            },
+          },
+          workspaceId,
+          isSystemBuild: false,
+          authContext,
+          applicationUniversalIdentifier:
+            workspaceCustomFlatApplication.universalIdentifier,
+        },
+      );
+
+    if (validateAndBuildResult.status === 'fail') {
+      throw new WorkspaceMigrationBuilderException(
+        validateAndBuildResult,
+        'Multiple validation errors occurred while updating view filter group',
       );
     }
 
-    await this.viewFilterGroupRepository.softDelete(id);
-
-    return viewFilterGroup;
-  }
-
-  async destroy(id: string, workspaceId: string): Promise<boolean> {
-    const viewFilterGroup = await this.findById(id, workspaceId);
-
-    if (!isDefined(viewFilterGroup)) {
-      throw new ViewFilterGroupException(
-        generateViewFilterGroupExceptionMessage(
-          ViewFilterGroupExceptionMessageKey.VIEW_FILTER_GROUP_NOT_FOUND,
-          id,
-        ),
-        ViewFilterGroupExceptionCode.VIEW_FILTER_GROUP_NOT_FOUND,
+    const {
+      flatViewFilterGroupMaps: recomputedExistingFlatViewFilterGroupMaps,
+    } =
+      await this.flatEntityMapsCacheService.getOrRecomputeManyOrAllFlatEntityMaps(
+        {
+          workspaceId,
+          flatMapsKeys: ['flatViewFilterGroupMaps'],
+        },
       );
-    }
 
-    await this.viewFilterGroupRepository.delete(id);
-
-    await this.flushGraphQLCache(workspaceId);
-
-    return true;
+    return fromFlatViewFilterGroupToViewFilterGroupDto(
+      findFlatEntityByUniversalIdentifierOrThrow({
+        universalIdentifier:
+          optimisticallyUpdatedFlatViewFilterGroup.universalIdentifier,
+        flatEntityMaps: recomputedExistingFlatViewFilterGroupMaps,
+      }),
+    );
   }
 
-  private async flushGraphQLCache(workspaceId: string): Promise<void> {
-    await this.workspaceCacheStorageService.flushGraphQLOperation({
-      operationName: FIND_ALL_CORE_VIEWS_GRAPHQL_OPERATION,
+  async deleteOne({
+    deleteViewFilterGroupInput,
+    workspaceId,
+    authContext,
+  }: {
+    deleteViewFilterGroupInput: DeleteViewFilterGroupInput;
+    workspaceId: string;
+    authContext: WorkspaceAuthContext | undefined;
+  }): Promise<ViewFilterGroupDTO> {
+    return this.destroyOne({
+      authContext,
+      destroyViewFilterGroupInput: deleteViewFilterGroupInput,
       workspaceId,
     });
+  }
+
+  async destroyOne({
+    destroyViewFilterGroupInput,
+    workspaceId,
+    authContext,
+  }: {
+    destroyViewFilterGroupInput: DestroyViewFilterGroupInput;
+    workspaceId: string;
+    authContext: WorkspaceAuthContext | undefined;
+  }): Promise<ViewFilterGroupDTO> {
+    const { workspaceCustomFlatApplication } =
+      await this.applicationService.findWorkspaceTwentyStandardAndCustomApplicationOrThrow(
+        {
+          workspaceId,
+        },
+      );
+
+    const {
+      flatViewFilterGroupMaps: existingFlatViewFilterGroupMaps,
+      flatViewFilterMaps,
+    } =
+      await this.flatEntityMapsCacheService.getOrRecomputeManyOrAllFlatEntityMaps(
+        {
+          workspaceId,
+          flatMapsKeys: ['flatViewFilterGroupMaps', 'flatViewFilterMaps'],
+        },
+      );
+
+    const existingFlatViewFilterGroup =
+      fromDestroyViewFilterGroupInputToFlatViewFilterGroupOrThrow({
+        destroyViewFilterGroupInput,
+        flatViewFilterGroupMaps: existingFlatViewFilterGroupMaps,
+      });
+
+    const { childViewFilterGroups, viewFilters } =
+      collectViewFilterGroupDescendants({
+        viewFilterGroupId: existingFlatViewFilterGroup.id,
+        flatViewFilterGroups: Object.values(
+          existingFlatViewFilterGroupMaps.byUniversalIdentifier,
+        ).filter(isDefined),
+        flatViewFilters: Object.values(
+          flatViewFilterMaps.byUniversalIdentifier,
+        ).filter(isDefined),
+      });
+
+    const workspaceCustomApplicationUniversalIdentifier =
+      workspaceCustomFlatApplication.universalIdentifier;
+    const now = new Date().toISOString();
+    const viewFilterGroupRemoval = splitEntitiesByRemovalStrategy({
+      metadataName: 'viewFilterGroup',
+      entitiesToRemove: [existingFlatViewFilterGroup, ...childViewFilterGroups],
+      workspaceCustomApplicationUniversalIdentifier,
+      now,
+    });
+    const viewFilterRemoval = splitEntitiesByRemovalStrategy({
+      metadataName: 'viewFilter',
+      entitiesToRemove: viewFilters,
+      workspaceCustomApplicationUniversalIdentifier,
+      now,
+    });
+
+    const validateAndBuildResult =
+      await this.workspaceMigrationValidateBuildAndRunService.validateBuildAndRunWorkspaceMigration(
+        {
+          allFlatEntityOperationByMetadataName: {
+            viewFilterGroup: {
+              flatEntityToCreate: [],
+              flatEntityToDelete: viewFilterGroupRemoval.toHardDelete,
+              flatEntityToUpdate: viewFilterGroupRemoval.toDeactivate,
+            },
+            viewFilter: {
+              flatEntityToCreate: [],
+              flatEntityToDelete: viewFilterRemoval.toHardDelete,
+              flatEntityToUpdate: viewFilterRemoval.toDeactivate,
+            },
+          },
+          workspaceId,
+          isSystemBuild: false,
+          authContext,
+          applicationUniversalIdentifier:
+            workspaceCustomFlatApplication.universalIdentifier,
+        },
+      );
+
+    if (validateAndBuildResult.status === 'fail') {
+      throw new WorkspaceMigrationBuilderException(
+        validateAndBuildResult,
+        'Multiple validation errors occurred while destroying view filter group',
+      );
+    }
+
+    return fromFlatViewFilterGroupToViewFilterGroupDto(
+      existingFlatViewFilterGroup,
+    );
+  }
+
+  async findByWorkspaceId({
+    workspaceId,
+  }: {
+    workspaceId: string;
+  }): Promise<ViewFilterGroupDTO[]> {
+    const flatViewFilterGroups =
+      await this.findManyFlatViewFilterGroupsVisibleToCaller({
+        workspaceId,
+      });
+
+    return flatViewFilterGroups.map(
+      fromFlatViewFilterGroupToViewFilterGroupDto,
+    );
+  }
+
+  async findByViewId({
+    workspaceId,
+    viewId,
+  }: {
+    workspaceId: string;
+    viewId: string;
+  }): Promise<ViewFilterGroupDTO[]> {
+    const flatViewFilterGroups =
+      await this.findManyFlatViewFilterGroupsVisibleToCaller({
+        workspaceId,
+        viewId,
+      });
+
+    return flatViewFilterGroups.map(
+      fromFlatViewFilterGroupToViewFilterGroupDto,
+    );
+  }
+
+  private async findManyFlatViewFilterGroupsVisibleToCaller({
+    workspaceId,
+    viewId,
+  }: {
+    workspaceId: string;
+    viewId?: string;
+  }): Promise<FlatViewFilterGroup[]> {
+    const { flatViewFilterGroupMaps } =
+      await this.flatEntityMapsCacheService.getOrRecomputeManyOrAllFlatEntityMaps(
+        {
+          workspaceId,
+          flatMapsKeys: ['flatViewFilterGroupMaps'],
+        },
+      );
+    const visibleFlatViewById =
+      await this.metadataVisibilityService.findVisibleFlatViewById(workspaceId);
+
+    return sortByPositionInViewFilterGroup(
+      findManyFlatViewChildrenVisibleToCaller({
+        visibleFlatViewById,
+        flatViewChildMaps: flatViewFilterGroupMaps,
+        flatViewChildIdsKey: 'viewFilterGroupIds',
+        viewId,
+      }),
+    );
+  }
+
+  async findByIdOrThrow({
+    id,
+    workspaceId,
+  }: {
+    id: string;
+    workspaceId: string;
+  }): Promise<ViewFilterGroupDTO> {
+    const { flatViewFilterGroupMaps } =
+      await this.flatEntityMapsCacheService.getOrRecomputeManyOrAllFlatEntityMaps(
+        {
+          workspaceId,
+          flatMapsKeys: ['flatViewFilterGroupMaps'],
+        },
+      );
+    const visibleFlatViewById =
+      await this.metadataVisibilityService.findVisibleFlatViewById(workspaceId);
+    const flatViewFilterGroup = findActiveFlatEntityById({
+      metadataName: 'viewFilterGroup',
+      flatEntityId: id,
+      flatEntityMaps: flatViewFilterGroupMaps,
+    });
+
+    if (
+      !isDefined(flatViewFilterGroup) ||
+      !visibleFlatViewById.has(flatViewFilterGroup.viewId)
+    ) {
+      throw new ViewFilterGroupException(
+        generateViewFilterGroupExceptionMessage(
+          ViewFilterGroupExceptionMessageKey.VIEW_FILTER_GROUP_NOT_FOUND,
+          id,
+        ),
+        ViewFilterGroupExceptionCode.VIEW_FILTER_GROUP_NOT_FOUND,
+        {
+          userFriendlyMessage:
+            generateViewFilterGroupUserFriendlyExceptionMessage(
+              ViewFilterGroupExceptionMessageKey.VIEW_FILTER_GROUP_NOT_FOUND,
+            ),
+        },
+      );
+    }
+
+    return fromFlatViewFilterGroupToViewFilterGroupDto(flatViewFilterGroup);
   }
 }

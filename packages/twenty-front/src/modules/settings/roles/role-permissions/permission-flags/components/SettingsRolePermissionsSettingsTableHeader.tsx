@@ -1,77 +1,78 @@
 import { TableHeader } from '@/ui/layout/table/components/TableHeader';
 import { TableRow } from '@/ui/layout/table/components/TableRow';
-import styled from '@emotion/styled';
-import { t } from '@lingui/core/macro';
-import { Checkbox } from 'twenty-ui/input';
+import { Checkbox } from 'twenty-ui/primitives/input';
 
 import { type SettingsRolePermissionsSettingPermission } from '@/settings/roles/role-permissions/permission-flags/types/SettingsRolePermissionsSettingPermission';
+import { getGrantedPermissionFlagCount } from '@/settings/roles/role-permissions/permission-flags/utils/getGrantedPermissionFlagCount';
+import { getRoleWithPermissionFlags } from '@/settings/roles/role-permissions/permission-flags/utils/getRoleWithPermissionFlags';
 import { settingsDraftRoleFamilyState } from '@/settings/roles/states/settingsDraftRoleFamilyState';
-import { useRecoilState } from 'recoil';
-import { v4 } from 'uuid';
+import { useAtomFamilyStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomFamilyStateValue';
+import { useSetAtomFamilyState } from '@/ui/utilities/state/jotai/hooks/useSetAtomFamilyState';
+import { themeCssVariables } from 'twenty-ui/theme';
+import { useLingui } from '@lingui/react/macro';
 
 type SettingsRolePermissionsSettingsTableHeaderProps = {
   roleId: string;
   settingsPermissionsConfig: SettingsRolePermissionsSettingPermission[];
   isEditable: boolean;
+  hasAllAccess: boolean;
 };
-
-const StyledActionsHeader = styled(TableHeader)`
-  align-items: center;
-  display: flex;
-  justify-content: flex-end;
-  padding-right: ${({ theme }) => theme.spacing(1)};
-`;
 
 export const SettingsRolePermissionsSettingsTableHeader = ({
   roleId,
   settingsPermissionsConfig,
   isEditable,
+  hasAllAccess,
 }: SettingsRolePermissionsSettingsTableHeaderProps) => {
-  const [settingsDraftRole, setSettingsDraftRole] = useRecoilState(
-    settingsDraftRoleFamilyState(roleId),
+  const { t } = useLingui();
+  const settingsDraftRole = useAtomFamilyStateValue(
+    settingsDraftRoleFamilyState,
+    roleId,
   );
-  const allSettingsPermissionsEnabled = settingsPermissionsConfig.every(
-    (permission) =>
-      settingsDraftRole.permissionFlags?.some(
-        (permissionFlag) => permissionFlag.flag === permission.key,
-      ),
+  const setSettingsDraftRole = useSetAtomFamilyState(
+    settingsDraftRoleFamilyState,
+    roleId,
   );
-
-  const someSettingsPermissionsEnabled = settingsPermissionsConfig.some(
-    (permission) =>
-      settingsDraftRole.permissionFlags?.some(
-        (permissionFlag) => permissionFlag.flag === permission.key,
-      ),
+  const permissionUniversalIdentifiers = settingsPermissionsConfig.map(
+    ({ universalIdentifier }) => universalIdentifier,
   );
+  const grantedPermissionFlagCount = getGrantedPermissionFlagCount({
+    role: settingsDraftRole,
+    permissions: settingsPermissionsConfig,
+  });
+  const allSettingsPermissionsEnabled =
+    hasAllAccess ||
+    grantedPermissionFlagCount === permissionUniversalIdentifiers.length;
 
   return (
     <TableRow gridAutoColumns="3fr 4fr 24px">
       <TableHeader>{t`Name`}</TableHeader>
       <TableHeader>{t`Description`}</TableHeader>
-      <StyledActionsHeader aria-label={t`Actions`}>
+      <TableHeader
+        align="right"
+        padding={`0 ${themeCssVariables.spacing[1]} 0 ${themeCssVariables.spacing[2]}`}
+        aria-label={t`Actions`}
+      >
         <Checkbox
           checked={allSettingsPermissionsEnabled}
           indeterminate={
-            someSettingsPermissionsEnabled && !allSettingsPermissionsEnabled
+            grantedPermissionFlagCount > 0 && !allSettingsPermissionsEnabled
           }
-          disabled={!isEditable}
-          aria-label={t`Toggle all settings permissions`}
-          onChange={() => {
-            const newValue = !allSettingsPermissionsEnabled;
-
-            setSettingsDraftRole({
-              ...settingsDraftRole,
-              permissionFlags: newValue
-                ? settingsPermissionsConfig.map((permission) => ({
-                    id: v4(),
-                    flag: permission.key,
-                    roleId,
-                  }))
-                : [],
-            });
-          }}
+          disabled={!isEditable || hasAllAccess}
+          aria-label={t`Toggle all permissions`}
+          onCheckedChange={() =>
+            setSettingsDraftRole((currentSettingsDraftRole) =>
+              getRoleWithPermissionFlags({
+                role: currentSettingsDraftRole,
+                changeableUniversalIdentifiers: permissionUniversalIdentifiers,
+                grantedUniversalIdentifiers: allSettingsPermissionsEnabled
+                  ? []
+                  : permissionUniversalIdentifiers,
+              }),
+            )
+          }
         />
-      </StyledActionsHeader>
+      </TableHeader>
     </TableRow>
   );
 };

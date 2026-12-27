@@ -1,41 +1,43 @@
-//
 import { Injectable, Logger } from '@nestjs/common';
 
+import { isNonEmptyString, isString } from '@sniptt/guards';
 import { type GaxiosError } from 'gaxios';
-import { type calendar_v3 as calendarV3 } from 'googleapis';
+import { type calendar_v3 as calendarV3, google } from 'googleapis';
+import { isDefined } from 'twenty-shared/utils';
 
-import { formatGoogleCalendarEvents } from 'src/modules/calendar/calendar-event-import-manager/drivers/google-calendar/utils/format-google-calendar-event.util';
+import { getGoogleCalendarEventStartTime } from 'src/modules/calendar/calendar-event-import-manager/drivers/google-calendar/utils/get-google-calendar-event-start-time.util';
 import { parseGaxiosError } from 'src/modules/calendar/calendar-event-import-manager/drivers/google-calendar/utils/parse-gaxios-error.util';
 import { parseGoogleCalendarError } from 'src/modules/calendar/calendar-event-import-manager/drivers/google-calendar/utils/parse-google-calendar-error.util';
 import { type GetCalendarEventsResponse } from 'src/modules/calendar/calendar-event-import-manager/services/calendar-get-events.service';
-import { OAuth2ClientManagerService } from 'src/modules/connected-account/oauth2-client-manager/services/oauth2-client-manager.service';
-import { type ConnectedAccountWorkspaceEntity } from 'src/modules/connected-account/standard-objects/connected-account.workspace-entity';
+import { type CalendarRecurringEventInstances } from 'src/modules/calendar/calendar-event-import-manager/types/calendar-recurring-event-instances.type';
+import { GoogleOAuth2ClientProvider } from 'src/modules/connected-account/oauth2-client-manager/drivers/google/google-oauth2-client.provider';
+import { type ConnectedAccountEntity } from 'src/engine/metadata-modules/connected-account/entities/connected-account.entity';
 
 @Injectable()
 export class GoogleCalendarGetEventsService {
   private readonly logger = new Logger(GoogleCalendarGetEventsService.name);
 
   constructor(
-    private readonly oAuth2ClientManagerService: OAuth2ClientManagerService,
+    private readonly googleOAuth2ClientProvider: GoogleOAuth2ClientProvider,
   ) {}
 
-  public async getCalendarEvents(
-    connectedAccount: Pick<
-      ConnectedAccountWorkspaceEntity,
-      'provider' | 'refreshToken' | 'id'
-    >,
-    syncCursor?: string,
-  ): Promise<GetCalendarEventsResponse> {
-    const oAuth2Client =
-      await this.oAuth2ClientManagerService.getGoogleOAuth2Client(
-        connectedAccount,
-      );
-
-    const googleCalendarClient = oAuth2Client.calendar({ version: 'v3' });
+  public async getCalendarEvents({
+    connectedAccount,
+    syncCursor,
+    recurringEventHorizon,
+  }: {
+    connectedAccount: Pick<ConnectedAccountEntity, 'provider' | 'id'>;
+    syncCursor?: string;
+    recurringEventHorizon: Date;
+  }): Promise<GetCalendarEventsResponse> {
+    const googleCalendarClient =
+      await this.getGoogleCalendarClient(connectedAccount);
 
     let nextSyncToken: string | null | undefined;
     let nextPageToken: string | undefined;
-    const events: calendarV3.Schema$Event[] = [];
+    const calendarEventIds: string[] = [];
+    const calendarEventIdsToDelete: string[] = [];
+    const recurringEventExternalIdsBeyondHorizon = new Set<string>();
 
     let hasMoreEvents = true;
 
@@ -44,6 +46,7 @@ export class GoogleCalendarGetEventsService {
         .list({
           calendarId: 'primary',
           maxResults: 500,
+          singleEvents: true,
           syncToken: syncCursor,
           pageToken: nextPageToken,
           showDeleted: true,
@@ -69,7 +72,26 @@ export class GoogleCalendarGetEventsService {
         break;
       }
 
-      events.push(...items);
+      for (const item of items) {
+        if (!isString(item.id)) {
+          continue;
+        }
+
+        const itemStartTime = getGoogleCalendarEventStartTime(item);
+
+        if (item.status === 'cancelled') {
+          calendarEventIdsToDelete.push(item.id);
+        } else if (
+          isNonEmptyString(item.recurringEventId) &&
+          isDefined(itemStartTime) &&
+          itemStartTime >= recurringEventHorizon.getTime()
+        ) {
+          calendarEventIdsToDelete.push(item.id);
+          recurringEventExternalIdsBeyondHorizon.add(item.recurringEventId);
+        } else {
+          calendarEventIds.push(item.id);
+        }
+      }
 
       if (!nextPageToken) {
         hasMoreEvents = false;
@@ -77,10 +99,87 @@ export class GoogleCalendarGetEventsService {
     }
 
     return {
-      fullEvents: true,
-      calendarEvents: formatGoogleCalendarEvents(events),
+      calendarEventIds,
+      calendarEventIdsToDelete,
+      recurringEventExternalIdsBeyondHorizon: [
+        ...recurringEventExternalIdsBeyondHorizon,
+      ],
       nextSyncCursor: nextSyncToken || '',
     };
+  }
+
+  public async getUpcomingRecurringEventInstances({
+    connectedAccount,
+    recurringEventExternalId,
+    recurringEventHorizon,
+  }: {
+    connectedAccount: Pick<ConnectedAccountEntity, 'provider' | 'id'>;
+    recurringEventExternalId: string;
+    recurringEventHorizon: Date;
+  }): Promise<CalendarRecurringEventInstances> {
+    const googleCalendarClient =
+      await this.getGoogleCalendarClient(connectedAccount);
+
+    const instanceExternalIdsWithinHorizon: string[] = [];
+    let earliestInstanceStartTimeBeyondHorizon: number | null = null;
+    let nextPageToken: string | undefined;
+
+    do {
+      const { data: recurringEventInstancesPage } =
+        await googleCalendarClient.events
+          .instances({
+            calendarId: 'primary',
+            eventId: recurringEventExternalId,
+            timeMin: new Date().toISOString(),
+            fields: 'items(id,start),nextPageToken',
+            maxResults: 2500,
+            pageToken: nextPageToken,
+          })
+          .catch((error: GaxiosError) => {
+            if (error.response?.status !== 404) {
+              this.handleError(error);
+            }
+
+            return { data: { items: [], nextPageToken: undefined } };
+          });
+
+      for (const instance of recurringEventInstancesPage.items ?? []) {
+        const instanceStartTime = getGoogleCalendarEventStartTime(instance);
+
+        if (!isString(instance.id) || !isDefined(instanceStartTime)) {
+          continue;
+        }
+
+        if (instanceStartTime < recurringEventHorizon.getTime()) {
+          instanceExternalIdsWithinHorizon.push(instance.id);
+        } else {
+          earliestInstanceStartTimeBeyondHorizon = Math.min(
+            earliestInstanceStartTimeBeyondHorizon ?? instanceStartTime,
+            instanceStartTime,
+          );
+        }
+      }
+
+      nextPageToken = recurringEventInstancesPage.nextPageToken ?? undefined;
+    } while (isDefined(nextPageToken));
+
+    return {
+      instanceExternalIdsWithinHorizon,
+      earliestInstanceStartTimeBeyondHorizon,
+    };
+  }
+
+  private async getGoogleCalendarClient(
+    connectedAccount: Pick<ConnectedAccountEntity, 'provider' | 'id'>,
+  ): Promise<calendarV3.Calendar> {
+    const oAuth2Client = await this.googleOAuth2ClientProvider.getClient(
+      connectedAccount.id,
+    );
+
+    return google.calendar({
+      version: 'v3',
+      auth: oAuth2Client,
+    });
   }
 
   private handleError(error: GaxiosError) {
@@ -90,7 +189,7 @@ export class GoogleCalendarGetEventsService {
       error,
     );
     if (
-      error.code &&
+      isString(error.code) &&
       [
         'ECONNRESET',
         'ENOTFOUND',
@@ -105,7 +204,7 @@ export class GoogleCalendarGetEventsService {
       this.logger.error(
         `Calendar event import error for Google Calendar. status: ${error.response?.status}`,
       );
-      this.logger.log(error);
+      this.logger.error(error);
       const googleCalendarError = {
         code: error.response?.status,
         reason:
@@ -115,10 +214,12 @@ export class GoogleCalendarGetEventsService {
         message:
           error.response?.data?.error?.errors?.[0].message ||
           error.response?.data?.error_description ||
+          error.response?.data?.error?.message ||
+          error.message ||
           '',
       };
 
-      throw parseGoogleCalendarError(googleCalendarError);
+      throw parseGoogleCalendarError(googleCalendarError, { cause: error });
     }
   }
 }

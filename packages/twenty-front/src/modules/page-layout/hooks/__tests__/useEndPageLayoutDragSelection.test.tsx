@@ -1,132 +1,151 @@
-import { useNavigatePageLayoutCommandMenu } from '@/command-menu/pages/page-layout/hooks/useNavigatePageLayoutCommandMenu';
-import { CommandMenuPages } from '@/command-menu/types/CommandMenuPages';
-import { useRecoilComponentValue } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentValue';
+import { useEndPageLayoutDragSelection } from '@/page-layout/hooks/useEndPageLayoutDragSelection';
+import { pageLayoutDraggedAreaComponentState } from '@/page-layout/states/pageLayoutDraggedAreaComponentState';
+import { pageLayoutSelectedCellsComponentState } from '@/page-layout/states/pageLayoutSelectedCellsComponentState';
+import { type PageLayoutDraggedArea } from '@/page-layout/types/PageLayoutDraggedArea';
+import { calculateGridBoundsFromSelectedCells } from '@/page-layout/utils/calculateGridBoundsFromSelectedCells';
+import { useNavigatePageLayoutSidePanel } from '@/side-panel/pages/page-layout/hooks/useNavigatePageLayoutSidePanel';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
 import { act, renderHook } from '@testing-library/react';
+import { createStore } from 'jotai';
 import { type ReactNode } from 'react';
+import { SidePanelPages } from 'twenty-shared/types';
 import { isDefined } from 'twenty-shared/utils';
-import { pageLayoutDraggedAreaComponentState } from '../../states/pageLayoutDraggedAreaComponentState';
-import { pageLayoutSelectedCellsComponentState } from '../../states/pageLayoutSelectedCellsComponentState';
-import { calculateGridBoundsFromSelectedCells } from '../../utils/calculateGridBoundsFromSelectedCells';
-import { useEndPageLayoutDragSelection } from '../useEndPageLayoutDragSelection';
 import {
   PAGE_LAYOUT_TEST_INSTANCE_ID,
   PageLayoutTestWrapper,
 } from './PageLayoutTestWrapper';
 
 jest.mock(
-  '@/command-menu/pages/page-layout/hooks/useNavigatePageLayoutCommandMenu',
+  '@/side-panel/pages/page-layout/hooks/useNavigatePageLayoutSidePanel',
 );
 jest.mock('../../utils/calculateGridBoundsFromSelectedCells');
 
-const createInitializeState =
-  (initialSelectedCells?: Set<string>, initialDraggedArea?: any) =>
-  ({ set }: { set: any }) => {
-    if (isDefined(initialSelectedCells)) {
-      set(
-        pageLayoutSelectedCellsComponentState.atomFamily({
-          instanceId: PAGE_LAYOUT_TEST_INSTANCE_ID,
-        }),
-        initialSelectedCells,
-      );
-    }
-    if (initialDraggedArea !== undefined) {
-      set(
-        pageLayoutDraggedAreaComponentState.atomFamily({
-          instanceId: PAGE_LAYOUT_TEST_INSTANCE_ID,
-        }),
-        initialDraggedArea,
-      );
-    }
-  };
+const createTestStore = (
+  initialSelectedCells?: Set<string>,
+  initialDraggedArea?: PageLayoutDraggedArea,
+) => {
+  const store = createStore();
+  if (isDefined(initialSelectedCells)) {
+    store.set(
+      pageLayoutSelectedCellsComponentState.atomFamily({
+        instanceId: PAGE_LAYOUT_TEST_INSTANCE_ID,
+      }),
+      initialSelectedCells,
+    );
+  }
+  if (initialDraggedArea !== undefined) {
+    store.set(
+      pageLayoutDraggedAreaComponentState.atomFamily({
+        instanceId: PAGE_LAYOUT_TEST_INSTANCE_ID,
+      }),
+      initialDraggedArea,
+    );
+  }
+  return store;
+};
 
 describe('useEndPageLayoutDragSelection', () => {
-  const mockNavigatePageLayoutCommandMenu = jest.fn();
+  const mockNavigatePageLayoutSidePanel = jest.fn();
 
   beforeEach(() => {
     jest.clearAllMocks();
-    (useNavigatePageLayoutCommandMenu as jest.Mock).mockReturnValue({
-      navigatePageLayoutCommandMenu: mockNavigatePageLayoutCommandMenu,
+    (useNavigatePageLayoutSidePanel as jest.Mock).mockReturnValue({
+      navigatePageLayoutSidePanel: mockNavigatePageLayoutSidePanel,
     });
   });
 
-  it('should handle drag selection end with valid bounds', () => {
-    const mockBounds = { x: 0, y: 0, w: 2, h: 2 };
-    (calculateGridBoundsFromSelectedCells as jest.Mock).mockReturnValue(
-      mockBounds,
-    );
+  it.each([false, true])(
+    'keeps the selected area when interrupting a closing panel: %s',
+    (isPanelClosing) => {
+      const mockBounds = { x: 0, y: 0, w: 2, h: 2 };
+      (calculateGridBoundsFromSelectedCells as jest.Mock).mockReturnValue(
+        mockBounds,
+      );
 
-    const { result } = renderHook(
-      () => ({
-        endDragSelection: useEndPageLayoutDragSelection(
-          PAGE_LAYOUT_TEST_INSTANCE_ID,
-        ),
-        selectedCells: useRecoilComponentValue(
-          pageLayoutSelectedCellsComponentState,
-          PAGE_LAYOUT_TEST_INSTANCE_ID,
-        ),
-        draggedArea: useRecoilComponentValue(
-          pageLayoutDraggedAreaComponentState,
-          PAGE_LAYOUT_TEST_INSTANCE_ID,
-        ),
-      }),
-      {
-        wrapper: ({ children }: { children: ReactNode }) => (
-          <PageLayoutTestWrapper
-            initializeState={createInitializeState(
-              new Set(['0-0', '0-1', '1-0', '1-1']),
-              null,
-            )}
-          >
-            {children}
-          </PageLayoutTestWrapper>
-        ),
-      },
-    );
+      const store = createTestStore(
+        new Set(['0-0', '0-1', '1-0', '1-1']),
+        null,
+      );
+      if (isPanelClosing) {
+        mockNavigatePageLayoutSidePanel.mockImplementationOnce(() => {
+          store.set(
+            pageLayoutDraggedAreaComponentState.atomFamily({
+              instanceId: PAGE_LAYOUT_TEST_INSTANCE_ID,
+            }),
+            null,
+          );
+        });
+      }
 
-    expect(result.current.selectedCells.size).toBe(4);
-    expect(result.current.draggedArea).toBeNull();
+      const { result } = renderHook(
+        () => ({
+          endDragSelection: useEndPageLayoutDragSelection(
+            PAGE_LAYOUT_TEST_INSTANCE_ID,
+          ),
+          selectedCells: useAtomComponentStateValue(
+            pageLayoutSelectedCellsComponentState,
+            PAGE_LAYOUT_TEST_INSTANCE_ID,
+          ),
+          draggedArea: useAtomComponentStateValue(
+            pageLayoutDraggedAreaComponentState,
+            PAGE_LAYOUT_TEST_INSTANCE_ID,
+          ),
+        }),
+        {
+          wrapper: ({ children }: { children: ReactNode }) => (
+            <PageLayoutTestWrapper store={store}>
+              {children}
+            </PageLayoutTestWrapper>
+          ),
+        },
+      );
 
-    act(() => {
-      result.current.endDragSelection.endPageLayoutDragSelection();
-    });
+      expect(result.current.selectedCells.size).toBe(4);
+      expect(result.current.draggedArea).toBeNull();
 
-    expect(calculateGridBoundsFromSelectedCells).toHaveBeenCalledWith([
-      '0-0',
-      '0-1',
-      '1-0',
-      '1-1',
-    ]);
+      act(() => {
+        result.current.endDragSelection.endPageLayoutDragSelection();
+      });
 
-    expect(result.current.draggedArea).toEqual(mockBounds);
-    expect(result.current.selectedCells.size).toBe(0);
+      expect(calculateGridBoundsFromSelectedCells).toHaveBeenCalledWith([
+        '0-0',
+        '0-1',
+        '1-0',
+        '1-1',
+      ]);
 
-    expect(mockNavigatePageLayoutCommandMenu).toHaveBeenCalledWith({
-      commandMenuPage: CommandMenuPages.PageLayoutWidgetTypeSelect,
-    });
-  });
+      expect(result.current.draggedArea).toEqual(mockBounds);
+      expect(result.current.selectedCells.size).toBe(0);
+
+      expect(mockNavigatePageLayoutSidePanel).toHaveBeenCalledWith({
+        sidePanelPage: SidePanelPages.PageLayoutDashboardWidgetTypeSelect,
+        resetNavigationStack: true,
+      });
+    },
+  );
 
   it('should not navigate when no cells are selected', () => {
     (calculateGridBoundsFromSelectedCells as jest.Mock).mockReturnValue(null);
 
+    const store = createTestStore(new Set(), null);
+
     const { result } = renderHook(
       () => ({
         endDragSelection: useEndPageLayoutDragSelection(
           PAGE_LAYOUT_TEST_INSTANCE_ID,
         ),
-        selectedCells: useRecoilComponentValue(
+        selectedCells: useAtomComponentStateValue(
           pageLayoutSelectedCellsComponentState,
           PAGE_LAYOUT_TEST_INSTANCE_ID,
         ),
-        draggedArea: useRecoilComponentValue(
+        draggedArea: useAtomComponentStateValue(
           pageLayoutDraggedAreaComponentState,
           PAGE_LAYOUT_TEST_INSTANCE_ID,
         ),
       }),
       {
         wrapper: ({ children }: { children: ReactNode }) => (
-          <PageLayoutTestWrapper
-            initializeState={createInitializeState(new Set(), null)}
-          >
+          <PageLayoutTestWrapper store={store}>
             {children}
           </PageLayoutTestWrapper>
         ),
@@ -138,7 +157,7 @@ describe('useEndPageLayoutDragSelection', () => {
     });
 
     expect(calculateGridBoundsFromSelectedCells).not.toHaveBeenCalled();
-    expect(mockNavigatePageLayoutCommandMenu).not.toHaveBeenCalled();
+    expect(mockNavigatePageLayoutSidePanel).not.toHaveBeenCalled();
     expect(result.current.draggedArea).toBeNull();
     expect(result.current.selectedCells.size).toBe(0);
   });
@@ -146,28 +165,25 @@ describe('useEndPageLayoutDragSelection', () => {
   it('should not navigate when bounds calculation returns null', () => {
     (calculateGridBoundsFromSelectedCells as jest.Mock).mockReturnValue(null);
 
+    const store = createTestStore(new Set(['invalid-cell']), null);
+
     const { result } = renderHook(
       () => ({
         endDragSelection: useEndPageLayoutDragSelection(
           PAGE_LAYOUT_TEST_INSTANCE_ID,
         ),
-        selectedCells: useRecoilComponentValue(
+        selectedCells: useAtomComponentStateValue(
           pageLayoutSelectedCellsComponentState,
           PAGE_LAYOUT_TEST_INSTANCE_ID,
         ),
-        draggedArea: useRecoilComponentValue(
+        draggedArea: useAtomComponentStateValue(
           pageLayoutDraggedAreaComponentState,
           PAGE_LAYOUT_TEST_INSTANCE_ID,
         ),
       }),
       {
         wrapper: ({ children }: { children: ReactNode }) => (
-          <PageLayoutTestWrapper
-            initializeState={createInitializeState(
-              new Set(['invalid-cell']),
-              null,
-            )}
-          >
+          <PageLayoutTestWrapper store={store}>
             {children}
           </PageLayoutTestWrapper>
         ),
@@ -181,7 +197,7 @@ describe('useEndPageLayoutDragSelection', () => {
     expect(calculateGridBoundsFromSelectedCells).toHaveBeenCalledWith([
       'invalid-cell',
     ]);
-    expect(mockNavigatePageLayoutCommandMenu).not.toHaveBeenCalled();
+    expect(mockNavigatePageLayoutSidePanel).not.toHaveBeenCalled();
     expect(result.current.draggedArea).toBeNull();
     expect(result.current.selectedCells.size).toBe(0);
   });
@@ -205,21 +221,21 @@ describe('useEndPageLayoutDragSelection', () => {
       mockBounds,
     );
 
+    const store = createTestStore(new Set(['0-0']));
+
     const { result } = renderHook(
       () => ({
         endDragSelection: useEndPageLayoutDragSelection(
           PAGE_LAYOUT_TEST_INSTANCE_ID,
         ),
-        selectedCells: useRecoilComponentValue(
+        selectedCells: useAtomComponentStateValue(
           pageLayoutSelectedCellsComponentState,
           PAGE_LAYOUT_TEST_INSTANCE_ID,
         ),
       }),
       {
         wrapper: ({ children }: { children: ReactNode }) => (
-          <PageLayoutTestWrapper
-            initializeState={createInitializeState(new Set(['0-0']))}
-          >
+          <PageLayoutTestWrapper store={store}>
             {children}
           </PageLayoutTestWrapper>
         ),
@@ -230,7 +246,7 @@ describe('useEndPageLayoutDragSelection', () => {
       result.current.endDragSelection.endPageLayoutDragSelection();
     });
 
-    expect(mockNavigatePageLayoutCommandMenu).toHaveBeenCalled();
+    expect(mockNavigatePageLayoutSidePanel).toHaveBeenCalled();
   });
 
   it('should clear selected cells after successful navigation', () => {
@@ -239,21 +255,21 @@ describe('useEndPageLayoutDragSelection', () => {
       mockBounds,
     );
 
+    const store = createTestStore(new Set(['0-0']));
+
     const { result } = renderHook(
       () => ({
         endDragSelection: useEndPageLayoutDragSelection(
           PAGE_LAYOUT_TEST_INSTANCE_ID,
         ),
-        selectedCells: useRecoilComponentValue(
+        selectedCells: useAtomComponentStateValue(
           pageLayoutSelectedCellsComponentState,
           PAGE_LAYOUT_TEST_INSTANCE_ID,
         ),
       }),
       {
         wrapper: ({ children }: { children: ReactNode }) => (
-          <PageLayoutTestWrapper
-            initializeState={createInitializeState(new Set(['0-0']))}
-          >
+          <PageLayoutTestWrapper store={store}>
             {children}
           </PageLayoutTestWrapper>
         ),

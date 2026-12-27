@@ -5,22 +5,25 @@ import {
   FlatEntityMapsException,
   FlatEntityMapsExceptionCode,
 } from 'src/engine/metadata-modules/flat-entity/exceptions/flat-entity-maps.exception';
+import { type SyncableFlatEntity } from 'src/engine/metadata-modules/flat-entity/types/flat-entity-from.type';
 import { type FlatEntityMaps } from 'src/engine/metadata-modules/flat-entity/types/flat-entity-maps.type';
-import { type FlatEntity } from 'src/engine/metadata-modules/flat-entity/types/flat-entity.type';
+import { findFlatEntityByIdInFlatEntityMaps } from 'src/engine/metadata-modules/flat-entity/utils/find-flat-entity-by-id-in-flat-entity-maps.util';
 
 export type FindFlatEntityByIdInFlatEntityMapsOrThrowArgs<
-  T extends FlatEntity,
+  T extends SyncableFlatEntity,
 > = {
-  flatEntityMaps: FlatEntityMaps<T>;
+  flatEntityMaps: Pick<
+    FlatEntityMaps<T>,
+    'byUniversalIdentifier' | 'universalIdentifierById'
+  >;
   flatEntityId: string;
 };
 export const findFlatEntityByIdInFlatEntityMapsOrThrow = <
-  T extends FlatEntity,
->({
-  flatEntityMaps,
-  flatEntityId,
-}: FindFlatEntityByIdInFlatEntityMapsOrThrowArgs<T>): T => {
-  const flatEntity = flatEntityMaps.byId[flatEntityId];
+  T extends SyncableFlatEntity,
+>(
+  args: FindFlatEntityByIdInFlatEntityMapsOrThrowArgs<T>,
+): T => {
+  const flatEntity = findFlatEntityByIdInFlatEntityMaps(args);
 
   if (!isDefined(flatEntity)) {
     throw new FlatEntityMapsException(

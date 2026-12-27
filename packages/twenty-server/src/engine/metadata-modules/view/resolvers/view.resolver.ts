@@ -1,4 +1,4 @@
-import { UseFilters, UseGuards } from '@nestjs/common';
+import { UseFilters, UseGuards, UsePipes } from '@nestjs/common';
 import {
   Args,
   Context,
@@ -6,276 +6,354 @@ import {
   Parent,
   Query,
   ResolveField,
-  Resolver,
 } from '@nestjs/graphql';
 
-import { isArray } from '@sniptt/guards';
+import {
+  ItemPermissionFlag,
+  PermissionFlagType,
+} from 'twenty-shared/constants';
+import { ViewType } from 'twenty-shared/types';
+import {
+  hasObjectMetadataLabelPlaceholder,
+  type MetadataLabelPlaceholderValues,
+} from 'twenty-shared/i18n';
 import { isDefined } from 'twenty-shared/utils';
 
-import { FeatureFlagKey } from 'src/engine/core-modules/feature-flag/enums/feature-flag-key.enum';
-import { FeatureFlagService } from 'src/engine/core-modules/feature-flag/services/feature-flag.service';
-import { I18nService } from 'src/engine/core-modules/i18n/i18n.service';
+import { MetadataResolver } from 'src/engine/api/graphql/graphql-config/decorators/metadata-resolver.decorator';
+import { ResolverValidationPipe } from 'src/engine/core-modules/graphql/pipes/resolver-validation.pipe';
 import { type I18nContext } from 'src/engine/core-modules/i18n/types/i18n-context.type';
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
 import { type IDataloaders } from 'src/engine/dataloaders/dataloader.interface';
+import { type WorkspaceAuthContext } from 'src/engine/core-modules/auth/types/workspace-auth-context.type';
+import { AuthContext } from 'src/engine/decorators/auth/auth-context.decorator';
 import { AuthWorkspace } from 'src/engine/decorators/auth/auth-workspace.decorator';
-import { WorkspaceAuthGuard } from 'src/engine/guards/workspace-auth.guard';
-import { resolveObjectMetadataStandardOverride } from 'src/engine/metadata-modules/object-metadata/utils/resolve-object-metadata-standard-override.util';
+import { AllowSuspendedWorkspace } from 'src/engine/decorators/auth/allow-suspended-workspace.decorator';
+import { CustomPermissionGuard } from 'src/engine/guards/custom-permission.guard';
+import { buildViewNameObjectLabels } from 'src/engine/metadata-modules/view/utils/build-view-name-object-labels.util';
+import { resolveViewName } from 'src/engine/metadata-modules/view/utils/resolve-view-name.util';
+import { ViewFieldGroupDTO } from 'src/engine/metadata-modules/view-field-group/dtos/view-field-group.dto';
 import { ViewFieldDTO } from 'src/engine/metadata-modules/view-field/dtos/view-field.dto';
-import { ViewFieldService } from 'src/engine/metadata-modules/view-field/services/view-field.service';
 import { ViewFilterGroupDTO } from 'src/engine/metadata-modules/view-filter-group/dtos/view-filter-group.dto';
-import { ViewFilterGroupService } from 'src/engine/metadata-modules/view-filter-group/services/view-filter-group.service';
 import { ViewFilterDTO } from 'src/engine/metadata-modules/view-filter/dtos/view-filter.dto';
-import { ViewFilterService } from 'src/engine/metadata-modules/view-filter/services/view-filter.service';
 import { ViewGroupDTO } from 'src/engine/metadata-modules/view-group/dtos/view-group.dto';
-import { ViewGroupService } from 'src/engine/metadata-modules/view-group/services/view-group.service';
 import { ViewSortDTO } from 'src/engine/metadata-modules/view-sort/dtos/view-sort.dto';
-import { ViewSortService } from 'src/engine/metadata-modules/view-sort/services/view-sort.service';
 import { CreateViewInput } from 'src/engine/metadata-modules/view/dtos/inputs/create-view.input';
 import { UpdateViewInput } from 'src/engine/metadata-modules/view/dtos/inputs/update-view.input';
+import { UpsertViewWidgetInput } from 'src/engine/metadata-modules/view/dtos/inputs/upsert-view-widget.input';
 import { ViewDTO } from 'src/engine/metadata-modules/view/dtos/view.dto';
-import { ViewV2Service } from 'src/engine/metadata-modules/view/services/view-v2.service';
+import { IS_CUSTOM_DEPRECATION_REASON } from 'src/engine/metadata-modules/utils/constants/is-custom-deprecation-reason.constant';
+import { type ViewEntity } from 'src/engine/metadata-modules/view/entities/view.entity';
+import { ViewWidgetUpsertService } from 'src/engine/metadata-modules/view/services/view-widget-upsert.service';
 import { ViewService } from 'src/engine/metadata-modules/view/services/view.service';
 import { ViewGraphqlApiExceptionFilter } from 'src/engine/metadata-modules/view/utils/view-graphql-api-exception.filter';
+import { ViewPermissionGuard } from 'src/engine/metadata-modules/view/guards/view-permission.guard';
+import { CreateViewPermissionGuard } from 'src/engine/metadata-modules/view/guards/create-view-permission.guard';
+import { ApplicationTranslationCatalogService } from 'src/engine/metadata-modules/application-translation-catalog/services/application-translation-catalog.service';
+import { AuthGraphqlApiExceptionFilter } from 'src/engine/core-modules/auth/filters/auth-graphql-api-exception.filter';
+import { VIEW_READ_ACCESS_POLICY } from 'src/engine/metadata-modules/view/constants/view-read-access-policy.constant';
+import { VIEW_WRITE_BY_VISIBILITY_ACCESS_POLICY } from 'src/engine/metadata-modules/view/constants/view-write-by-visibility-access-policy.constant';
+import { AccessPolicyGuard } from 'src/engine/guards/access-policy.guard';
+import { NoPermissionGuard } from 'src/engine/guards/no-permission.guard';
 
-@Resolver(() => ViewDTO)
-@UseFilters(ViewGraphqlApiExceptionFilter)
-@UseGuards(WorkspaceAuthGuard)
+@MetadataResolver(() => ViewDTO)
+@UseFilters(ViewGraphqlApiExceptionFilter, AuthGraphqlApiExceptionFilter)
 export class ViewResolver {
   constructor(
     private readonly viewService: ViewService,
-    private readonly viewFieldService: ViewFieldService,
-    private readonly viewFilterService: ViewFilterService,
-    private readonly viewFilterGroupService: ViewFilterGroupService,
-    private readonly viewSortService: ViewSortService,
-    private readonly viewGroupService: ViewGroupService,
-    private readonly i18nService: I18nService,
-    private readonly featureFlagService: FeatureFlagService,
-    private readonly viewV2Service: ViewV2Service,
+    private readonly viewWidgetUpsertService: ViewWidgetUpsertService,
+    private readonly applicationTranslationCatalogService: ApplicationTranslationCatalogService,
   ) {}
 
   @ResolveField(() => String)
+  @UseGuards(NoPermissionGuard)
   async name(
     @Parent() view: ViewDTO,
     @Context() context: { loaders: IDataloaders } & I18nContext,
     @AuthWorkspace() workspace: WorkspaceEntity,
   ): Promise<string> {
-    if (view.name.includes('{objectLabelPlural}')) {
-      const objectMetadata = await context.loaders.objectMetadataLoader.load({
-        objectMetadataId: view.objectMetadataId,
-        workspaceId: workspace.id,
-      });
+    const i18nContext =
+      await this.applicationTranslationCatalogService.buildEffectiveEntityI18nContext(
+        {
+          applicationId: view.applicationId,
+          loaders: context.loaders,
+          locale: context.req.locale,
+          workspaceId: workspace.id,
+        },
+      );
 
-      if (objectMetadata) {
-        const i18n = this.i18nService.getI18nInstance(context.req.locale);
-        const translatedObjectLabel = resolveObjectMetadataStandardOverride(
-          {
-            labelPlural: objectMetadata.labelPlural,
-            labelSingular: objectMetadata.labelSingular,
-            description: objectMetadata.description ?? undefined,
-            icon: objectMetadata.icon ?? undefined,
-            isCustom: objectMetadata.isCustom,
-            standardOverrides: objectMetadata.standardOverrides ?? undefined,
-          },
-          'labelPlural',
-          context.req.locale,
-          i18n,
-        );
+    return resolveViewName({
+      view,
+      objectLabelPlaceholderValues:
+        await this.resolveObjectLabelPlaceholderValues({
+          view,
+          context,
+          workspace,
+        }),
+      i18nContext,
+    });
+  }
 
-        return this.viewService.processViewNameWithTemplate(
-          view.name,
-          view.isCustom,
-          translatedObjectLabel,
-          context.req.locale,
-        );
-      }
+  @ResolveField(() => Boolean, {
+    deprecationReason: IS_CUSTOM_DEPRECATION_REASON,
+  })
+  @UseGuards(NoPermissionGuard)
+  isCustom(
+    @Parent() view: ViewDTO,
+    @AuthWorkspace() workspace: WorkspaceEntity,
+  ): boolean {
+    return view.applicationId === workspace.workspaceCustomApplicationId;
+  }
+
+  // A workspace-custom view can point at a standard object, so the label resolves against the object's application
+  private async resolveObjectLabelPlaceholderValues({
+    view,
+    context,
+    workspace,
+  }: {
+    view: ViewDTO;
+    context: { loaders: IDataloaders } & I18nContext;
+    workspace: WorkspaceEntity;
+  }): Promise<MetadataLabelPlaceholderValues | undefined> {
+    if (!hasObjectMetadataLabelPlaceholder(view.name)) {
+      return undefined;
     }
 
-    return this.viewService.processViewNameWithTemplate(
-      view.name,
-      view.isCustom,
-      undefined,
-      context.req.locale,
-    );
+    const objectMetadata = await context.loaders.objectMetadataLoader.load({
+      objectMetadataId: view.objectMetadataId,
+      workspaceId: workspace.id,
+    });
+
+    if (!isDefined(objectMetadata)) {
+      return undefined;
+    }
+
+    const objectI18nContext =
+      await this.applicationTranslationCatalogService.buildEffectiveEntityI18nContext(
+        {
+          applicationId: objectMetadata.applicationId,
+          loaders: context.loaders,
+          locale: context.req.locale,
+          workspaceId: workspace.id,
+        },
+      );
+
+    return buildViewNameObjectLabels({
+      viewName: view.name,
+      objectMetadata,
+      i18nContext: objectI18nContext,
+    });
   }
 
   @Query(() => [ViewDTO])
-  async getCoreViews(
+  @UseGuards(AccessPolicyGuard(VIEW_READ_ACCESS_POLICY), CustomPermissionGuard)
+  @AllowSuspendedWorkspace()
+  async getViews(
     @AuthWorkspace() workspace: WorkspaceEntity,
     @Args('objectMetadataId', { type: () => String, nullable: true })
     objectMetadataId?: string,
+    @Args('viewTypes', { type: () => [ViewType], nullable: true })
+    viewTypes?: ViewType[],
   ): Promise<ViewDTO[]> {
     if (objectMetadataId) {
       return this.viewService.findByObjectMetadataId(
         workspace.id,
         objectMetadataId,
+        viewTypes,
       );
     }
 
-    return this.viewService.findByWorkspaceId(workspace.id);
+    return this.viewService.findByWorkspaceId(workspace.id, viewTypes);
   }
 
   @Query(() => ViewDTO, { nullable: true })
-  async getCoreView(
+  @UseGuards(AccessPolicyGuard(VIEW_READ_ACCESS_POLICY))
+  async getView(
     @Args('id', { type: () => String }) id: string,
     @AuthWorkspace() workspace: WorkspaceEntity,
-  ): Promise<ViewDTO | null> {
-    return this.viewService.findById(id, workspace.id);
-  }
-
-  @Mutation(() => ViewDTO)
-  async createCoreView(
-    @Args('input') input: CreateViewInput,
-    @AuthWorkspace() workspace: WorkspaceEntity,
   ): Promise<ViewDTO> {
-    const isWorkspaceMigrationV2Enabled =
-      await this.featureFlagService.isFeatureEnabled(
-        FeatureFlagKey.IS_WORKSPACE_MIGRATION_V2_ENABLED,
-        workspace.id,
-      );
-
-    if (isWorkspaceMigrationV2Enabled) {
-      return await this.viewV2Service.createOne({
-        createViewInput: input,
-        workspaceId: workspace.id,
-      });
-    }
-
-    return this.viewService.create({
-      ...input,
+    return this.viewService.findByIdVisibleToCallerOrThrow({
+      id,
       workspaceId: workspace.id,
     });
   }
 
   @Mutation(() => ViewDTO)
-  async updateCoreView(
+  @UseGuards(
+    AccessPolicyGuard(VIEW_WRITE_BY_VISIBILITY_ACCESS_POLICY),
+    CreateViewPermissionGuard,
+  )
+  async createView(
+    @Args('input') input: CreateViewInput,
+    @AuthWorkspace() workspace: WorkspaceEntity,
+    @AuthContext() authContext: WorkspaceAuthContext,
+  ): Promise<ViewDTO> {
+    return await this.viewService.createOne({
+      createViewInput: input,
+      workspaceId: workspace.id,
+      authContext,
+    });
+  }
+
+  @Mutation(() => ViewDTO)
+  @UseGuards(
+    AccessPolicyGuard(VIEW_WRITE_BY_VISIBILITY_ACCESS_POLICY),
+    ViewPermissionGuard(ItemPermissionFlag.VIEW_UPDATE),
+  )
+  @UsePipes(ResolverValidationPipe)
+  async updateView(
     @Args('id', { type: () => String }) id: string,
     @Args('input') input: UpdateViewInput,
     @AuthWorkspace() workspace: WorkspaceEntity,
+    @AuthContext() authContext: WorkspaceAuthContext,
   ): Promise<ViewDTO> {
-    const isWorkspaceMigrationV2Enabled =
-      await this.featureFlagService.isFeatureEnabled(
-        FeatureFlagKey.IS_WORKSPACE_MIGRATION_V2_ENABLED,
-        workspace.id,
-      );
-
-    if (isWorkspaceMigrationV2Enabled) {
-      return await this.viewV2Service.updateOne({
-        updateViewInput: { ...input, id },
-        workspaceId: workspace.id,
-      });
-    }
-
-    return this.viewService.update(id, workspace.id, input);
+    return await this.viewService.updateOne({
+      updateViewInput: { ...input, id },
+      workspaceId: workspace.id,
+      authContext,
+    });
   }
 
   @Mutation(() => Boolean)
-  async deleteCoreView(
+  @UseGuards(
+    AccessPolicyGuard(VIEW_WRITE_BY_VISIBILITY_ACCESS_POLICY),
+    ViewPermissionGuard(ItemPermissionFlag.VIEW_DELETE),
+  )
+  async deleteView(
     @Args('id', { type: () => String }) id: string,
     @AuthWorkspace() workspace: WorkspaceEntity,
+    @AuthContext() authContext: WorkspaceAuthContext,
   ): Promise<boolean> {
-    const isWorkspaceMigrationV2Enabled =
-      await this.featureFlagService.isFeatureEnabled(
-        FeatureFlagKey.IS_WORKSPACE_MIGRATION_V2_ENABLED,
-        workspace.id,
-      );
-
-    if (isWorkspaceMigrationV2Enabled) {
-      const deletedView = await this.viewV2Service.deleteOne({
-        deleteViewInput: { id },
-        workspaceId: workspace.id,
-      });
-
-      return isDefined(deletedView);
-    }
-
-    const deletedView = await this.viewService.delete(id, workspace.id);
+    const deletedView = await this.viewService.deleteOne({
+      deleteViewInput: { id },
+      workspaceId: workspace.id,
+      authContext,
+    });
 
     return isDefined(deletedView);
   }
 
   @Mutation(() => Boolean)
-  async destroyCoreView(
+  @UseGuards(
+    AccessPolicyGuard(VIEW_WRITE_BY_VISIBILITY_ACCESS_POLICY),
+    ViewPermissionGuard(ItemPermissionFlag.VIEW_DELETE),
+  )
+  async destroyView(
     @Args('id', { type: () => String }) id: string,
     @AuthWorkspace() workspace: WorkspaceEntity,
+    @AuthContext() authContext: WorkspaceAuthContext,
   ): Promise<boolean> {
-    const isWorkspaceMigrationV2Enabled =
-      await this.featureFlagService.isFeatureEnabled(
-        FeatureFlagKey.IS_WORKSPACE_MIGRATION_V2_ENABLED,
-        workspace.id,
-      );
-
-    if (isWorkspaceMigrationV2Enabled) {
-      const deletedView = await this.viewV2Service.destroyOne({
-        destroyViewInput: { id },
-        workspaceId: workspace.id,
-      });
-
-      return isDefined(deletedView);
-    }
-
-    const deletedView = await this.viewService.destroy(id, workspace.id);
+    const deletedView = await this.viewService.destroyOne({
+      destroyViewInput: { id },
+      workspaceId: workspace.id,
+      authContext,
+    });
 
     return isDefined(deletedView);
+  }
+
+  @Mutation(() => ViewDTO)
+  @UseGuards(
+    AccessPolicyGuard({
+      authPrincipals: {
+        userSession: {
+          standard: true,
+          impersonated: true,
+          playground: true,
+          workspaceAgnostic: false,
+        },
+        apiKey: true,
+        oauthClient: true,
+        application: true,
+      },
+      requiredPermissionFlags: [PermissionFlagType.LAYOUTS],
+    }),
+  )
+  @UsePipes(ResolverValidationPipe)
+  async upsertViewWidget(
+    @Args('input') input: UpsertViewWidgetInput,
+    @AuthWorkspace() { id: workspaceId }: WorkspaceEntity,
+  ): Promise<ViewEntity> {
+    return await this.viewWidgetUpsertService.upsertViewWidget({
+      input,
+      workspaceId,
+    });
   }
 
   @ResolveField(() => [ViewFieldDTO])
+  @UseGuards(NoPermissionGuard)
   async viewFields(
     @Parent() view: ViewDTO,
+    @Context() context: { loaders: IDataloaders },
     @AuthWorkspace() workspace: WorkspaceEntity,
   ) {
-    if (isArray(view.viewFields)) {
-      return view.viewFields;
-    }
-
-    return this.viewFieldService.findByViewId(workspace.id, view.id);
+    return context.loaders.viewFieldsByViewIdLoader.load({
+      workspaceId: workspace.id,
+      viewId: view.id,
+    });
   }
 
   @ResolveField(() => [ViewFilterDTO])
+  @UseGuards(NoPermissionGuard)
   async viewFilters(
     @Parent() view: ViewDTO,
+    @Context() context: { loaders: IDataloaders },
     @AuthWorkspace() workspace: WorkspaceEntity,
   ) {
-    if (isArray(view.viewFilters)) {
-      return view.viewFilters;
-    }
-
-    return this.viewFilterService.findByViewId(workspace.id, view.id);
+    return context.loaders.viewFiltersByViewIdLoader.load({
+      workspaceId: workspace.id,
+      viewId: view.id,
+    });
   }
 
   @ResolveField(() => [ViewFilterGroupDTO])
+  @UseGuards(NoPermissionGuard)
   async viewFilterGroups(
     @Parent() view: ViewDTO,
+    @Context() context: { loaders: IDataloaders },
     @AuthWorkspace() workspace: WorkspaceEntity,
   ) {
-    if (isArray(view.viewFilterGroups)) {
-      return view.viewFilterGroups;
-    }
-
-    return this.viewFilterGroupService.findByViewId(workspace.id, view.id);
+    return context.loaders.viewFilterGroupsByViewIdLoader.load({
+      workspaceId: workspace.id,
+      viewId: view.id,
+    });
   }
 
   @ResolveField(() => [ViewSortDTO])
+  @UseGuards(NoPermissionGuard)
   async viewSorts(
     @Parent() view: ViewDTO,
+    @Context() context: { loaders: IDataloaders },
     @AuthWorkspace() workspace: WorkspaceEntity,
   ) {
-    if (isArray(view.viewSorts)) {
-      return view.viewSorts;
-    }
-
-    return this.viewSortService.findByViewId(workspace.id, view.id);
+    return context.loaders.viewSortsByViewIdLoader.load({
+      workspaceId: workspace.id,
+      viewId: view.id,
+    });
   }
 
   @ResolveField(() => [ViewGroupDTO])
+  @UseGuards(NoPermissionGuard)
   async viewGroups(
     @Parent() view: ViewDTO,
+    @Context() context: { loaders: IDataloaders },
     @AuthWorkspace() workspace: WorkspaceEntity,
   ) {
-    if (isArray(view.viewGroups)) {
-      return view.viewGroups;
-    }
+    return context.loaders.viewGroupsByViewIdLoader.load({
+      workspaceId: workspace.id,
+      viewId: view.id,
+    });
+  }
 
-    return this.viewGroupService.findByViewId(workspace.id, view.id);
+  @ResolveField(() => [ViewFieldGroupDTO])
+  @UseGuards(NoPermissionGuard)
+  async viewFieldGroups(
+    @Parent() view: ViewDTO,
+    @Context() context: { loaders: IDataloaders },
+    @AuthWorkspace() workspace: WorkspaceEntity,
+  ) {
+    return context.loaders.viewFieldGroupsByViewIdLoader.load({
+      workspaceId: workspace.id,
+      viewId: view.id,
+    });
   }
 }

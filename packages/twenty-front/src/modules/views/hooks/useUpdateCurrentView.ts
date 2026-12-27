@@ -1,61 +1,167 @@
-import { useRecoilCallback } from 'recoil';
+import { useStore } from 'jotai';
+import { useSetAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentState';
 
+import { useContextStoreObjectMetadataItemOrThrow } from '@/context-store/hooks/useContextStoreObjectMetadataItemOrThrow';
 import { contextStoreCurrentViewIdComponentState } from '@/context-store/states/contextStoreCurrentViewIdComponentState';
-import { useRecoilComponentCallbackState } from '@/ui/utilities/state/component-state/hooks/useRecoilComponentCallbackState';
-import { useRefreshCoreViewsByObjectMetadataId } from '@/views/hooks/useRefreshCoreViewsByObjectMetadataId';
-import { coreViewFromViewIdFamilySelector } from '@/views/states/selectors/coreViewFromViewIdFamilySelector';
+import { useLoadRecordIndexStates } from '@/object-record/record-index/hooks/useLoadRecordIndexStates';
+import { recordIndexIsCompactComponentState } from '@/object-record/record-index/states/recordIndexIsCompactComponentState';
+import { recordIndexViewTypeState } from '@/object-record/record-index/states/recordIndexViewTypeState';
+import { useAtomComponentStateCallbackState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateCallbackState';
+import { useCanPersistViewChanges } from '@/views/hooks/useCanPersistViewChanges';
+import { viewFromViewIdFamilySelector } from '@/views/states/selectors/viewFromViewIdFamilySelector';
 import { type GraphQLView } from '@/views/types/GraphQLView';
-import { convertUpdateViewInputToCore } from '@/views/utils/convertUpdateViewInputToCore';
+import { type View } from '@/views/types/View';
+import { type ViewGroup } from '@/views/types/ViewGroup';
+import { type ViewType } from '@/views/types/ViewType';
+import { convertUpdateViewInputToGql } from '@/views/utils/convertUpdateViewInputToGql';
+import { useCallback, useMemo } from 'react';
 import { isDefined } from 'twenty-shared/utils';
-import { useUpdateCoreViewMutation } from '~/generated-metadata/graphql';
+import { v7 } from 'uuid';
+import { useMutation } from '@apollo/client/react';
+import { UpdateViewDocument } from '~/generated-metadata/graphql';
 
 export const useUpdateCurrentView = () => {
-  const currentViewIdCallbackState = useRecoilComponentCallbackState(
+  const { canPersistChanges } = useCanPersistViewChanges();
+  const currentViewIdCallbackState = useAtomComponentStateCallbackState(
     contextStoreCurrentViewIdComponentState,
   );
+  const { objectMetadataItem } = useContextStoreObjectMetadataItemOrThrow();
+  const { loadRecordIndexStates } = useLoadRecordIndexStates();
+  const setRecordIndexViewType = useSetAtomComponentState(
+    recordIndexViewTypeState,
+  );
+  const setRecordIndexIsCompact = useSetAtomComponentState(
+    recordIndexIsCompactComponentState,
+  );
 
-  const { refreshCoreViewsByObjectMetadataId } =
-    useRefreshCoreViewsByObjectMetadataId();
+  const store = useStore();
 
-  const [updateOneCoreView] = useUpdateCoreViewMutation();
+  const [updateOneView] = useMutation(UpdateViewDocument);
 
-  const updateCurrentView = useRecoilCallback(
-    ({ snapshot }) =>
-      async (view: Partial<GraphQLView>) => {
-        const currentViewId = snapshot
-          .getLoadable(currentViewIdCallbackState)
-          .getValue();
+  const getViewGroupsToCreateAtViewUpdate = useMemo(() => {
+    return ({
+      existingView,
+      newMainGroupByFieldMetadataId,
+    }: {
+      existingView: View;
+      newMainGroupByFieldMetadataId?: string | null;
+    }) => {
+      if (newMainGroupByFieldMetadataId === undefined) {
+        return {};
+      }
 
-        const currentView = snapshot
-          .getLoadable(
-            coreViewFromViewIdFamilySelector({
-              viewId: currentViewId ?? '',
-            }),
-          )
-          .getValue();
+      let viewGroupsToCreate: ViewGroup[] = [];
 
-        if (!isDefined(currentView)) {
-          return;
+      if (
+        newMainGroupByFieldMetadataId !==
+        existingView.mainGroupByFieldMetadataId
+      ) {
+        if (newMainGroupByFieldMetadataId !== null) {
+          viewGroupsToCreate =
+            objectMetadataItem.fields
+              ?.find(
+                (field: { id: string }) =>
+                  field.id === newMainGroupByFieldMetadataId,
+              )
+              ?.options?.map(
+                (option: { value: string }, index: number) =>
+                  ({
+                    id: v7(),
+                    fieldValue: option.value,
+                    isVisible: true,
+                    position: index,
+                  }) satisfies ViewGroup,
+              ) ?? [];
+
+          if (
+            objectMetadataItem.fields.find(
+              (field: { id: string }) =>
+                field.id === newMainGroupByFieldMetadataId,
+            )?.isNullable === true
+          ) {
+            viewGroupsToCreate.push({
+              id: v7(),
+              fieldValue: '',
+              position: viewGroupsToCreate.length,
+              isVisible: true,
+            } satisfies ViewGroup);
+          }
         }
+      }
 
-        if (isDefined(currentViewId)) {
-          const input = convertUpdateViewInputToCore(view);
+      return { viewGroupsToCreate };
+    };
+  }, [objectMetadataItem.fields]);
 
-          await updateOneCoreView({
-            variables: {
-              id: currentViewId,
-              input,
-            },
+  const updateCurrentView = useCallback(
+    async (view: Partial<GraphQLView> & { type?: ViewType }) => {
+      if (!canPersistChanges) {
+        return;
+      }
+
+      const currentViewId = store.get(currentViewIdCallbackState);
+
+      const currentView = store.get(
+        viewFromViewIdFamilySelector.selectorFamily({
+          viewId: currentViewId ?? '',
+        }),
+      );
+
+      if (!isDefined(currentView)) {
+        return;
+      }
+
+      if (isDefined(currentViewId)) {
+        const input = convertUpdateViewInputToGql(view);
+
+        const { data } = await updateOneView({
+          variables: {
+            id: currentViewId,
+            input,
+          },
+        });
+
+        if (
+          input.mainGroupByFieldMetadataId !== undefined &&
+          currentView.mainGroupByFieldMetadataId !==
+            input.mainGroupByFieldMetadataId
+        ) {
+          const { viewGroupsToCreate } = getViewGroupsToCreateAtViewUpdate({
+            existingView: currentView,
+            newMainGroupByFieldMetadataId: input.mainGroupByFieldMetadataId,
           });
-          await refreshCoreViewsByObjectMetadataId(
-            currentView.objectMetadataId,
+
+          loadRecordIndexStates(
+            {
+              ...currentView,
+              mainGroupByFieldMetadataId: input.mainGroupByFieldMetadataId,
+              viewGroups: viewGroupsToCreate ?? [],
+            },
+            objectMetadataItem,
           );
         }
-      },
+
+        if (isDefined(view.type)) {
+          setRecordIndexViewType(view.type);
+        }
+
+        const updatedView = data?.updateView;
+
+        if (isDefined(updatedView)) {
+          setRecordIndexIsCompact(updatedView.isCompact);
+        }
+      }
+    },
     [
+      canPersistChanges,
       currentViewIdCallbackState,
-      refreshCoreViewsByObjectMetadataId,
-      updateOneCoreView,
+      getViewGroupsToCreateAtViewUpdate,
+      loadRecordIndexStates,
+      objectMetadataItem,
+      setRecordIndexViewType,
+      setRecordIndexIsCompact,
+      store,
+      updateOneView,
     ],
   );
 

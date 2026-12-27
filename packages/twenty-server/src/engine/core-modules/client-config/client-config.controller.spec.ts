@@ -2,11 +2,10 @@ import { Test, type TestingModule } from '@nestjs/testing';
 
 import { SupportDriver } from 'src/engine/core-modules/twenty-config/interfaces/support.interface';
 
-import {
-  type ModelId,
-  ModelProvider,
-} from 'src/engine/core-modules/ai/constants/ai-models.const';
 import { ClientConfigService } from 'src/engine/core-modules/client-config/services/client-config.service';
+import { ModelFamily } from 'src/engine/metadata-modules/ai/ai-models/types/model-family.enum';
+import { type ModelId } from 'src/engine/metadata-modules/ai/ai-models/types/model-id.type';
+import { ENTERPRISE_INSTANCE_TYPE } from 'twenty-shared/constants';
 
 import { ClientConfigController } from './client-config.controller';
 
@@ -47,14 +46,18 @@ describe('ClientConfigController', () => {
               isCreditCardRequired: false,
             },
           ],
+          sellablePlanKeys: [],
         },
+        aiEvaluationModels: [],
+        aiModelTiers: [],
         aiModels: [
           {
-            modelId: 'gpt-4o' as ModelId,
+            modelId: 'openai/gpt-4o' as ModelId,
             label: 'GPT-4o',
-            provider: ModelProvider.OPENAI,
-            inputCostPer1kTokensInCredits: 2.5,
-            outputCostPer1kTokensInCredits: 10.0,
+            modelFamily: ModelFamily.GPT,
+            sdkPackage: '@ai-sdk/openai' as const,
+            inputCostPerMillionTokensInCredits: 2500000,
+            outputCostPerMillionTokensInCredits: 10000000,
           },
         ],
         authProviders: {
@@ -69,7 +72,8 @@ describe('ClientConfigController', () => {
         isEmailVerificationRequired: false,
         defaultSubdomain: 'app',
         frontDomain: 'localhost',
-        debugMode: true,
+        serverUrl: 'http://localhost:3000',
+        publicFunctionDomain: null,
         support: {
           supportDriver: SupportDriver.NONE,
           supportFrontChatId: undefined,
@@ -78,27 +82,44 @@ describe('ClientConfigController', () => {
           environment: 'development',
           release: '1.0.0',
           dsn: undefined,
+          tracesSampleRate: 0.1,
         },
         captcha: {
           provider: undefined,
           siteKey: undefined,
         },
-        chromeExtensionId: undefined,
         api: {
           mutationMaximumAffectedRecords: 100,
+        },
+        onboarding: {
+          importContactsCreditsReward: 2,
+          inviteTeamCreditsRewardPerUser: 3,
+          createProfileCreditsReward: 0.5,
+          upgradeCreditsReward: 0.5,
+          inviteTeamMaxInvites: 10,
         },
         isAttachmentPreviewEnabled: true,
         analyticsEnabled: false,
         canManageFeatureFlags: true,
         publicFeatureFlags: [],
+        isCookieSessionEnabled: true,
         isMicrosoftMessagingEnabled: false,
         isMicrosoftCalendarEnabled: false,
         isGoogleMessagingEnabled: false,
         isGoogleCalendarEnabled: false,
         isConfigVariablesInDbEnabled: false,
         isImapSmtpCaldavEnabled: false,
+        isEmailingDomainInDemoMode: false,
         calendarBookingPageId: undefined,
+        isCompanyEnrichmentEnabled: false,
         isTwoFactorAuthenticationEnabled: false,
+        allowRequestsToTwentyIcons: true,
+        isCloudflareIntegrationEnabled: false,
+        isClickHouseConfigured: false,
+        isWorkspaceSchemaDDLLocked: false,
+        isOnboardingAiChatEnabled: false,
+        enterpriseInstanceType: ENTERPRISE_INSTANCE_TYPE.PRODUCTION,
+        webPushVapidPublicKey: 'test-web-push-vapid-public-key',
       };
 
       jest

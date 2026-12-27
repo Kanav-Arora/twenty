@@ -1,93 +1,46 @@
-import { type HttpRequestFormData } from '@/workflow/workflow-steps/workflow-actions/http-request-action/constants/HttpRequest';
+import { useApolloCoreClient } from '@/object-metadata/hooks/useApolloCoreClient';
+import { convertFlatVariablesToNestedContext } from '@/workflow/workflow-steps/utils/convertFlatVariablesToNestedContext';
+import {
+  type HttpRequestBody,
+  type HttpRequestFormData,
+} from '@/workflow/workflow-steps/workflow-actions/http-request-action/constants/HttpRequest';
+import { TEST_HTTP_REQUEST } from '@/workflow/workflow-steps/workflow-actions/http-request-action/graphql/mutations/testHttpRequest';
+import { useAtomFamilyStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomFamilyStateValue';
+import { useSetAtomFamilyState } from '@/ui/utilities/state/jotai/hooks/useSetAtomFamilyState';
 import { httpRequestTestDataFamilyState } from '@/workflow/workflow-steps/workflow-actions/http-request-action/states/httpRequestTestDataFamilyState';
-import { type HttpRequestTestData } from '@/workflow/workflow-steps/workflow-actions/http-request-action/types/HttpRequestTestData';
-import { isMethodWithBody } from '@/workflow/workflow-steps/workflow-actions/http-request-action/utils/isMethodWithBody';
+import { useMutation } from '@apollo/client/react';
+import { isObject, isString } from '@sniptt/guards';
 import { useState } from 'react';
-import { useRecoilState } from 'recoil';
-import { resolveInput } from 'twenty-shared/utils';
-import { parseDataFromContentType } from 'twenty-shared/workflow';
-import { type HttpRequestBody } from '../constants/HttpRequest';
-
-const convertFlatVariablesToNestedContext = (flatVariables: {
-  [variablePath: string]: any;
-}): Record<string, unknown> => {
-  const result: Record<string, unknown> = {};
-
-  for (const [key, value] of Object.entries(flatVariables)) {
-    const parts = key.split('.');
-    let current = result;
-
-    for (let i = 0; i < parts.length - 1; i++) {
-      const part = parts[i];
-      if (!(part in current)) {
-        current[part] = {};
-      }
-      current = current[part] as Record<string, unknown>;
-    }
-
-    current[parts[parts.length - 1]] = value;
-  }
-
-  return result;
-};
+import { isDefined, parseJson, resolveInput } from 'twenty-shared/utils';
+import {
+  type TestHttpRequestInput,
+  type TestHttpRequestMutation,
+  type TestHttpRequestMutationVariables,
+} from '~/generated/graphql';
+import { useLingui } from '@lingui/react/macro';
 
 export const useTestHttpRequest = (actionId: string) => {
+  const { t } = useLingui();
+  const apolloCoreClient = useApolloCoreClient();
   const [isTesting, setIsTesting] = useState(false);
-  const [httpRequestTestData, setHttpRequestTestData] = useRecoilState(
-    httpRequestTestDataFamilyState(actionId),
+  const httpRequestTestData = useAtomFamilyStateValue(
+    httpRequestTestDataFamilyState,
+    actionId,
+  );
+  const setHttpRequestTestData = useSetAtomFamilyState(
+    httpRequestTestDataFamilyState,
+    actionId,
   );
 
-  const callFetchRequest = async (
-    url: string,
-    headers: Record<string, string>,
-    method: string,
-    body?: HttpRequestBody | string,
-  ): Promise<HttpRequestTestData['output']> => {
-    const requestOptions: RequestInit = {
-      method,
-      headers: headers,
-    };
-
-    if (isMethodWithBody(method) && body !== undefined) {
-      const contentType = headers['content-type'];
-
-      requestOptions.body = parseDataFromContentType(body, contentType);
-
-      if (contentType === 'multipart/form-data') {
-        const headersCopy = { ...headers };
-        delete headersCopy['content-type'];
-        requestOptions.headers = { ...headersCopy };
-      }
-    }
-
-    const response = await fetch(url as string, requestOptions);
-
-    let responseData: string;
-    const contentType = response.headers.get('content-type');
-
-    if (contentType !== null && contentType.includes('application/json')) {
-      const jsonData = await response.json();
-      responseData = JSON.stringify(jsonData, null, 2);
-    } else {
-      responseData = await response.text();
-    }
-
-    const responseHeaders: Record<string, string> = {};
-    response.headers.forEach((value, key) => {
-      responseHeaders[key] = value;
-    });
-
-    return {
-      data: responseData,
-      status: response.status,
-      statusText: response.statusText,
-      headers: responseHeaders,
-      error: undefined,
-    };
-  };
+  const [mutate] = useMutation<
+    TestHttpRequestMutation,
+    TestHttpRequestMutationVariables
+  >(TEST_HTTP_REQUEST, {
+    client: apolloCoreClient,
+  });
   const testHttpRequest = async (
     httpRequestFormData: HttpRequestFormData,
-    variableValues: { [variablePath: string]: any },
+    variableValues: { [variablePath: string]: string },
   ) => {
     setIsTesting(true);
     const startTime = Date.now();
@@ -108,36 +61,67 @@ export const useTestHttpRequest = (actionId: string) => {
       );
 
       const substitutedBody: HttpRequestBody | string | undefined =
-        typeof substitutedBodyRaw === 'string' ||
-        (typeof substitutedBodyRaw === 'object' && substitutedBodyRaw !== null)
+        isString(substitutedBodyRaw) ||
+        (isObject(substitutedBodyRaw) && isDefined(substitutedBodyRaw))
           ? substitutedBodyRaw
           : undefined;
 
-      const output = await callFetchRequest(
-        substitutedUrl as string,
-        substitutedHeaders as Record<string, string>,
-        httpRequestFormData.method,
-        substitutedBody,
-      );
-
-      const contentType = output?.headers?.['content-type'];
-      const language = contentType?.includes('application/json')
-        ? 'json'
-        : 'plaintext';
-      const duration = Date.now() - startTime;
-      const outputWithDuration = {
-        ...output,
-        duration,
+      const input: TestHttpRequestInput = {
+        url: substitutedUrl as string,
+        method: httpRequestFormData.method,
+        headers: substitutedHeaders as Record<string, string>,
+        body: substitutedBody,
       };
-      setHttpRequestTestData((prev) => ({
-        ...prev,
-        output: outputWithDuration,
-        language,
-      }));
+
+      const result = await mutate({
+        variables: { input },
+      });
+
+      const duration = Date.now() - startTime;
+      const response = result?.data?.testHttpRequest;
+
+      if (!response) {
+        throw new Error(t`No response from server`);
+      }
+
+      if (response.success) {
+        const resultData = isString(response.result)
+          ? response.result
+          : JSON.stringify(response.result, null, 2);
+        const language = isObject(response.result) ? 'json' : 'plaintext';
+
+        setHttpRequestTestData((prev) => ({
+          ...prev,
+          output: {
+            data: resultData,
+            status: response.status ?? 200,
+            statusText: response.statusText ?? t`OK`,
+            headers: response.headers ?? {},
+            duration,
+            error: undefined,
+          },
+          language,
+        }));
+      } else {
+        throw new Error(
+          isString(response.error)
+            ? response.error
+            : JSON.stringify(response.error),
+        );
+      }
     } catch (error) {
       const duration = Date.now() - startTime;
-      const errorMessage =
-        error instanceof Error ? error.message : 'HTTP request failed';
+
+      const rawErrorMessage =
+        error instanceof Error ? error.message : t`HTTP request failed`;
+
+      const jsonParsedErrorMessage = parseJson(rawErrorMessage);
+
+      const errorMessage = isDefined(jsonParsedErrorMessage)
+        ? JSON.stringify(jsonParsedErrorMessage, null, 2)
+        : rawErrorMessage;
+
+      const language = isDefined(jsonParsedErrorMessage) ? 'json' : 'plaintext';
 
       setHttpRequestTestData((prev) => ({
         ...prev,
@@ -149,7 +133,7 @@ export const useTestHttpRequest = (actionId: string) => {
           duration,
           error: errorMessage,
         },
-        language: 'plaintext',
+        language,
       }));
     } finally {
       setIsTesting(false);

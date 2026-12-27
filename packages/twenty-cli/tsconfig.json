@@ -1,8 +1,18 @@
 {
-  "extends": "./tsconfig.lib.json",
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "composite": true
+    "allowJs": false,
+    "esModuleInterop": false,
+    "allowSyntheticDefaultImports": true,
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "target": "es2024",
+    "lib": ["es2024"],
+    "types": ["node"],
+    "paths": {
+      "@/*": ["./src/*"]
+    }
   },
-  "include": ["src/**/*"],
-  "exclude": ["node_modules", "dist", "**/*.test.ts", "**/*.spec.ts", "**/*.e2e-spec.ts", "**/__tests__/**"]
+  "include": ["src/**/*.ts", "vite.config.ts", "vitest.config.ts"]
 }
